@@ -197,6 +197,7 @@ struct ContentView: View {
     private var today: some View {
         let day = BusinessDay.local(Date())
         let entries = snapshot.entries.filter { $0.businessDay == day }
+        let next = Upcoming.timeline(snapshot.plan).first { snapshot.plan.window.includes($0.day) }
         return VStack(spacing: 0) {
             HStack {
                 Text("今天").font(.title2.bold())
@@ -213,14 +214,32 @@ struct ContentView: View {
             }
             .padding(.bottom, 14)
             Divider()
-            if entries.isEmpty {
+            if let gap = snapshot.plan.gaps.first, !hidden {
+                Button {
+                    path.append(.plan)
+                } label: {
+                    HStack {
+                        Label("\(gap.name) 扣款余额不足", systemImage: "exclamationmark.triangle")
+                        Spacer()
+                        Text("差 \(Yuan.format(gap.amountFen))").monospacedDigit()
+                        Image(systemName: "chevron.right").font(.footnote.bold())
+                    }.font(.subheadline.weight(.medium)).foregroundStyle(Color.planWarning)
+                        .padding(.vertical, 14).contentShape(Rectangle())
+                }.buttonStyle(.plain).accessibilityIdentifier("home.gap")
+                Divider()
+            }
+            if let next {
+                pending(next)
+                Divider()
+            }
+            if entries.isEmpty && next == nil {
                 Button {
                     route = .record(nil)
                 } label: {
                     HStack {
-                        Text("今天还没有账单").foregroundStyle(.secondary)
+                        Text("今天还没记账").foregroundStyle(Color.secondary)
                         Spacer()
-                        Label("记一笔", systemImage: "plus.circle.fill").fontWeight(.medium)
+                        Label("记一笔", systemImage: "plus.circle.fill").fontWeight(.medium).foregroundStyle(.blue)
                     }
                     .padding(.vertical, 18)
                     .contentShape(Rectangle())
@@ -235,6 +254,43 @@ struct ContentView: View {
                 }
             }
         }
+    }
+
+    private func pending(_ item: Upcoming) -> some View {
+        Button {
+            guard !hidden else {
+                path.append(.plan)
+                return
+            }
+            switch item {
+            case .bill(let bill): route = .bill(bill)
+            case .debt(let debt):
+                guard credit(debt.creditID) != nil else {
+                    path.append(.plan)
+                    return
+                }
+                if let id = debt.statementID {
+                    path.append(.statement(debt.creditID, id))
+                } else {
+                    path.append(.credit(debt.creditID))
+                }
+            }
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: item.symbol).font(.title3.weight(.medium)).foregroundStyle(.blue).frame(width: 30)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(item.name).fontWeight(.medium).lineLimit(1)
+                    Text(item.timing(on: snapshot.plan.window.today)).font(.caption)
+                        .foregroundStyle(item.day < snapshot.plan.window.today ? Color.planWarning : .secondary)
+                }
+                Spacer(minLength: 4)
+                Text(hidden ? "••••" : Yuan.format(item.amount)).monospacedDigit()
+                    .fontWeight(.medium).minimumScaleFactor(0.55).lineLimit(1).privacySensitive()
+                Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(.tertiary)
+            }
+            .padding(.vertical, 14).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).accessibilityIdentifier("home.next")
     }
 
     private var accounts: some View {
@@ -324,7 +380,7 @@ struct ContentView: View {
                                 Text("\(bill.dueOn) 应还 \(hidden ? "••••" : Yuan.format(bill.remainingFen))")
                                     .font(.caption).monospacedDigit().lineLimit(2).minimumScaleFactor(0.85)
                                     .foregroundStyle(
-                                        bill.isOverdue(on: BusinessDay.local(Date())) ? Color.orange : .secondary)
+                                        bill.isOverdue(on: BusinessDay.local(Date())) ? Color.planWarning : .secondary)
                             } else {
                                 Text(card.unbilledFen > 0 ? "未出账" : "已结清").font(.caption).foregroundStyle(.secondary)
                             }

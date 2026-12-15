@@ -64,7 +64,7 @@ struct PurchaseTrial: View {
                 Text(deficit ? "买后有资金缺口" : "买后可支配").font(.subheadline).foregroundStyle(.secondary)
                 Text(Yuan.format(after.discretionaryFen))
                     .font(.system(.largeTitle, design: .rounded, weight: .bold)).monospacedDigit()
-                    .foregroundStyle(deficit ? Color.orange : Color.primary)
+                    .foregroundStyle(deficit ? Color.planWarning : Color.primary)
                     .lineLimit(1).minimumScaleFactor(0.45).accessibilityIdentifier("trial.left")
                 if !deficit {
                     Text("剩余 \(plan.window.days) 天  ·  日均 \(Yuan.format(trial.dailyFen))")
@@ -101,6 +101,6 @@ struct PurchaseTrial: View {
     }
 
     private func warning(_ text: String) -> some View {
-        Label(text, systemImage: "exclamationmark.triangle").font(.subheadline).foregroundStyle(.orange)
+        Label(text, systemImage: "exclamationmark.triangle").font(.subheadline).foregroundStyle(Color.planWarning)
     }
 }

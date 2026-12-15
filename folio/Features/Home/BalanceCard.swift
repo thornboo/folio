@@ -55,7 +55,7 @@ struct BalanceCard: View {
                 VStack(alignment: .leading, spacing: 5) {
                     if projection.discretionaryFen < 0 && !hidden {
                         Label("有资金缺口，请核对待付和预留", systemImage: "exclamationmark.circle")
-                            .foregroundStyle(.orange)
+                            .foregroundStyle(Color.planWarning)
                     } else {
                         Text("\(snapshot.plan.window.days) 天  ·  日均 \(hidden ? "••••" : Yuan.format(daily))")
                             .accessibilityIdentifier("home.daily")

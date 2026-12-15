@@ -9,8 +9,7 @@ struct PlanView: View {
     private var window: PlanningWindow { plan.window }
 
     var body: some View {
-        let rows = (plan.bills.map(Upcoming.bill) + plan.payments.map(Upcoming.debt))
-            .sorted { ($0.day, $0.id) < ($1.day, $1.id) }
+        let rows = Upcoming.timeline(plan)
         let current = rows.filter { window.includes($0.day) }
         let later = rows.filter { !window.includes($0.day) }
         List {
@@ -21,10 +20,11 @@ struct PlanView: View {
                         Label {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text("\(gap.name) 还差 \(Yuan.format(gap.amountFen))").fontWeight(.medium)
-                                Text("最早 \(gap.firstShortDay) 余额不足，已计入待付。").font(.caption).foregroundStyle(.secondary)
+                                Text("从 \(gap.firstShortDay) 起余额不足。上方差额是本期合计，不重复扣减。").font(.caption).foregroundStyle(
+                                    .secondary)
                             }
                         } icon: {
-                            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Color.planWarning)
                         }
                     }
                 }
@@ -88,7 +88,7 @@ struct PlanView: View {
                         .lineLimit(1).minimumScaleFactor(0.45).monospacedDigit()
                         .accessibilityIdentifier("plan.discretionary").privacySensitive()
                     if !hidden && projection.discretionaryFen < 0 {
-                        Text("有资金缺口，请核对待付和预留。").font(.subheadline).foregroundStyle(.orange)
+                        Text("有资金缺口，请核对待付和预留。").font(.subheadline).foregroundStyle(Color.planWarning)
                     } else {
                         Text("\(window.days) 天  ·  日均 \(shown(plan.dailyFen ?? 0))")
                             .font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
@@ -177,8 +177,8 @@ struct PlanView: View {
             Image(systemName: item.symbol).foregroundStyle(.blue).frame(width: 24)
             VStack(alignment: .leading, spacing: 4) {
                 Text(item.name).lineLimit(2)
-                Text([overdue ? "\(day) 已过期" : day, item.caption, payer].compactMap { $0 }.joined(separator: " · "))
-                    .font(.caption).foregroundStyle(overdue ? Color.orange : .secondary)
+                Text([overdue ? "\(day) 已过计划日" : day, item.caption, payer].compactMap { $0 }.joined(separator: " · "))
+                    .font(.caption).foregroundStyle(overdue ? Color.planWarning : .secondary)
             }
             Spacer(minLength: 4)
             Text(shown(item.amount)).monospacedDigit().fontWeight(.medium)
@@ -187,9 +187,23 @@ struct PlanView: View {
     }
 }
 
-private enum Upcoming: Identifiable {
+enum Upcoming: Identifiable {
     case bill(PlannedBill)
     case debt(CreditDue)
+
+    static func timeline(_ plan: CashPlan) -> [Upcoming] {
+        (plan.bills.map(Upcoming.bill) + plan.payments.map(Upcoming.debt))
+            .sorted { ($0.day, $0.id) < ($1.day, $1.id) }
+    }
+
+    func timing(on today: String) -> String {
+        let when = day == today ? "今天" : day
+        switch self {
+        case .bill: return day < today ? "\(day) 待核对" : "\(when) 待付"
+        case .debt(let item):
+            return item.estimated ? "\(when) 预计还款" : "\(when) 待还"
+        }
+    }
 
     var id: String {
         switch self {
@@ -233,4 +247,12 @@ private enum Upcoming: Identifiable {
         case .debt(let debt): debt.estimated ? "预计还款" : "应还"
         }
     }
+}
+
+extension Color {
+    static let planWarning = Color(
+        uiColor: UIColor { traits in
+            if traits.userInterfaceStyle == .dark { return .systemOrange }
+            return UIColor(red: 0.62, green: 0.25, blue: 0.02, alpha: 1)
+        })
 }
