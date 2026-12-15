@@ -161,7 +161,7 @@ struct CreditItemRow: View {
     let present: (LedgerSheet) -> Void
     var body: some View {
         if let entry {
-            EntryRow(entry: entry, hidden: hidden) { present(.detail(entry)) }
+            EntryRow(entry: entry, hidden: hidden, showTime: true) { present(.detail(entry)) }
                 .listRowInsets(.init(top: 0, leading: 16, bottom: 0, trailing: 16))
         } else {
             LabeledContent(

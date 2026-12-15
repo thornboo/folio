@@ -255,4 +255,50 @@ final class FolioUITests: XCTestCase {
         expectText("¥128.00", for: app.staticTexts["credit.total"])
         capture(app, "16-CardOverview")
     }
+
+    func testSameAmountAcrossChannelsAndMixedBalances() {
+        let app = launch()
+        addAccount(app, name: "储蓄卡", balance: "5000")
+        tap(app.buttons["home.addCredit"])
+        tap(app.buttons["account.kind"])
+        tap(app.buttons["信用卡"])
+        input("消费卡", in: app.textFields["account.name"])
+        save(app)
+        tap(app.buttons["credit.消费卡"])
+        for channel in ["支付宝", "微信支付"] {
+            tap(app.buttons["credit.purchase"])
+            tap(app.buttons["entry.channel"])
+            tap(app.buttons[channel])
+            input("16.80", in: app.textFields["entry.amount"])
+            save(app)
+        }
+        expectText("¥33.60", for: app.staticTexts["credit.total"])
+        tap(app.buttons["credit.close"])
+        input("16.80", in: app.textFields["statement.reported"])
+        finishEditing(app)
+        XCTAssertFalse(app.buttons["editor.save"].isEnabled)
+        let wx = app.buttons.matching(
+            NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "statement.item", "微信支付")
+        ).firstMatch
+        tap(wx)
+        XCTAssertTrue(app.buttons["editor.save"].isEnabled)
+        capture(app, "17-SelectItems")
+        save(app)
+        expectText("¥16.80", for: app.staticTexts["credit.total.left"])
+        expectText("¥16.80", for: app.staticTexts["credit.total.right"])
+        capture(app, "18-MixedAccount")
+        tap(app.buttons["credit.mask"])
+        expectText("••••••", for: app.staticTexts["credit.total"])
+        app.terminate()
+        app.launch()
+        expectText("••••••", for: app.staticTexts["home.cash"])
+        XCTAssertFalse(app.buttons["credit.消费卡"].label.contains("16.80"))
+        XCTAssertFalse(app.buttons["credit.消费卡"].label.contains("33.60"))
+        tap(app.buttons["home.mask"])
+        expectText("¥5,000.00", for: app.staticTexts["home.cash"])
+        expectText("¥33.60", for: app.staticTexts["home.spent"])
+        let card = app.buttons["credit.消费卡"].label
+        XCTAssertTrue(card.contains("16.80") && card.contains("33.60"))
+        capture(app, "19-MixedHome")
+    }
 }

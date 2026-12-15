@@ -100,7 +100,7 @@ struct ContentView: View {
                 }
             case .record(let initialID): EntryEditor(snapshot: snapshot, initialID: initialID)
             case .close(let id):
-                if let card = credit(id) { StatementEditor(card: card) }
+                if let card = credit(id) { StatementEditor(card: card, entries: snapshot.entries) }
             case .repay(let id, let statementID):
                 if let card = credit(id), let bill = card.statements.first(where: { $0.id == statementID }) {
                     RepaymentEditor(card: card, bill: bill, accounts: snapshot.accounts)
@@ -286,7 +286,8 @@ struct ContentView: View {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(card.name).fontWeight(.medium).lineLimit(1)
                             if let bill = card.nextUnpaid {
-                                Text("\(bill.dueOn) 到期").font(.caption)
+                                Text("\(bill.dueOn) 应还 \(hidden ? "••••" : Yuan.format(bill.remainingFen))")
+                                    .font(.caption).monospacedDigit().lineLimit(2).minimumScaleFactor(0.85)
                                     .foregroundStyle(
                                         bill.isOverdue(on: BusinessDay.local(Date())) ? Color.orange : .secondary)
                             } else {
@@ -294,8 +295,11 @@ struct ContentView: View {
                             }
                         }
                         Spacer()
-                        Text(hidden ? "••••" : Yuan.format(card.outstandingFen))
-                            .monospacedDigit().fontWeight(.medium).lineLimit(1).minimumScaleFactor(0.55)
+                        VStack(alignment: .trailing, spacing: 4) {
+                            Text(hidden ? "••••" : Yuan.format(card.outstandingFen))
+                                .monospacedDigit().fontWeight(.medium).lineLimit(1).minimumScaleFactor(0.55)
+                            Text("总欠款").font(.caption).foregroundStyle(.secondary)
+                        }.layoutPriority(1)
                         Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(.tertiary)
                     }
                     .padding(.vertical, 14).contentShape(Rectangle())

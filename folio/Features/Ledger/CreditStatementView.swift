@@ -47,7 +47,7 @@ struct CreditStatementView: View {
             if !receipts.isEmpty {
                 Section("还款记录") {
                     ForEach(receipts) { entry in
-                        EntryRow(entry: entry, hidden: hidden) { present(.detail(entry)) }
+                        EntryRow(entry: entry, hidden: hidden, showTime: true) { present(.detail(entry)) }
                             .listRowInsets(.init(top: 0, leading: 16, bottom: 0, trailing: 16))
                     }
                 }

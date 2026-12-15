@@ -57,6 +57,10 @@ extension EntryKind {
 extension LedgerEntry {
     var title: String { memo ?? category ?? kind.title }
 
+    var localTimeLabel: String {
+        occurredAt.formatted(Date.FormatStyle(date: .numeric, time: .shortened, locale: Locale(identifier: "zh_CN")))
+    }
+
     var symbol: String {
         if isReversed { return "arrow.uturn.backward.circle" }
         if kind == .transfer { return "arrow.left.arrow.right" }

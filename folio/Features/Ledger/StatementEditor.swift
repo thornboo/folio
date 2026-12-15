@@ -2,14 +2,19 @@ import SwiftUI
 
 struct StatementEditor: View {
     let card: CreditAccount
+    let entries: [String: LedgerEntry]
     @State private var closesOn: Date
     @State private var dueOn: Date
     @State private var excluded = Set<String>()
     @State private var reported = ""
     @State private var request = UUID()
 
-    init(card: CreditAccount) {
+    init(card: CreditAccount, entries: [LedgerEntry]) {
         self.card = card
+        self.entries = Dictionary(
+            uniqueKeysWithValues: entries.filter {
+                $0.draft.accountID == card.id && $0.kind == .expense && !$0.isReversed && $0.statementID == nil
+            }.map { ($0.id, $0) })
         let today = BusinessDay.local(Date())
         let close = min(today, card.suggestedClosingDay ?? today)
         let due = CreditCycle.dueDay(for: close, paymentDay: card.paymentDay) ?? close
@@ -71,6 +76,10 @@ struct StatementEditor: View {
             Section("已选 \(selected.count) / \(eligible.count) 笔") {
                 if eligible.isEmpty { Text("该日期前没有未出账的项目。").foregroundStyle(.secondary) }
                 ForEach(eligible) { item in
+                    let entry = entries[item.id]
+                    let title = item.isOpening ? "期初欠款" : entry?.title ?? item.memo ?? "消费"
+                    let note = [entry?.channel, entry?.localTimeLabel ?? item.businessDay]
+                        .compactMap { $0 }.joined(separator: " · ")
                     Button {
                         if !excluded.insert(item.id).inserted { excluded.remove(item.id) }
                     } label: {
@@ -78,13 +87,14 @@ struct StatementEditor: View {
                             Image(systemName: excluded.contains(item.id) ? "circle" : "checkmark.circle.fill")
                                 .font(.title3).foregroundStyle(excluded.contains(item.id) ? Color.secondary : .blue)
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(item.isOpening ? "期初欠款" : item.memo ?? "消费").lineLimit(1)
-                                Text(item.businessDay).font(.caption).foregroundStyle(.secondary)
+                                Text(title).lineLimit(1)
+                                Text(note).font(.caption).foregroundStyle(.secondary).monospacedDigit()
                             }
                             Spacer()
                             Text(Yuan.format(item.amountFen)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
                         }.contentShape(Rectangle())
                     }.buttonStyle(.plain)
+                        .accessibilityLabel("\(title)，\(note)，\(Yuan.format(item.amountFen))")
                         .accessibilityValue(excluded.contains(item.id) ? "未选" : "已选")
                         .accessibilityIdentifier("statement.item")
                 }

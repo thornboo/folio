@@ -72,6 +72,7 @@ struct HistoryView: View {
 struct EntryRow: View {
     let entry: LedgerEntry
     let hidden: Bool
+    var showTime = false
     let select: () -> Void
 
     var body: some View {
@@ -85,6 +86,9 @@ struct EntryRow: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(entry.title).font(.body.weight(.medium)).lineLimit(1)
                     Text(entry.subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    if showTime {
+                        Text(entry.localTimeLabel).font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                    }
                 }
                 Spacer(minLength: 4)
                 VStack(alignment: .trailing, spacing: 4) {
