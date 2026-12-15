@@ -16,16 +16,28 @@ folio/
 │   └── swift.md
 ├── folio/
 │   ├── App/
+│   │   ├── LedgerSession.swift
 │   │   └── FolioApp.swift
 │   ├── Domain/
-│   │   ├── Ledger/AccountKind.swift
+│   │   ├── Ledger/
+│   │   │   ├── AccountKind.swift
+│   │   │   ├── LedgerModels.swift
+│   │   │   └── Yuan.swift
 │   │   └── Planning/SpendingPlan.swift
 │   ├── Infrastructure/
 │   │   └── Persistence/
 │   │       ├── LedgerStore.swift
+│   │       ├── LedgerCommands.swift
+│   │       ├── LedgerQueries.swift
 │   │       └── Migrations/001_initial.sql
 │   ├── Features/
-│   │   └── Home/ContentView.swift
+│   │   ├── Home/
+│   │   │   ├── BalanceCard.swift
+│   │   │   └── ContentView.swift
+│   │   └── Ledger/
+│   │       ├── HistoryView.swift
+│   │       ├── LedgerEditors.swift
+│   │       └── LedgerLabels.swift
 │   └── Assets.xcassets/
 ├── folioTests/
 │   ├── FolioTests.swift
@@ -33,6 +45,8 @@ folio/
 │   └── Persistence/
 │       ├── TestDatabase.swift
 │       ├── LedgerMigrationTests.swift
+│       ├── LocalLedgerTests.swift
+│       ├── AmountTests.swift
 │       ├── AccountTests.swift
 │       ├── JournalTests.swift
 │       ├── CorrectionsTests.swift
@@ -43,7 +57,23 @@ folio/
     └── FolioUITests.swift
 ```
 
-`App` 和 `Features/Home` 分别放原应用入口和原占位页面。它们的内容保持不变。`Assets.xcassets` 继续供 App 使用。`docs` 通过 [XcodeGen 的 fileGroups](https://github.com/yonaskolb/XcodeGen/blob/master/Docs/ProjectSpec.md#project) 显示在导航栏，不随 App 打包。建表脚本随 App 打包，测试从资源包读取同一份文件。
+`docs` 通过 [XcodeGen 的 fileGroups](https://github.com/yonaskolb/XcodeGen/blob/master/Docs/ProjectSpec.md#project) 显示在导航栏，不随 App 打包。建表脚本随 App 打包，测试从资源包读取同一份文件。
+
+## 本地记账流程
+
+用一笔虚构的支付宝消费验证从开账到撤销的全过程。
+
+| 操作 | 可用现金 | 今日支出 | 核对内容 |
+| --- | ---: | ---: | --- |
+| 添加招商银行卡，期初余额填 10000 | ¥10,000.00 | ¥0.00 | 期初余额不计收入 |
+| 点「+」，记录瑞幸咖啡 16.80 元，选餐饮、支付宝 | ¥9,983.20 | ¥16.80 | 银行卡扣一次，支付宝只记渠道 |
+| 终止并重启应用，进入账单详情 | ¥9,983.20 | ¥16.80 | 账户、渠道、分类和备注都保留 |
+| 确认撤销再重启 | ¥10,000.00 | ¥0.00 | 原单显示已撤销，无法二次撤销 |
+
+1. [LedgerSession](../../folio/App/LedgerSession.swift) 在启动时打开文件，回到前台或日期变化时刷新。同一账本的读写交给 [LedgerStore](../../folio/Infrastructure/Persistence/LedgerStore.swift) 管理。
+2. [录入页](../../folio/Features/Ledger/LedgerEditors.swift) 用 [Yuan](../../folio/Domain/Ledger/Yuan.swift) 将输入精确转换为分，区分实际扣款账户和支付渠道。开账可填零，收支与转账必须为正数。转账双方须为不同账户。
+3. [写入命令](../../folio/Infrastructure/Persistence/LedgerCommands.swift) 在一次写事务内核对请求、账户和开账日，写入操作、凭证、分录和分类，再过账。失败时回滚，撤销时追加反向凭证。
+4. [快照查询](../../folio/Infrastructure/Persistence/LedgerQueries.swift) 在一次读取中返回账户、现金、今日支出和账单。保存成功后重新查询，读取失败时只能重读，避免重新记账。首页显示今天最近四笔，可以查看当天全部账单、按账户筛选，或在完整账单中搜索。
 
 ## 新功能放在哪里
 
@@ -55,12 +85,12 @@ folio/
 | `Application/` · 按需创建 | 一次用户意图对应一个用例，负责权限、事务范围、读写顺序和重试 | `RecordTransaction`、`SettleDebt`、`BuildHomeSnapshot` |
 | `Infrastructure/Persistence/` | 迁移、数据库连接、参数绑定、查询及快照映射 | 从过账视图读取业务输入，精确处理缺失、冲销和错误 |
 | `Infrastructure/Import/` · 按需创建 | 外部账单解析、来源标识和字段标准化 | 支付宝、微信、云闪付、银行各用一个解析器，输出统一候选事件 |
-| `Features/` | SwiftUI 页面、交互状态和展示格式 | `Home`、`Bills`、`Plan`、`Profile` 四个入口。心愿单归计划，账户与负债从我的和首页金额进入 |
+| `Features/` | SwiftUI 页面、交互状态和展示格式 | `Home` 显示余额和今天的账单，`Ledger` 提供录入、历史查询和撤销。后续按需增加计划和个人设置 |
 | `folioTests/` 与 `folioUITests/` | 分开验证领域规则、实际数据库约束和用户操作 | 新增功能时补同名场景测试，优先写一笔正常操作、一笔失败回滚和一次重试 |
 
 只为已有实现创建目录。资金规划计算和账本模型不依赖 SwiftUI、SQLite 或网络。页面只触发业务动作和展示结果，不能自行拼接 SQL 或再算一次余额。工程通过 Swift Package Manager 固定 [GRDB 7.12.1](https://github.com/groue/GRDB.swift/releases/tag/v7.12.1)。同一份账本共用一个 DatabaseQueue，连接创建时启用外键和递归触发器。现有 `TestDatabase` 只用于测试，在内存库执行固定样例，不能作为用户输入的写入接口。
 
-## 一笔操作如何穿过工程
+## 后续如何接入还款
 
 以一笔花呗还款为例，后续实现按下面的顺序接入。
 
@@ -71,7 +101,7 @@ folio/
 5. **首页读取**　在同一快照读取可用现金、非债务待付、剩余期次和预留。检查本金覆盖、来源缺口、扣款账户和无日期应付，再调用 `SpendingPlan.project()`。界面展示结果和可追溯明细。
 6. **撤销**　对关联期次做精确冲销，恢复已使用的预留和可恢复的关联。不能删除原始凭证。
 
-运行时第一步先实现本地空库初始化、开账、手记一笔、重启后查询和撤销。随后接来源匹配、账单批次、异常确认，再开放有范围和额度的 Agent 操作。页面开发沿用已选的深浅色首页视觉方向。
+后续接入来源匹配、账单批次与异常确认，复用现有的过账和撤销约束。开放 Agent 操作前先实现权限和额度校验。
 
 ## 在工程根目录验证
 
@@ -95,6 +125,10 @@ xcodebuild -project folio.xcodeproj -scheme folio -destination 'platform=iOS Sim
 
 | 想复核的结果 | 测试文件 |
 | --- | --- |
+| 初次建库、再次打开、拒绝不兼容或损坏的账本 | [LedgerMigrationTests.swift](../../folioTests/Persistence/LedgerMigrationTests.swift) |
+| 输入金额、精度和边界 | [AmountTests.swift](../../folioTests/Persistence/AmountTests.swift) |
+| 磁盘持久化、并发重试、失败回滚、转账与撤销 | [LocalLedgerTests.swift](../../folioTests/Persistence/LocalLedgerTests.swift) |
+| 开账、消费、重启、隐私遮罩、撤销、收入与转账 | [FolioUITests.swift](../../folioUITests/FolioUITests.swift) |
 | 预留策略、已攒金额、生活费保护、溢出与缺失 | [SpendingPlanTests.swift](../../folioTests/Planning/SpendingPlanTests.swift) |
 | 储值、钱包、冻结、未知余额 | [AccountTests.swift](../../folioTests/Persistence/AccountTests.swift) |
 | 借贷平衡、禁止篡改、冲销及失败重试 | [JournalTests.swift](../../folioTests/Persistence/JournalTests.swift) |
@@ -103,4 +137,4 @@ xcodebuild -project folio.xcodeproj -scheme folio -destination 'platform=iOS Sim
 | 亲友借入借出、消费贷款、部分收还 | [LoanTests.swift](../../folioTests/Persistence/LoanTests.swift) |
 | 多来源去重、授权、撤销和预留上限 | [ImportAndReserveTests.swift](../../folioTests/Persistence/ImportAndReserveTests.swift) |
 
-这些测试没有访问真实支付账户。通过启动测试仅证明原页面能启动。持久化升级、重启后还原、历史数据导入和真实设备验证仍要随对应功能补齐。
+测试不访问真实支付账户。Debug 构建的 UI 测试用 `FOLIO_TEST_LEDGER` 传入随机 UUID 选择独立临时库，同一用例重启时复用该文件。Release 构建没有此入口。首次构建需要 Xcode 解析已锁定的 GRDB 依赖。真机锁屏、跨版本升级和历史导入还需单独验证。
