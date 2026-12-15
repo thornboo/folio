@@ -78,4 +78,21 @@ struct CreditAccountTests {
             try await store.close()
         }
     }
+
+    @Test func reschedulingOpeningDebtDoesNotBreakSettingsRetries() async throws {
+        try await withLedger { store, _ in
+            let card = try await store.addCreditAccount(
+                name: "花呗", kind: .payLater,
+                statementDay: 10, paymentDay: 20, openingDebtFen: 3200)
+            let edit = UUID()
+            let terms = CreditTerms(limitFen: nil, statementDay: 10, paymentDay: 25, payFromID: nil)
+            for _ in 0..<2 {
+                try await store.updateAccount(accountID: card, name: "花呗", credit: terms, requestID: edit)
+            }
+            let result = try await store.snapshot()
+            #expect(result.creditAccounts.first?.terms == terms)
+            #expect(result.creditAccounts.first?.unbilledFen == 3200)
+            try await store.close()
+        }
+    }
 }

@@ -16,6 +16,7 @@ extension LedgerStore {
                     sql: """
                         SELECT field, new_value FROM change_log c JOIN operations o ON c.operation_id=o.id
                         WHERE c.operation_id=? AND o.action='edit' AND c.entity_id=?
+                            AND c.entity IN ('accounts','credit_profiles')
                         """, arguments: [command.id, accountID])
                 guard saved.count == fields.count,
                     fields.allSatisfy({ field in

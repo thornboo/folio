@@ -93,4 +93,49 @@ struct LedgerMigrationTests {
             #expect(try Data(contentsOf: file) == bytes)
         }
     }
+
+    @Test func incompleteCreditWritesRollBackBeforeRetrying() async throws {
+        try await withFile { file in
+            let store = try await LedgerStore.open(at: file)
+            let bank = try await store.addAccount(name: "银行", kind: .bank, openingFen: 5000)
+            let card = try await store.addCreditAccount(name: "信用卡", kind: .creditCard, statementDay: 1, paymentDay: 10)
+            for amount: Int64 in [150, 250] {
+                try await store.record(.init(kind: .expense, amountFen: amount, accountID: card))
+            }
+            _ = try run(
+                """
+                CREATE TRIGGER interrupt_billing BEFORE UPDATE OF statement_id ON installments
+                WHEN NEW.principal_minor=250 AND NEW.statement_id IS NOT NULL
+                BEGIN SELECT RAISE(ABORT,'test interruption'); END;
+                """, in: file)
+            let key = UUID()
+            let day = Date()
+            await #expect(throws: (any Error).self) {
+                try await store.closeStatement(accountID: card, closesOn: day, dueOn: day, requestID: key)
+            }
+            #expect(try run("SELECT count(*) FROM credit_statements", in: file) == 0)
+            #expect(try run("SELECT count(*) FROM installments WHERE statement_id IS NULL", in: file) == 2)
+            #expect(try run("SELECT count(*) FROM operations WHERE action='reconcile'", in: file) == 0)
+            _ = try run("DROP TRIGGER interrupt_billing", in: file)
+            let bill = try await store.closeStatement(accountID: card, closesOn: day, dueOn: day, requestID: key)
+            _ = try run(
+                """
+                CREATE TRIGGER interrupt_payment AFTER UPDATE OF status ON transactions
+                WHEN NEW.kind='repayment' AND NEW.status='posted'
+                BEGIN SELECT RAISE(ABORT,'test interruption'); END;
+                """, in: file)
+            let request = UUID()
+            await #expect(throws: (any Error).self) {
+                try await store.repay(statementID: bill, from: bank, amountFen: 400, requestID: request)
+            }
+            let before = try await store.snapshot()
+            #expect(before.cashFen == 5000 && before.creditAccounts.first?.billedFen == 400)
+            #expect(try run("SELECT count(*) FROM transactions WHERE kind='repayment'", in: file) == 0)
+            _ = try run("DROP TRIGGER interrupt_payment", in: file)
+            try await store.repay(statementID: bill, from: bank, amountFen: 400, requestID: request)
+            let paid = try await store.snapshot()
+            #expect(paid.cashFen == 4600 && paid.creditAccounts.first?.outstandingFen == 0)
+            try await store.close()
+        }
+    }
 }
