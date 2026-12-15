@@ -18,35 +18,42 @@ extension LedgerStore {
                 else { throw LedgerError.mismatchedRetry }
                 return command.id
             }
-            let (card, statement) = try CreditQueries.statement(statementID, in: db)
-            guard command.day >= statement.closesOn else { throw CreditError.invalidStatementDates }
-            guard amountFen <= statement.remainingFen else { throw CreditError.invalidRepayment }
-            guard let source = try Self.cashAccounts(db, matching: accountID).first else {
-                throw CreditError.invalidPayer
-            }
-            guard command.day >= source.openingDay else { throw LedgerError.beforeOpening }
-            guard amountFen <= source.availableToPayFen else { throw CreditError.insufficientFunds }
-
-            try command.start(db, action: "record")
-            try command.beginJournal(db, kind: "repayment")
-            var left = amountFen
-            for item in statement.items where item.remainingFen > 0 {
-                let allocated = min(left, item.remainingFen)
-                try command.insertLine(db, account: card.id, amount: allocated, principalFor: item.id)
-                left -= allocated
-                if left == 0 { break }
-            }
-            guard left == 0 else { throw LedgerError.inconsistentData }
-            try command.insertLine(db, account: accountID, amount: -amountFen)
-            try command.post(db)
-            try command.consumeDebtReserves(db)
-            let updated = try CreditQueries.account(card.id, in: db)
-            guard updated.outstandingFen == card.outstandingFen - amountFen,
-                updated.statements.first(where: { $0.id == statementID })?.remainingFen == statement.remainingFen
-                    - amountFen
-            else { throw LedgerError.inconsistentData }
+            try Self.postRepayment(
+                db, command: command, statementID: statementID, from: accountID, amountFen: amountFen)
             return command.id
         }
+    }
+
+    static func postRepayment(
+        _ db: Database, command: LedgerCommand, statementID: String, from accountID: String, amountFen: Int64
+    ) throws {
+        let (card, statement) = try CreditQueries.statement(statementID, in: db)
+        guard command.day >= statement.closesOn else { throw CreditError.invalidStatementDates }
+        guard amountFen > 0, amountFen <= statement.remainingFen else { throw CreditError.invalidRepayment }
+        guard let source = try Self.cashAccounts(db, matching: accountID).first else {
+            throw CreditError.invalidPayer
+        }
+        guard command.day >= source.openingDay else { throw LedgerError.beforeOpening }
+        guard amountFen <= source.availableToPayFen else { throw CreditError.insufficientFunds }
+
+        try command.start(db, action: "record")
+        try command.beginJournal(db, kind: "repayment")
+        var left = amountFen
+        for item in statement.items where item.remainingFen > 0 {
+            let allocated = min(left, item.remainingFen)
+            try command.insertLine(db, account: card.id, amount: allocated, principalFor: item.id)
+            left -= allocated
+            if left == 0 { break }
+        }
+        guard left == 0 else { throw LedgerError.inconsistentData }
+        try command.insertLine(db, account: accountID, amount: -amountFen)
+        try command.post(db)
+        try command.consumeDebtReserves(db)
+        let updated = try CreditQueries.account(card.id, in: db)
+        guard updated.outstandingFen == card.outstandingFen - amountFen,
+            updated.statements.first(where: { $0.id == statementID })?.remainingFen == statement.remainingFen
+                - amountFen
+        else { throw LedgerError.inconsistentData }
     }
 }
 

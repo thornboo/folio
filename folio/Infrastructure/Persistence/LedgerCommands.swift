@@ -69,47 +69,58 @@ extension LedgerStore {
                 }
                 return command.id
             }
-            let funding = try command.checkAccount(input.accountID, in: db, allowCredit: input.kind == .expense)
-            if let bill {
-                try command.prepareBill(db, bill: bill)
-                if !funding.isCredit {
-                    guard let payer = try Self.cashAccounts(db, matching: input.accountID).first,
-                        payer.availableToPayFen >= input.amountFen
-                    else { throw PlanningError.insufficientBalance }
-                }
-            }
-            try command.start(db, action: "record")
-            try command.beginJournal(db, kind: input.kind.rawValue, channel: input.channel, memo: input.memo)
-            switch input.kind {
-            case .expense, .income:
-                guard input.destinationID == nil else { throw LedgerError.invalidTransfer }
-                let isExpense = input.kind == .expense
-                let delta = isExpense ? -input.amountFen : input.amountFen
-                let other = try counterpart(db, kind: isExpense ? .expense : .income)
-                try command.insertLine(db, account: input.accountID, amount: delta)
-                let line = try command.insertLine(db, account: other, amount: -delta)
-                if let name = input.category {
-                    try command.classify(db, line: line, name: name, kind: input.kind)
-                }
-                if funding.isCredit {
-                    try command.scheduleCredit(db, accountID: input.accountID, amount: input.amountFen)
-                }
-            case .transfer:
-                guard let destination = input.destinationID, destination != input.accountID, input.category == nil
-                else {
-                    throw LedgerError.invalidTransfer
-                }
-                try command.checkAccount(destination, in: db)
-                try command.insertLine(db, account: input.accountID, amount: -input.amountFen)
-                try command.insertLine(db, account: destination, amount: input.amountFen)
-            case .repayment:
-                throw CreditError.invalidRepayment
-            }
-            try command.post(db)
-            if funding.isCredit { _ = try CreditQueries.account(input.accountID, in: db) }
-            if let bill { try command.settleBill(db, billID: bill.id, entryID: command.id) }
+            try Self.postEntry(db, command: command, input: input, settling: bill)
             return command.id
         }
+    }
+
+    /// Import decisions use the same posting rules inside their enclosing write transaction.
+    static func postEntry(
+        _ db: Database, command: LedgerCommand, input: EntryDraft, settling bill: PlannedBill? = nil
+    ) throws {
+        guard input.amountFen > 0 else { throw LedgerError.invalidAmount }
+        if let bill, input.kind != .expense || bill.amountFen != input.amountFen {
+            throw PlanningError.unmatchedExpense
+        }
+        let funding = try command.checkAccount(input.accountID, in: db, allowCredit: input.kind == .expense)
+        if let bill {
+            try command.prepareBill(db, bill: bill)
+            if !funding.isCredit {
+                guard let payer = try Self.cashAccounts(db, matching: input.accountID).first,
+                    payer.availableToPayFen >= input.amountFen
+                else { throw PlanningError.insufficientBalance }
+            }
+        }
+        try command.start(db, action: "record")
+        try command.beginJournal(db, kind: input.kind.rawValue, channel: input.channel, memo: input.memo)
+        switch input.kind {
+        case .expense, .income:
+            guard input.destinationID == nil else { throw LedgerError.invalidTransfer }
+            let isExpense = input.kind == .expense
+            let delta = isExpense ? -input.amountFen : input.amountFen
+            let other = try counterpart(db, kind: isExpense ? .expense : .income)
+            try command.insertLine(db, account: input.accountID, amount: delta)
+            let line = try command.insertLine(db, account: other, amount: -delta)
+            if let name = input.category {
+                try command.classify(db, line: line, name: name, kind: input.kind)
+            }
+            if funding.isCredit {
+                try command.scheduleCredit(db, accountID: input.accountID, amount: input.amountFen)
+            }
+        case .transfer:
+            guard let destination = input.destinationID, destination != input.accountID, input.category == nil
+            else {
+                throw LedgerError.invalidTransfer
+            }
+            try command.checkAccount(destination, in: db)
+            try command.insertLine(db, account: input.accountID, amount: -input.amountFen)
+            try command.insertLine(db, account: destination, amount: input.amountFen)
+        case .repayment:
+            throw CreditError.invalidRepayment
+        }
+        try command.post(db)
+        if funding.isCredit { _ = try CreditQueries.account(input.accountID, in: db) }
+        if let bill { try command.settleBill(db, billID: bill.id, entryID: command.id) }
     }
 
     @discardableResult
@@ -125,35 +136,39 @@ extension LedgerStore {
                 guard original == transactionID else { throw LedgerError.mismatchedRetry }
                 return command.id
             }
-            guard let original = try ManualJournal.entries(db, id: transactionID).first else {
-                throw LedgerError.unknownEntry
-            }
-            guard !original.isReversed else { throw LedgerError.alreadyReversed }
-            guard command.seconds >= Int64(original.occurredAt.timeIntervalSince1970) else {
-                throw LedgerError.invalidDate
-            }
-            try command.start(db, action: "undo", undoOf: original.id)
-            if original.kind == .expense {
-                try command.cancelUnbilledIfNeeded(db, original: original)
-                try command.reopenBill(db, entryID: original.id)
-            }
-            // Correct the original business day even if the user crossed a time zone.
-            // The actual undo time remains in occurred_at and the operation history.
-            try command.beginJournal(db, kind: "reversal", related: original.id, businessDay: original.businessDay)
-            try db.execute(
-                sql: """
-                    INSERT INTO postings(id,transaction_id,account_id,amount_minor,installment_id,component,reverses_id)
-                    SELECT ? || ':' || id, ?, account_id, -amount_minor, installment_id, component, id
-                    FROM postings WHERE transaction_id = ?
-                    """, arguments: [command.id, command.id, original.id])
-            try command.post(db)
-            if original.kind == .repayment {
-                try command.restoreDebtReserves(db, repayment: original.id)
-            }
-            if original.kind == .expense || original.kind == .repayment {
-                _ = try CreditQueries.accounts(db)
-            }
+            try Self.reverseEntry(db, command: command, transactionID: transactionID)
             return command.id
+        }
+    }
+
+    static func reverseEntry(_ db: Database, command: LedgerCommand, transactionID: String) throws {
+        guard let original = try ManualJournal.entries(db, id: transactionID).first else {
+            throw LedgerError.unknownEntry
+        }
+        guard !original.isReversed else { throw LedgerError.alreadyReversed }
+        guard command.seconds >= Int64(original.occurredAt.timeIntervalSince1970) else {
+            throw LedgerError.invalidDate
+        }
+        try command.start(db, action: "undo", undoOf: original.id)
+        if original.kind == .expense {
+            try command.cancelUnbilledIfNeeded(db, original: original)
+            try command.reopenBill(db, entryID: original.id)
+        }
+        // Correct the original business day even if the user crossed a time zone.
+        // The actual undo time remains in occurred_at and the operation history.
+        try command.beginJournal(db, kind: "reversal", related: original.id, businessDay: original.businessDay)
+        try db.execute(
+            sql: """
+                INSERT INTO postings(id,transaction_id,account_id,amount_minor,installment_id,component,reverses_id)
+                SELECT ? || ':' || id, ?, account_id, -amount_minor, installment_id, component, id
+                FROM postings WHERE transaction_id = ?
+                """, arguments: [command.id, command.id, original.id])
+        try command.post(db)
+        if original.kind == .repayment {
+            try command.restoreDebtReserves(db, repayment: original.id)
+        }
+        if original.kind == .expense || original.kind == .repayment {
+            _ = try CreditQueries.accounts(db)
         }
     }
 }
