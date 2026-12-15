@@ -3,6 +3,7 @@ import SwiftUI
 @main
 struct FolioApp: App {
     @State private var session = LedgerSession()
+    @State private var restored = false
     @Environment(\.scenePhase) private var phase
 
     var body: some Scene {
@@ -14,17 +15,30 @@ struct FolioApp: App {
                 case .locked:
                     ContentUnavailableView("账本已锁定", systemImage: "lock", description: Text("请解锁设备后再试。"))
                 case .unavailable(let message):
-                    ContentUnavailableView {
-                        Label("无法打开本地账本", systemImage: "externaldrive.badge.exclamationmark")
-                    } description: {
-                        Text(message)
-                    } actions: {
-                        Button("重试") { Task { await session.load() } }
-                            .buttonStyle(.borderedProminent)
+                    NavigationStack {
+                        ContentUnavailableView {
+                            Label("无法打开本地账本", systemImage: "externaldrive.badge.exclamationmark")
+                        } description: {
+                            Text(message)
+                        } actions: {
+                            Button("重试") { Task { await session.load() } }
+                                .buttonStyle(.borderedProminent)
+                            if session.canRecover {
+                                NavigationLink("从备份恢复") { BackupCenter(snapshot: nil) }
+                                    .accessibilityIdentifier("recovery.open")
+                            }
+                        }
                     }
                 case .ready(let snapshot):
                     ContentView(snapshot: snapshot)
+                        .id(session.ledgerIdentity)
                 }
+            }
+            .onChange(of: session.ledgerIdentity) { restored = true }
+            .alert("账本已恢复", isPresented: $restored) {
+                Button("好", role: .cancel) {}
+            } message: {
+                Text("已重新载入账户、交易和资金计划。")
             }
             .environment(session)
             .defaultAppStorage(session.preferences)

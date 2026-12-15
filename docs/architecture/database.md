@@ -154,7 +154,7 @@ erDiagram
 
 ## 本地文件与手记
 
-应用将账本保存在自身沙盒内的 `Library/Application Support/folio/ledger.sqlite`。[LedgerStore](../../folio/Infrastructure/Persistence/LedgerStore.swift) 对新目录和数据库文件设置 iOS 的 `FileProtectionType.complete`。[LedgerSession](../../folio/App/LedgerSession.swift) 接到受保护数据即将不可用的通知时隐藏账本并请求关闭连接，数据重新可用后重读。文件保护依赖系统，数据库没有另加独立口令。锁屏行为需要在设置密码的真机上验证。本版未实现应用内备份、恢复或同步，未修改系统备份策略。
+应用将账本保存在自身沙盒内的 `Library/Application Support/folio/ledger.sqlite`。[LedgerStore](../../folio/Infrastructure/Persistence/LedgerStore.swift) 对新目录和数据库文件设置 iOS 的 `FileProtectionType.complete`。[LedgerSession](../../folio/App/LedgerSession.swift) 接到受保护数据即将不可用的通知时隐藏账本并请求关闭连接，数据重新可用后重读。文件保护依赖系统，数据库没有另加独立口令。锁屏行为需要在设置密码的真机上验证。[备份与恢复](backup.md)使用独立密码加密导出文件。原账本损坏时，在独立目录恢复并记录新的活动路径。手动备份不提供自动同步。
 
 当前手记约定每次操作只建立一个账户或一张凭证。界面为每次提交保留同一个 UUID，重复请求命中原结果，复用同一个 ID 提交不同内容会被拒绝。两笔不同请求即使金额和时间相同也分别保留。导入另按来源事件核对。批次操作 ID 用于重试，跨平台重复判断使用业务证据。
 

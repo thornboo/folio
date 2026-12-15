@@ -3,6 +3,7 @@ import SwiftUI
 enum LedgerDestination: Hashable {
     case plan
     case imports
+    case backup
     case smallSpending(String?)
     case history(HistoryScope)
     case credit(String)
@@ -75,6 +76,18 @@ struct ContentView: View {
                             }
                             if !snapshot.creditAccounts.isEmpty { creditAccounts }
                             accounts
+                            Button {
+                                path.append(.backup)
+                            } label: {
+                                HStack {
+                                    Label("备份与恢复", systemImage: "externaldrive.badge.checkmark")
+                                        .fontWeight(.medium)
+                                    Spacer()
+                                    Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(.tertiary)
+                                }
+                                .frame(minHeight: 48).contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain).accessibilityIdentifier("home.backup")
                         }
                     }
                     .padding(.horizontal, 7)
@@ -101,6 +114,8 @@ struct ContentView: View {
                     }
                 case .imports:
                     ImportCenter(snapshot: snapshot, hidden: $hidden)
+                case .backup:
+                    BackupCenter(snapshot: snapshot)
                 case .plan:
                     PlanView(snapshot: snapshot, hidden: $hidden) { route = $0 }
                 case .history(let scope):
@@ -167,9 +182,12 @@ struct ContentView: View {
                 .accessibilityAddTraits(.isHeader)
             Spacer()
             if empty {
-                Label("本地账本", systemImage: "lock.fill")
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(.secondary)
+                Button {
+                    path.append(.backup)
+                } label: {
+                    Label("备份与恢复", systemImage: "externaldrive.badge.checkmark")
+                        .font(.subheadline.weight(.medium)).frame(minHeight: 44)
+                }.accessibilityIdentifier("home.backup")
             } else {
                 Button {
                     path.append(.imports)

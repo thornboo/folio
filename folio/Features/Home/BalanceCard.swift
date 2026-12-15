@@ -132,7 +132,7 @@ extension View {
 }
 
 /// Each fold uses the same vanishing point. The card scales without a raster asset.
-private struct FoldedPaper: View {
+struct FoldedPaper: View {
     var body: some View {
         Canvas { context, size in
             context.scaleBy(x: size.width / 360, y: size.height / 207)

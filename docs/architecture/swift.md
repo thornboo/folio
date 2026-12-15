@@ -12,6 +12,7 @@ folio/
 ├── folio.xcodeproj/
 ├── docs/architecture/
 │   ├── README.md
+│   ├── backup.md
 │   ├── database.md
 │   ├── imports.md
 │   └── swift.md
@@ -38,6 +39,12 @@ folio/
 │   │       ├── PlanningWindow.swift
 │   │       └── SpendingPlan.swift
 │   ├── Infrastructure/
+│   │   ├── Backup/
+│   │   │   ├── BackupCipher.swift
+│   │   │   ├── BackupFiles.swift
+│   │   │   ├── BackupValidation.swift
+│   │   │   ├── LedgerBackup.swift
+│   │   │   └── LedgerLocation.swift
 │   │   ├── Import/
 │   │   │   ├── DelimitedReader.swift
 │   │   │   ├── StatementReader.swift
@@ -67,9 +74,14 @@ folio/
 │   │           ├── 003_imports.sql
 │   │           └── 004_order_revisions.sql
 │   ├── Features/
+│   │   ├── Backup/
+│   │   │   ├── BackupCenter.swift
+│   │   │   ├── BackupExportView.swift
+│   │   │   └── BackupRestoreView.swift
 │   │   ├── Home/
 │   │   │   ├── BalanceCard.swift
 │   │   │   ├── ContentView.swift
+│   │   │   ├── LedgerBanner.swift
 │   │   │   └── SmallSpendingView.swift
 │   │   ├── Import/
 │   │   │   ├── ImportCenter.swift
@@ -93,6 +105,11 @@ folio/
 ├── folioTests/
 │   ├── FolioTests.swift
 │   ├── SmallSpendingTests.swift
+│   ├── Backup/
+│   │   ├── BackupCipherTests.swift
+│   │   ├── BackupLedgerRoundTripTests.swift
+│   │   ├── BackupSafetyTests.swift
+│   │   └── BackupSessionTests.swift
 │   ├── Import/
 │   │   ├── Samples/
 │   │   ├── DelimitedReaderTests.swift
@@ -122,6 +139,7 @@ folio/
 │       ├── LoanTests.swift
 │       └── ImportAndReserveTests.swift
 └── folioUITests/
+    ├── BackupUITests.swift
     ├── FolioUITests.swift
     └── ImportUITests.swift
 ```
@@ -171,9 +189,10 @@ folio/
 | `Domain/Planning/` | 资金规划和纯计算 | [SpendingPlan](../../folio/Domain/Planning/SpendingPlan.swift) 接收已核对快照，返回未还本金、本期应还、额外预留和两个首页金额 |
 | `Application/` · 按需创建 | 一次用户意图对应一个用例，负责权限、事务范围、读写顺序和重试 | `RecordTransaction`、`SettleDebt`、`BuildHomeSnapshot` |
 | `Infrastructure/Persistence/` | 迁移、数据库连接、参数绑定、查询及快照映射 | 从过账视图读取业务输入，精确处理缺失、冲销和错误 |
+| `Infrastructure/Backup/` | 文件加密、隔离校验、整库恢复与损坏原库保护 | [LedgerBackup](../../folio/Infrastructure/Backup/LedgerBackup.swift) 创建快照并预检，确认后再替换本地账本 |
 | `Infrastructure/Import/` | 本地文件解析和字段标准化 | [StatementReader](../../folio/Infrastructure/Import/StatementReader.swift) 将 CSV、TSV 和 XLSX 转为统一的来源事件 |
 | `Domain/Import/` | 只读决策、候选匹配、核对条件 | [ImportPlanner](../../folio/Domain/Import/ImportPlanner.swift) 给出入账、关联、待确认、重复或跳过的建议 |
-| `Features/` | SwiftUI 页面、交互状态和展示格式 | `Home` 显示可支配金额和今天的账单，`Ledger` 负责记账和撤销，`Planning` 负责周期、待付、预留和试算，`Import` 负责文件选择、预览、核对和撤销批次 |
+| `Features/` | SwiftUI 页面、交互状态和展示格式 | `Home` 显示可支配金额和今天的账单，`Ledger` 负责记账和撤销，`Planning` 负责周期、待付、预留和试算，`Import` 负责文件选择、预览、核对和撤销批次，`Backup` 负责整库备份与恢复 |
 | `folioTests/` 与 `folioUITests/` | 分开验证领域规则、实际数据库约束和用户操作 | 新增功能时补同名场景测试，优先写一笔正常操作、一笔失败回滚和一次重试 |
 
 只为已有实现创建目录。资金规划计算和账本模型不依赖 SwiftUI、SQLite 或网络。页面只触发业务动作和展示结果，不能自行拼接 SQL 或再算一次余额。工程通过 Swift Package Manager 固定 [GRDB 7.12.1](https://github.com/groue/GRDB.swift/releases/tag/v7.12.1)。同一份账本共用一个 DatabaseQueue，连接创建时启用外键和递归触发器。现有 `TestDatabase` 只用于测试，在内存库执行固定样例，不能作为用户输入的写入接口。

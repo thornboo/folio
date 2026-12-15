@@ -4,6 +4,7 @@
 
 | 想了解什么 | 对应设计 | 可运行的依据 |
 | --- | --- | --- |
+| 怎样备份、换机和撤回一次恢复 | [备份与恢复](backup.md) | [跨账本恢复](../../folioTests/Backup/BackupLedgerRoundTripTests.swift) · [异常文件与中断](../../folioTests/Backup/BackupSafetyTests.swift) |
 | 如何导入四份账单，核对异常并撤销 | [导入试用](imports.md#用四份虚构账单试一次) | [文件读取与余额测试](../../folioTests/Import/ExampleStatementTests.swift) · [界面测试](../../folioUITests/ImportUITests.swift) |
 | 每天几笔小额支出，一个月加起来有多少 | [小额消费](imports.md#看清小额消费) | [分组与退款计算](../../folio/Domain/Ledger/SmallSpending.swift) · [统计测试](../../folioTests/SmallSpendingTests.swift) |
 | 发薪前还有多少钱可以用，已买的东西会不会扣两次 | [资金计划实测流程](swift.md#资金计划实测流程) | [可支配金额与试算](../../folio/Domain/Planning/CashPlan.swift) · [跨账户测试](../../folioTests/Persistence/PlanningFlowTests.swift) |
@@ -31,6 +32,8 @@
 首页主数字是本期可支配金额，预计现金余量列在下方。点卡片标题进入「资金计划」，可以设置发薪日、应急金和基本生活费，管理一次性或按月重复的待付支出。已记过的支出可以直接关联。点「试算一笔」可比较现金、花呗和信用卡，不会产生流水。
 
 点首页「+」左侧的导入图标，从「文件」选择一份本地账单。先在预览中确认实际收付款账户，再决定哪些入账、哪些留待核对。支付宝和银行都记录了一杯咖啡时，可在同一笔账下看到两个来源。首页「小额消费」按近 30 天的净支出展示商户占比。
+
+在「备份与恢复」里将整本账加密导出到系统「文件」。更换设备时可校验备份，确认后整本恢复。恢复前的账本会留一份本地加密副本。忘记密码无法解密，请分开保管。
 
 账单日和还款日由用户设置，出账和还款均需确认。应用不会发起真实扣款。分期计息、支付完成后实时获取流水、联网模型和跨设备同步仍在后续范围。
 
