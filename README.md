@@ -1,2 +1,3 @@
 # CostNote
-A lightweight, minimalist expense tracker for iOS.
+
+A minimalist personal finance app for budgeting, expense tracking, and investing.
