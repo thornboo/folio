@@ -52,7 +52,7 @@ erDiagram
 | 借贷与分期 · 5 | `debt_plans`、`installments`、`installment_adjustments`、`credit_profiles`、`credit_statements` | 合同、文书变更、应还计划和账单核对 |
 | 来源与核对 · 6 | `source_events`、`source_links`、`import_batches`、`batch_events`、`balance_checks`、`holds` | 原始证据、匹配历史、批次结果、对账差额和冻结 |
 | 分类与预算 · 6 | `posting_details`、`categories`、`projects`、`posting_tags`、`tags`、`budgets` | 两级同向分类、场景归集、标签和限额。预算本身不占现金 |
-| 资金规划 · 4 | `goals`、`reserve_events`、`cash_commitments`、`planning_preferences` | 心愿、专项预留、非借贷收支和发薪日或生活费偏好 |
+| 资金规划 · 5 | `goals`、`goal_purchases`、`reserve_events`、`cash_commitments`、`planning_preferences` | 心愿、购买关联、专项预留、非借贷收支和发薪日或生活费偏好 |
 | 授权与历史 · 3 | `operations`、`grants`、`change_log` | 谁在什么权限下做了什么，可撤销的字段前后值 |
 
 ## 记账约定
@@ -89,6 +89,8 @@ erDiagram
     installments |o--o{ postings : "实付本金、利息、费用"
     debt_plans |o--o{ reserve_events : "专用还款预留"
     goals |o--o{ reserve_events : "心愿预留"
+    goals ||--o{ goal_purchases : "购买关联历史"
+    transactions ||--o{ goal_purchases : "使用已有支出"
     operations ||--o{ reserve_events : "按操作留痕"
     grants |o--o{ operations : "受限授权"
 ```
@@ -193,5 +195,7 @@ erDiagram
 [资金计划迁移](../../folio/Infrastructure/Persistence/Migrations/002_planning.sql)从 `user_version = 1` 增量升级到 `2`，添加周期、信用预留选项和重复支出字段。
 
 [导入迁移](../../folio/Infrastructure/Persistence/Migrations/003_imports.sql)从 2 升到 3，为现有批次、事件和来源关联增加归属与核对字段。[同号修订迁移](../../folio/Infrastructure/Persistence/Migrations/004_order_revisions.sql)从 3 升到 4。新导入的修订通过 `revision_of` 指向原事件，旧的非导入冲突继续使用 `conflicts_with`。唯一索引约束同一平台、来源范围、流水号的有效版本，原交易与退款分开。
+
+[心愿迁移](../../folio/Infrastructure/Persistence/Migrations/005_wishlist.sql)从 4 升到 5。保留已有目标和预留，给 `goals` 添加备注和修订号。`goal_purchases` 记录购买前状态、释放金额、转为还款预留的金额和解除操作。一笔支出只能同时关联一个心愿或一项待付。撤销写入补偿流水，关联记录继续保留。信用消费撤销后，已有预留历史的还款计划保留空记录，未出账的期次取消，不再参与预测。详见[心愿单](wishlist.md)。
 
 升级前核对已执行脚本和关键账本保护规则。迁移进度由 `grdb_migrations` 记录，`user_version` 作为文件格式兼容检查。遇到更高版本、无法识别或损坏的库，保留原文件并停止打开。首个发布版本以后，结构变化通过新迁移升级，已发布脚本冻结。若失败则整笔回滚，保留原库和可诊断的错误。发布前用旧库副本复核金额、来源关系、外键和余额，避免自动覆盖用户数据。

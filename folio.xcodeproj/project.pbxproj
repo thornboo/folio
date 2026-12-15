@@ -269,6 +269,7 @@
 		DF647FD73A6161AA9AF32131 /* 005_wishlist.sql */ = {isa = PBXFileReference; path = 005_wishlist.sql; sourceTree = "<group>"; };
 		DFCCB73B5B7DE36780992FA9 /* HistoryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryView.swift; sourceTree = "<group>"; };
 		E1DFEEC8D6CB83CA4707DAAD /* AmountTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AmountTests.swift; sourceTree = "<group>"; };
+		E4AAF38C762C3B478FC3E964 /* wishlist.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = wishlist.md; sourceTree = "<group>"; };
 		E787BE6C4CE6A3786044817C /* WishPurchases.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WishPurchases.swift; sourceTree = "<group>"; };
 		E7D0A53F4F792530D19A7C28 /* ImportAndReserveTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImportAndReserveTests.swift; sourceTree = "<group>"; };
 		EA01067C0C04D8E40E98FFDB /* ImportModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImportModels.swift; sourceTree = "<group>"; };
@@ -392,6 +393,7 @@
 				DE16C4442FA2C3B724D17F47 /* imports.md */,
 				04598B36C5AD41CFF432FE2B /* README.md */,
 				A0C4EFE8ACA0A1C7F9C5C9F8 /* swift.md */,
+				E4AAF38C762C3B478FC3E964 /* wishlist.md */,
 			);
 			path = architecture;
 			sourceTree = "<group>";

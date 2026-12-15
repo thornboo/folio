@@ -1,6 +1,6 @@
 # folio · Swift 工程结构
 
-[设计入口](README.md) · [导入实测](imports.md) · [数据库设计](database.md) · [XcodeGen 配置](../../project.yml)
+[设计入口](README.md) · [导入实测](imports.md) · [备份与恢复](backup.md) · [心愿单](wishlist.md) · [数据库设计](database.md) · [XcodeGen 配置](../../project.yml)
 
 继续使用一个 SwiftUI App、一个单元测试目标和一个 UI 测试目标。Swift 6 语言模式，最低 iOS 18。先按职责分目录，日常开发只需打开 `folio.xcodeproj` 的 `folio` scheme。根目录的 `project.yml` 是工程配置来源。
 
@@ -15,7 +15,8 @@ folio/
 │   ├── backup.md
 │   ├── database.md
 │   ├── imports.md
-│   └── swift.md
+│   ├── swift.md
+│   └── wishlist.md
 ├── folio/
 │   ├── App/
 │   │   ├── LedgerSession.swift
@@ -33,11 +34,14 @@ folio/
 │   │   │   ├── LedgerModels.swift
 │   │   │   ├── SmallSpending.swift
 │   │   │   └── Yuan.swift
-│   │   └── Planning/
-│   │       ├── CashPlan.swift
-│   │       ├── PlanningModels.swift
-│   │       ├── PlanningWindow.swift
-│   │       └── SpendingPlan.swift
+│   │   ├── Planning/
+│   │   │   ├── CashPlan.swift
+│   │   │   ├── PlanningModels.swift
+│   │   │   ├── PlanningWindow.swift
+│   │   │   └── SpendingPlan.swift
+│   │   └── Wishlist/
+│   │       ├── Wish.swift
+│   │       └── WishAllocation.swift
 │   ├── Infrastructure/
 │   │   ├── Backup/
 │   │   │   ├── BackupCipher.swift
@@ -68,11 +72,16 @@ folio/
 │   │       ├── LedgerQueries.swift
 │   │       ├── PlanningQueries.swift
 │   │       ├── PlanningSettingsStore.swift
+│   │       ├── WishAllocationStore.swift
+│   │       ├── WishCommands.swift
+│   │       ├── WishPurchases.swift
+│   │       ├── WishQueries.swift
 │   │       └── Migrations/
 │   │           ├── 001_initial.sql
 │   │           ├── 002_planning.sql
 │   │           ├── 003_imports.sql
-│   │           └── 004_order_revisions.sql
+│   │           ├── 004_order_revisions.sql
+│   │           └── 005_wishlist.sql
 │   ├── Features/
 │   │   ├── Backup/
 │   │   │   ├── BackupCenter.swift
@@ -93,6 +102,13 @@ folio/
 │   │   │   ├── PlanView.swift
 │   │   │   ├── PlanningEditor.swift
 │   │   │   └── PurchaseTrial.swift
+│   │   ├── Wishlist/
+│   │   │   ├── WishCheckout.swift
+│   │   │   ├── WishDetail.swift
+│   │   │   ├── WishEditor.swift
+│   │   │   ├── WishLabels.swift
+│   │   │   ├── WishlistView.swift
+│   │   │   └── WishMoneyEditor.swift
 │   │   └── Ledger/
 │   │       ├── AccountEditor.swift
 │   │       ├── CreditAccountView.swift
@@ -123,6 +139,11 @@ folio/
 │   │   ├── CashPlanTests.swift
 │   │   ├── PlanningWindowTests.swift
 │   │   └── SpendingPlanTests.swift
+│   ├── Wishlist/
+│   │   ├── WishAllocationTests.swift
+│   │   ├── WishCreditTests.swift
+│   │   ├── WishlistTests.swift
+│   │   └── WishPurchaseTests.swift
 │   └── Persistence/
 │       ├── TestDatabase.swift
 │       ├── LedgerMigrationTests.swift
@@ -141,7 +162,8 @@ folio/
 └── folioUITests/
     ├── BackupUITests.swift
     ├── FolioUITests.swift
-    └── ImportUITests.swift
+    ├── ImportUITests.swift
+    └── WishlistUITests.swift
 ```
 
 `docs` 通过 [XcodeGen 的 fileGroups](https://github.com/yonaskolb/XcodeGen/blob/master/Docs/ProjectSpec.md#project) 显示在导航栏，不随 App 打包。建表脚本随 App 打包，测试从资源包读取同一份文件。四份虚构账单只进入单元测试包，Release App 不包含这些样例。
@@ -180,6 +202,12 @@ folio/
 4. 实际交租后点首页最近待付或计划内的房租明细登记。现金减至 ¥5,000，今日支出增加 ¥5,000，可支配仍是 ¥2,000。也可从首页「+」录入支出，核对后勾选同额待付。候选项不会自动选中。若已经记过房租，直接关联已有支出即可。记错时在账单详情撤销，或仅解除关联。
 5. 单次发薪日、应急金、基本生活费、后续信用预留和跳过当期待付的计算规则见[周期和固定支出](database.md#周期和固定支出)。试算只用当前快照。新增或修改计划不会发起支付。
 
+## 心愿与备份
+
+从试算带入目标价，收藏后手动预留，或者确认本地分配建议。新记购买与关联现有支出共用 [WishPurchases](../../folio/Infrastructure/Persistence/WishPurchases.swift) 的校验和预留转换。详见[心愿单实测](wishlist.md)。
+
+[备份与恢复](backup.md)说明独立密码、文件校验、整库覆盖和恢复副本的保留范围。恢复成功后重建首页导航并从数据库重新读取，原来的表单不会继续提交。
+
 ## 新功能放在哪里
 
 | 目录 | 负责什么 | 首个落地场景 |
@@ -187,12 +215,13 @@ folio/
 | `App/` | 组合依赖、启动恢复、根导航 | 启动时打开本地库，失败时保护原始文件 |
 | `Domain/Ledger/` | 账户与记账规则，保持纯 Swift | [AccountKind](../../folio/Domain/Ledger/AccountKind.swift) 定义账户性质和可否纳入现金 |
 | `Domain/Planning/` | 资金规划和纯计算 | [SpendingPlan](../../folio/Domain/Planning/SpendingPlan.swift) 接收已核对快照，返回未还本金、本期应还、额外预留和两个首页金额 |
+| `Domain/Wishlist/` | 心愿状态、目标与预留上限、优先级和日期排序 | [WishAllocation](../../folio/Domain/Wishlist/WishAllocation.swift) 生成待确认的预留或释放建议 |
 | `Application/` · 按需创建 | 一次用户意图对应一个用例，负责权限、事务范围、读写顺序和重试 | `RecordTransaction`、`SettleDebt`、`BuildHomeSnapshot` |
 | `Infrastructure/Persistence/` | 迁移、数据库连接、参数绑定、查询及快照映射 | 从过账视图读取业务输入，精确处理缺失、冲销和错误 |
 | `Infrastructure/Backup/` | 文件加密、隔离校验、整库恢复与损坏原库保护 | [LedgerBackup](../../folio/Infrastructure/Backup/LedgerBackup.swift) 创建快照并预检，确认后再替换本地账本 |
 | `Infrastructure/Import/` | 本地文件解析和字段标准化 | [StatementReader](../../folio/Infrastructure/Import/StatementReader.swift) 将 CSV、TSV 和 XLSX 转为统一的来源事件 |
 | `Domain/Import/` | 只读决策、候选匹配、核对条件 | [ImportPlanner](../../folio/Domain/Import/ImportPlanner.swift) 给出入账、关联、待确认、重复或跳过的建议 |
-| `Features/` | SwiftUI 页面、交互状态和展示格式 | `Home` 显示可支配金额和今天的账单，`Ledger` 负责记账和撤销，`Planning` 负责周期、待付、预留和试算，`Import` 负责文件选择、预览、核对和撤销批次，`Backup` 负责整库备份与恢复 |
+| `Features/` | SwiftUI 页面、交互状态和展示格式 | `Home` 显示可支配金额和今天的账单，`Ledger` 负责记账和撤销，`Planning` 负责周期、待付、预留和试算，`Import` 负责文件选择、预览、核对和撤销批次，`Backup` 负责整库备份与恢复，`Wishlist` 负责收藏、攒钱与登记购买 |
 | `folioTests/` 与 `folioUITests/` | 分开验证领域规则、实际数据库约束和用户操作 | 新增功能时补同名场景测试，优先写一笔正常操作、一笔失败回滚和一次重试 |
 
 只为已有实现创建目录。资金规划计算和账本模型不依赖 SwiftUI、SQLite 或网络。页面只触发业务动作和展示结果，不能自行拼接 SQL 或再算一次余额。工程通过 Swift Package Manager 固定 [GRDB 7.12.1](https://github.com/groue/GRDB.swift/releases/tag/v7.12.1)。同一份账本共用一个 DatabaseQueue，连接创建时启用外键和递归触发器。现有 `TestDatabase` 只用于测试，在内存库执行固定样例，不能作为用户输入的写入接口。
@@ -208,7 +237,7 @@ folio/
 
 ## 后续如何接入分期和外部通知
 
-普通消费本金的手动还款已经接入。后续加入外部通知、分期和心愿预留时，按下面的顺序扩展。
+普通消费本金的手动还款与心愿还款预留已经接入。后续加入外部通知和分期时，按下面的顺序扩展。
 
 1. **录入**　用户手动确认，或解析器提交一条可追溯的扣款事件。来源记录只提供证据。
 2. **应用用例**　在本地确认权限与操作 ID，找出已有交易，核对真正扣款账户和待核销期次。只有扣款通知、缺原账单时转入待核对。
@@ -221,10 +250,10 @@ folio/
 
 ## 在工程根目录验证
 
-只检查空库时运行下面的命令，预期依次为版本 `4`、完整性 `ok`，外键检查没有返回行。
+只检查空库时运行下面的命令，预期依次为版本 `5`、完整性 `ok`，外键检查没有返回行。
 
 ```sh
-sqlite3 -bail :memory: "PRAGMA foreign_keys=ON; PRAGMA recursive_triggers=ON; BEGIN IMMEDIATE;" ".read folio/Infrastructure/Persistence/Migrations/001_initial.sql" ".read folio/Infrastructure/Persistence/Migrations/002_planning.sql" ".read folio/Infrastructure/Persistence/Migrations/003_imports.sql" ".read folio/Infrastructure/Persistence/Migrations/004_order_revisions.sql" "COMMIT; PRAGMA user_version; PRAGMA integrity_check; PRAGMA foreign_key_check;"
+sqlite3 -bail :memory: "PRAGMA foreign_keys=ON; PRAGMA recursive_triggers=ON; BEGIN IMMEDIATE;" ".read folio/Infrastructure/Persistence/Migrations/001_initial.sql" ".read folio/Infrastructure/Persistence/Migrations/002_planning.sql" ".read folio/Infrastructure/Persistence/Migrations/003_imports.sql" ".read folio/Infrastructure/Persistence/Migrations/004_order_revisions.sql" ".read folio/Infrastructure/Persistence/Migrations/005_wishlist.sql" "COMMIT; PRAGMA user_version; PRAGMA integrity_check; PRAGMA foreign_key_check;"
 ```
 
 调整文件目录或 `project.yml` 后重新生成工程。只改已有 Swift 内容可直接使用 Xcode 构建。
@@ -241,6 +270,8 @@ xcodebuild -project folio.xcodeproj -scheme folio -destination 'platform=iOS Sim
 
 | 想复核的结果 | 测试文件 |
 | --- | --- |
+| 备份、替换保护、跨版本和恢复失败 | [备份验证清单](backup.md) · [系统文件交互](../../folioUITests/BackupUITests.swift) |
+| 心愿分配、购买关联、信用还款和撤销 | [心愿核对步骤](wishlist.md) · [界面测试](../../folioUITests/WishlistUITests.swift) |
 | 样例文件、入账、重放、部分退款和整批撤销 | [ExampleStatementTests.swift](../../folioTests/Import/ExampleStatementTests.swift) |
 | 编码、Excel 工作簿、金额、币种和表头 | [文本](../../folioTests/Import/DelimitedReaderTests.swift) · [工作簿](../../folioTests/Import/XLSXReaderTests.swift) · [流水标准化](../../folioTests/Import/StatementReaderTests.swift) |
 | 重复、冲突、跨来源关联、异常确认和失败回滚 | [预览](../../folioTests/Import/ImportPlannerTests.swift) · [核对](../../folioTests/Import/ReconciliationTests.swift) · [回归](../../folioTests/Import/ImportRegressionTests.swift) |
