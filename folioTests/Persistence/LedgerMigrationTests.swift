@@ -29,13 +29,13 @@ struct LedgerMigrationTests {
         try await withFile { file in
             let store = try await LedgerStore.open(at: file)
             try await store.close()
-            #expect(try run("PRAGMA user_version", in: file) == 2)
+            #expect(try run("PRAGMA user_version", in: file) == 3)
             #expect(try run("SELECT count(*) FROM accounts", in: file) == 0)
             _ = try run("INSERT INTO accounts(id,name,kind) VALUES ('a','A','wallet')", in: file)
             let next = try await LedgerStore.open(at: file)
             try await next.close()
             #expect(try run("SELECT count(*) FROM accounts WHERE id='a'", in: file) == 1)
-            #expect(try run("SELECT count(*) FROM grdb_migrations", in: file) == 2)
+            #expect(try run("SELECT count(*) FROM grdb_migrations", in: file) == 3)
             #expect(try run("SELECT count(*) FROM pragma_foreign_key_check", in: file) == 0)
         }
     }
@@ -53,7 +53,7 @@ struct LedgerMigrationTests {
             try await store.close()
             _ = try run("INSERT INTO grdb_migrations VALUES ('future')", in: file)
             await #expect(throws: LedgerStore.OpenError.self) { try await LedgerStore.open(at: file) }
-            #expect(try run("SELECT count(*) FROM grdb_migrations", in: file) == 3)
+            #expect(try run("SELECT count(*) FROM grdb_migrations", in: file) == 4)
         }
     }
 
@@ -219,13 +219,41 @@ struct LedgerMigrationTests {
         try #require(sqlite3_exec(handle, sql, nil, nil, nil) == SQLITE_OK)
     }
 
+    @Test func v2EvidenceSurvivesImportMigrationAndRepeatedLaunches() async throws {
+        try await withFile { file in
+            try createVersionOne(at: file)
+            let sql = try #require(Bundle.main.url(forResource: "002_planning", withExtension: "sql"))
+            var db: OpaquePointer?
+            try #require(sqlite3_open(file.path, &db) == SQLITE_OK)
+            let script =
+                try String(contentsOf: sql, encoding: .utf8) + """
+                    INSERT INTO grdb_migrations VALUES ('002_planning');
+                    INSERT INTO source_events(id,provider,source_scope,event_type,received_at,amount_minor)
+                    VALUES ('legacy','bank','personal','debit',1,1680);
+                    """
+            let result = sqlite3_exec(db, script, nil, nil, nil)
+            sqlite3_close(db)
+            try #require(result == SQLITE_OK)
+            for _ in 0..<2 {
+                let store = try await LedgerStore.open(at: file)
+                try await store.close()
+                #expect(try run("PRAGMA user_version", in: file) == 3)
+                #expect(try run("SELECT amount_minor FROM source_events WHERE import_id IS NULL", in: file) == 1680)
+                #expect(try run("SELECT count(*) FROM pragma_foreign_key_check", in: file) == 0)
+            }
+            _ = try run("DROP TRIGGER check_import_link", in: file)
+            await #expect(throws: LedgerStore.OpenError.self) { try await LedgerStore.open(at: file) }
+            #expect(try run("SELECT amount_minor FROM source_events WHERE id='legacy'", in: file) == 1680)
+        }
+    }
+
     @Test func upgradesExistingPreferencesWithoutRebuildingTheLedger() async throws {
         try await withFile { file in
             try createVersionOne(at: file)
             let store = try await LedgerStore.open(at: file)
             try await store.close()
-            #expect(try run("PRAGMA user_version", in: file) == 2)
-            #expect(try run("SELECT count(*) FROM grdb_migrations", in: file) == 2)
+            #expect(try run("PRAGMA user_version", in: file) == 3)
+            #expect(try run("SELECT count(*) FROM grdb_migrations", in: file) == 3)
             let check = """
                 SELECT monthly_floor_minor FROM planning_preferences
                 WHERE next_payday='2026-02-10' AND reserve_future_credit=1 AND payday_day IS NULL
@@ -238,7 +266,7 @@ struct LedgerMigrationTests {
     }
 
     @Test func refusesToUpgradeADamagedOrMislabeledLedger() async throws {
-        for problem in ["DROP TRIGGER reserve_guard", "DELETE FROM grdb_migrations", "PRAGMA user_version=3"] {
+        for problem in ["DROP TRIGGER reserve_guard", "DELETE FROM grdb_migrations", "PRAGMA user_version=4"] {
             try await withFile { file in
                 try createVersionOne(at: file)
                 _ = try run(problem, in: file)

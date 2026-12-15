@@ -21,7 +21,7 @@ final class TestDatabase {
         }
         db = handle
         try execute("PRAGMA foreign_keys=ON; PRAGMA recursive_triggers=ON; BEGIN IMMEDIATE;")
-        for name in ["001_initial", "002_planning"] {
+        for name in ["001_initial", "002_planning", "003_imports"] {
             let url = try #require(Bundle.main.url(forResource: name, withExtension: "sql"))
             try execute(String(contentsOf: url, encoding: .utf8))
         }

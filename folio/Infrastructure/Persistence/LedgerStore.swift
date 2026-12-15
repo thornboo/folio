@@ -15,7 +15,7 @@ struct LedgerStore: Sendable {
     }
 
     private init(file: URL) throws {
-        let identifiers = ["001_initial", "002_planning"]
+        let identifiers = ["001_initial", "002_planning", "003_imports"]
         let directory = file.deletingLastPathComponent()
         let protection: [FileAttributeKey: Any] = [.protectionKey: FileProtectionType.complete]
         try FileManager.default.createDirectory(
@@ -56,7 +56,21 @@ struct LedgerStore: Sendable {
                     "installment_update_guard", "installment_insert_guard", "retain_settled_period",
                     "cash_commitments", "planning_preferences", "reserve_events", "v_reserves",
                     "reserve_guard", "reserve_no_update", "reserve_no_delete",
+                    "source_events", "source_links", "import_batches", "batch_events", "source_identity",
+                    "event_active_link", "link_source", "unlink_source", "protect_source", "retain_source_link",
+                    "retain_evidence",
                 ]
+                if version >= 3 {
+                    required.formUnion([
+                        "events_by_import", "links_by_import", "one_import_owner", "check_import_link",
+                        "preserve_import_link",
+                    ])
+                    _ = try db.makeStatement(
+                        sql: "SELECT import_id,method_hint,category_hint,review_reason,date_only FROM source_events")
+                    _ = try db.makeStatement(sql: "SELECT import_id,created_entry FROM source_links")
+                    _ = try db.makeStatement(
+                        sql: "SELECT payload_hash,duplicate_count,skipped_count,retained_count FROM import_batches")
+                }
                 if version >= 2 {
                     required.insert("one_monthly_occurrence")
                     // Earlier v2 builds guarded new links with a unique partial index.
