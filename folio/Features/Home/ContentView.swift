@@ -1,13 +1,38 @@
 import SwiftUI
 
+enum LedgerDestination: Hashable {
+    case history(HistoryScope)
+    case credit(String)
+    case statement(String, String)
+}
+
+enum LedgerSheet: Identifiable {
+    case account(AccountKind)
+    case settings(String)
+    case record(String?)
+    case close(String)
+    case repay(String, String)
+    case detail(LedgerEntry)
+    var id: String {
+        switch self {
+        case .account(let kind): "account.\(kind.rawValue)"
+        case .settings(let id): "settings.\(id)"
+        case .record(let id): "record.\(id ?? "")"
+        case .close(let id): "close.\(id)"
+        case .repay(_, let id): "repay.\(id)"
+        case .detail(let entry): entry.id
+        }
+    }
+}
+
 struct ContentView: View {
     let snapshot: LedgerSnapshot
     @AppStorage("maskAmounts") private var hidden = false
-    @State private var route: Editor?
-    @State private var path: [HistoryScope] = []
+    @State private var route: LedgerSheet?
+    @State private var path: [LedgerDestination] = []
     @Environment(\.colorScheme) private var scheme
 
-    private var empty: Bool { snapshot.accounts.isEmpty }
+    private var empty: Bool { snapshot.isEmpty }
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -15,13 +40,14 @@ struct ContentView: View {
                 VStack(alignment: .leading, spacing: 26) {
                     header.padding(.horizontal, 5)
                     BalanceCard(snapshot: snapshot, hidden: hidden) {
-                        if empty { route = .account(.bank) } else { path.append(.all) }
+                        if empty { route = .account(.bank) } else { path.append(.history(.all)) }
                     }
                     VStack(alignment: .leading, spacing: 24) {
                         if empty {
                             quickStart
                         } else {
                             today
+                            if !snapshot.creditAccounts.isEmpty { creditAccounts }
                             accounts
                         }
                     }
@@ -41,20 +67,51 @@ struct ContentView: View {
                 }
             }
             .toolbar(.hidden, for: .navigationBar)
-            .navigationDestination(for: HistoryScope.self) { scope in
-                HistoryView(scope: scope, snapshot: snapshot, hidden: hidden) { route = .detail($0) }
+            .navigationDestination(for: LedgerDestination.self) { destination in
+                switch destination {
+                case .history(let scope):
+                    HistoryView(scope: scope, snapshot: snapshot, hidden: hidden) { route = .detail($0) }
+                        .toolbar {
+                            if case .account(let id) = scope, snapshot.accounts.contains(where: { $0.id == id }) {
+                                Button("设置") { route = .settings(id) }
+                                    .accessibilityIdentifier("account.settings")
+                            }
+                        }
+                case .credit(let id):
+                    if let card = credit(id) {
+                        CreditAccountView(card: card, snapshot: snapshot, hidden: $hidden) { route = $0 }
+                    }
+                case .statement(let accountID, let statementID):
+                    if let card = credit(accountID), let bill = card.statements.first(where: { $0.id == statementID }) {
+                        CreditStatementView(
+                            card: card, bill: bill, snapshot: snapshot, hidden: $hidden, present: { route = $0 })
+                    }
+                }
             }
         }
         .sheet(item: $route) { selection in
             switch selection {
-            case .account(let kind):
-                AccountEditor(kind: kind)
-            case .record:
-                EntryEditor(accounts: snapshot.accounts)
-            case .detail(let entry):
-                EntryDetail(entry: entry, hidden: hidden)
+            case .account(let kind): AccountEditor(kind: kind, accounts: snapshot.accounts)
+            case .settings(let id):
+                if let card = credit(id) {
+                    AccountEditor(kind: card.kind, accounts: snapshot.accounts, credit: card)
+                } else if let account = snapshot.accounts.first(where: { $0.id == id }) {
+                    AccountEditor(kind: account.kind, accounts: snapshot.accounts, cash: account)
+                }
+            case .record(let initialID): EntryEditor(snapshot: snapshot, initialID: initialID)
+            case .close(let id):
+                if let card = credit(id) { StatementEditor(card: card) }
+            case .repay(let id, let statementID):
+                if let card = credit(id), let bill = card.statements.first(where: { $0.id == statementID }) {
+                    RepaymentEditor(card: card, bill: bill, accounts: snapshot.accounts)
+                }
+            case .detail(let entry): EntryDetail(entry: entry, hidden: hidden)
             }
         }
+    }
+
+    private func credit(_ id: String) -> CreditAccount? {
+        snapshot.creditAccounts.first { $0.id == id }
     }
 
     private var header: some View {
@@ -70,7 +127,7 @@ struct ContentView: View {
                     .foregroundStyle(.secondary)
             } else {
                 Button {
-                    route = .record
+                    route = .record(nil)
                 } label: {
                     Image(systemName: "plus").font(.title2)
                         .frame(width: 45, height: 45).folioGlass()
@@ -93,7 +150,7 @@ struct ContentView: View {
     private var quickStart: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text("常用账户").font(.title3.bold()).padding(.bottom, 12)
-            ForEach(AccountKind.cashKinds, id: \.self) { kind in
+            ForEach(AccountKind.cashKinds + [.payLater, .creditCard], id: \.self) { kind in
                 Divider()
                 Button {
                     route = .account(kind)
@@ -133,7 +190,7 @@ struct ContentView: View {
             Divider()
             if entries.isEmpty {
                 Button {
-                    route = .record
+                    route = .record(nil)
                 } label: {
                     HStack {
                         Text("今天还没有账单").foregroundStyle(.secondary)
@@ -149,7 +206,7 @@ struct ContentView: View {
                     Divider()
                 }
                 if entries.count > 4 {
-                    Button("查看今天的全部账单") { path.append(.day(day)) }.padding(.top, 14)
+                    Button("查看今天的全部账单") { path.append(.history(.day(day))) }.padding(.top, 14)
                 }
             }
         }
@@ -158,7 +215,7 @@ struct ContentView: View {
     private var accounts: some View {
         VStack(spacing: 0) {
             HStack {
-                Text("我的账户").font(.title3.bold())
+                Text(snapshot.creditAccounts.isEmpty ? "我的账户" : "现金账户").font(.title3.bold())
                 Spacer()
                 Button {
                     route = .account(.bank)
@@ -172,7 +229,7 @@ struct ContentView: View {
             ForEach(snapshot.accounts) { account in
                 Divider()
                 Button {
-                    path.append(.account(account.id))
+                    path.append(.history(.account(account.id)))
                 } label: {
                     HStack(spacing: 12) {
                         AccountIcon(kind: account.kind)
@@ -190,19 +247,62 @@ struct ContentView: View {
                 .accessibilityIdentifier("account.\(account.name)")
             }
             Divider()
+            if snapshot.creditAccounts.isEmpty {
+                Button {
+                    route = .account(.payLater)
+                } label: {
+                    Label("添加花呗或信用卡", systemImage: "creditcard")
+                        .font(.subheadline.weight(.medium))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.vertical, 16)
+                }
+                .accessibilityIdentifier("home.addCredit")
+            } else if snapshot.accounts.isEmpty {
+                Text("添加现金账户后，就可以登记还款。")
+                    .font(.footnote).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 12)
+            }
         }
     }
 
-    private enum Editor: Identifiable {
-        case account(AccountKind)
-        case record
-        case detail(LedgerEntry)
-        var id: String {
-            switch self {
-            case .account(let kind): "account.\(kind.rawValue)"
-            case .record: "record"
-            case .detail(let entry): entry.id
+    private var creditAccounts: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text("信用账户").font(.title3.bold())
+                Spacer()
+                Button {
+                    route = .account(.creditCard)
+                } label: {
+                    Label("添加", systemImage: "plus.circle").font(.subheadline.weight(.medium)).frame(minHeight: 44)
+                }.accessibilityIdentifier("home.addCredit")
             }
+            ForEach(snapshot.creditAccounts) { card in
+                Divider()
+                Button {
+                    path.append(.credit(card.id))
+                } label: {
+                    HStack(spacing: 12) {
+                        AccountIcon(kind: card.kind)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(card.name).fontWeight(.medium).lineLimit(1)
+                            if let bill = card.nextUnpaid {
+                                Text("\(bill.dueOn) 到期").font(.caption)
+                                    .foregroundStyle(
+                                        bill.isOverdue(on: BusinessDay.local(Date())) ? Color.orange : .secondary)
+                            } else {
+                                Text(card.unbilledFen > 0 ? "未出账" : "已结清").font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                        Spacer()
+                        Text(hidden ? "••••" : Yuan.format(card.outstandingFen))
+                            .monospacedDigit().fontWeight(.medium).lineLimit(1).minimumScaleFactor(0.55)
+                        Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(.tertiary)
+                    }
+                    .padding(.vertical, 14).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).accessibilityIdentifier("credit.\(card.name)")
+            }
+            Divider()
         }
     }
 }

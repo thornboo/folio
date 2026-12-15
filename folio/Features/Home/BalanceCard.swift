@@ -7,7 +7,14 @@ struct BalanceCard: View {
     let hidden: Bool
     let action: () -> Void
 
-    private var empty: Bool { snapshot.accounts.isEmpty }
+    private var empty: Bool { snapshot.isEmpty }
+
+    private var amount: String {
+        if empty { return "从账户开始" }
+        if hidden { return "••••••" }
+        if snapshot.accounts.isEmpty { return "未添加" }
+        return snapshot.cashFen.map(Yuan.format) ?? "待核对"
+    }
 
     var body: some View {
         let dark = colorScheme == .dark
@@ -15,7 +22,7 @@ struct BalanceCard: View {
             if !empty {
                 Text("可用现金").font(.headline.weight(.medium))
             }
-            Text(empty ? "从账户开始" : (hidden ? "••••••" : snapshot.cashFen.map(Yuan.format) ?? "待核对"))
+            Text(amount)
                 .font(.system(size: empty ? 32 : 42, weight: .bold, design: .rounded))
                 .monospacedDigit()
                 .lineLimit(1).minimumScaleFactor(0.48)
@@ -24,8 +31,15 @@ struct BalanceCard: View {
                 .padding(.top, empty ? 11 : 0)
                 .accessibilityIdentifier("home.cash")
                 .privacySensitive()
-            Text(empty ? "记下你现在的余额" : "共 \(snapshot.accounts.count) 个账户")
-                .font(.subheadline).foregroundStyle(.primary.opacity(0.67))
+            if snapshot.creditAccounts.isEmpty {
+                Text(empty ? "记下你现在的余额" : "共 \(snapshot.accounts.count) 个账户")
+                    .font(.subheadline).foregroundStyle(.primary.opacity(0.67))
+            } else {
+                Text("信用欠款  \(hidden ? "••••" : (snapshot.creditDebtFen.map(Yuan.format) ?? "待核对"))")
+                    .font(.subheadline.weight(.medium)).monospacedDigit().foregroundStyle(.primary.opacity(0.75))
+                    .lineLimit(1).minimumScaleFactor(0.7).padding(.trailing, 72)
+                    .accessibilityIdentifier("home.debt").privacySensitive()
+            }
             Spacer(minLength: 18)
             Button(action: action) {
                 Label(empty ? "添加账户" : "全部账单", systemImage: "arrow.up.right")

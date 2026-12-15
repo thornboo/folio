@@ -17,7 +17,9 @@ struct HistoryView: View {
         switch scope {
         case .all: "全部账单"
         case .day: "今日账单"
-        case .account(let id): snapshot.accounts.first { $0.id == id }?.name ?? "账户账单"
+        case .account(let id):
+            snapshot.accounts.first { $0.id == id }?.name
+                ?? snapshot.creditAccounts.first { $0.id == id }?.name ?? "账户账单"
         }
     }
 
@@ -136,12 +138,16 @@ struct EntryDetail: View {
                 .listRowBackground(Color.clear)
 
                 Section {
-                    LabeledContent(entry.kind == .transfer ? "转出账户" : "账户", value: entry.accountName)
+                    LabeledContent(
+                        entry.kind == .repayment ? "还款账户" : entry.kind == .transfer ? "转出账户" : "账户",
+                        value: entry.accountName)
                     if let name = entry.destinationName {
-                        LabeledContent("转入账户", value: name)
+                        LabeledContent(entry.kind == .repayment ? "信用账户" : "转入账户", value: name)
                     }
                     if let channel = entry.channel { LabeledContent("渠道", value: channel) }
-                    if entry.kind != .transfer { LabeledContent("分类", value: entry.category ?? "未分类") }
+                    if entry.kind == .expense || entry.kind == .income {
+                        LabeledContent("分类", value: entry.category ?? "未分类")
+                    }
                     LabeledContent("交易时间", value: displayTime(entry.occurredAt))
                     if BusinessDay.local(entry.occurredAt) != entry.businessDay {
                         LabeledContent("原记账日期", value: entry.businessDay)
@@ -151,7 +157,12 @@ struct EntryDetail: View {
                         LabeledContent("撤销时间", value: displayTime(time))
                     }
                 }
-                if !entry.isReversed {
+                if entry.kind == .expense && entry.statementID != nil {
+                    Section {
+                        Text("此笔消费已出账。请在对应的信用账单中核对，符合条件时可先撤回出账。")
+                            .foregroundStyle(.secondary).font(.footnote)
+                    }
+                } else if !entry.isReversed {
                     Section {
                         Button("撤销这笔账单", role: .destructive) { confirming = true }
                             .accessibilityIdentifier("detail.undo")

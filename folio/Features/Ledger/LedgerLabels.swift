@@ -60,7 +60,7 @@ extension LedgerEntry {
     var symbol: String {
         if isReversed { return "arrow.uturn.backward.circle" }
         if kind == .transfer { return "arrow.left.arrow.right" }
-        if kind == .repayment { return "creditcard.and.123" }
+        if kind == .repayment { return "creditcard.fill" }
         if kind == .income { return "arrow.down.left.circle" }
         switch category {
         case "餐饮": return "fork.knife"
@@ -103,6 +103,27 @@ extension LedgerError: LocalizedError {
     }
 }
 
+extension CreditError: LocalizedError {
+    var errorDescription: String? {
+        switch self {
+        case .invalidSchedule: "请检查账单日和还款日。"
+        case .invalidLimit: "额度需大于零，且不能低于当前欠款。"
+        case .overLimit: "这笔消费超过了记录的可用额度，请先核对额度和欠款。"
+        case .invalidPayer: "请选择可用于还款的现金账户。"
+        case .invalidStatementDates: "请核对日期。出账不能晚于今天，还款不能早于出账。"
+        case .alreadyClosed: "请选择晚于上期账单日的日期。"
+        case .noPurchases: "所选日期内没有可出账的项目。"
+        case .statementMismatch: "实际账单金额与选中项目不一致，请核对遗漏、退款或费用。"
+        case .statementUnavailable, .staleSelection: "账单已发生变化，请重新打开核对。"
+        case .invalidRepayment: "请输入大于零且不超过本期剩余应还的金额。"
+        case .insufficientFunds: "还款账户的可用余额不足，请核对扣款账户和金额。"
+        case .billedPurchase: "这笔消费已出账。请在对应账单中核对，符合条件时可先撤回出账。"
+        case .statementInUse: "只能撤回从未记录还款的最新账单。"
+        }
+    }
+}
+
 func messageForLedgerError(_ error: Error) -> String {
-    (error as? LedgerError)?.errorDescription ?? "请检查设备是否已解锁、存储空间是否充足，然后重试。"
+    (error as? CreditError)?.errorDescription ?? (error as? LedgerError)?.errorDescription
+        ?? "请检查设备是否已解锁、存储空间是否充足，然后重试。"
 }

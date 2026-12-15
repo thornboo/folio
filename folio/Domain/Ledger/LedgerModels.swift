@@ -48,6 +48,16 @@ struct LedgerSnapshot: Sendable {
     let todayExpenseFen: Int64
 
     var isEmpty: Bool { accounts.isEmpty && creditAccounts.isEmpty }
+
+    var creditDebtFen: Int64? {
+        var sum: Int64 = 0
+        for card in creditAccounts {
+            let (next, overflow) = sum.addingReportingOverflow(card.outstandingFen)
+            guard !overflow else { return nil }
+            sum = next
+        }
+        return sum
+    }
 }
 
 enum LedgerError: Error {

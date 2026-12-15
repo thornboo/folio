@@ -18,6 +18,11 @@ enum Yuan {
         return total
     }
 
+    static func input(_ fen: Int64) -> String {
+        let fraction = String(format: "%02d", Int(fen.magnitude % 100))
+        return "\(fen < 0 ? "-" : "")\(fen.magnitude / 100).\(fraction)"
+    }
+
     static func format(_ fen: Int64) -> String {
         let whole = (fen.magnitude / 100).formatted(.number.locale(Locale(identifier: "zh_CN")))
         let fraction = String(format: "%02d", Int(fen.magnitude % 100))
