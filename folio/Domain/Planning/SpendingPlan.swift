@@ -51,7 +51,7 @@ struct SpendingPlan: Sendable {
 
     func project() throws -> Projection {
         guard let cashFen else { throw Failure.unknownCash }
-        guard cashFen >= 0, (remainingLivingCostFen ?? 0) >= 0 else { throw Failure.negativeAmount }
+        guard (remainingLivingCostFen ?? 0) >= 0 else { throw Failure.negativeAmount }
 
         var seen = Set<String>()
         var principal: Int64 = 0
@@ -67,7 +67,8 @@ struct SpendingPlan: Sendable {
         }
         let commitments = try sumFen(fixedPaymentsFen, due)
         let protected = try sumFen(commitments, extra, emergencyFen, wishesFen)
-        let discretionary = cashFen - protected
+        let (discretionary, overflow) = cashFen.subtractingReportingOverflow(protected)
+        guard !overflow else { throw Failure.amountOverflow }
         return Projection(
             outstandingPrincipalFen: principal,
             dueFen: due,
@@ -123,7 +124,7 @@ extension SpendingPlan.Debt {
     }
 }
 
-private func sumFen(_ amounts: Int64...) throws -> Int64 {
+func sumFen(_ amounts: Int64...) throws -> Int64 {
     var total: Int64 = 0
     for amount in amounts {
         guard amount >= 0 else { throw SpendingPlan.Failure.negativeAmount }

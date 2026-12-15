@@ -1,0 +1,67 @@
+import Testing
+
+@testable import folio
+
+struct CashPlanTests {
+    private func window(_ day: String = "2025-01-01", until end: String = "2025-01-26") throws -> PlanningWindow {
+        try #require(PlanningWindow(today: day, cadence: .once(end)))
+    }
+
+    @Test func simulationPreservesCashAndShowsShortfalls() throws {
+        let plan = CashPlan(
+            window: try window(), settings: .init(emergencyFen: 30_000, dailyFloorFen: 7000), cashFen: 230_000)
+        #expect(plan.projection?.discretionaryFen == 200_000)
+        #expect(plan.dailyFen == 8000)
+        #expect(plan.projection?.availableToAllocateFen == 25_000)
+        let result = try plan.simulate(amountFen: 50_000)
+        #expect(result.projection.discretionaryFen == 150_000 && result.dailyFen == 6000)
+        #expect(result.projection.availableToAllocateFen == 0)
+        let over = try plan.simulate(amountFen: 250_000)
+        #expect(over.projection.discretionaryFen == -50_000 && over.dailyFen == 0 && over.insufficientCash)
+        #expect(plan.projection?.discretionaryFen == 200_000)
+        #expect(throws: PlanningError.invalidAmount) { try plan.simulate(amountFen: 0) }
+    }
+
+    @Test func futureCreditCanBeProtectedFromTheDayOfPurchase() throws {
+        let card = CreditAccount(
+            id: "card", name: "花呗", kind: .payLater, openingDay: "2024-12-01", limitFen: 10_000,
+            statementDay: 20, paymentDay: 10, payFromID: nil, outstandingFen: 0, unbilledFen: 0,
+            unbilled: [], statements: [])
+        for reserve in [true, false] {
+            let plan = CashPlan(window: try window(), settings: .init(reserveFutureCredit: reserve), cashFen: 25_000)
+            let attempt = try plan.simulate(amountFen: 12_000, credit: card)
+            #expect(attempt.dueOn == "2025-02-10" && attempt.exceedsLimit)
+            #expect(attempt.projection.projectedCashFen == 25_000)
+            #expect(attempt.projection.discretionaryFen == (reserve ? 13_000 : 25_000))
+            #expect(plan.projection?.discretionaryFen == 25_000)
+        }
+        let long = CashPlan(
+            window: try window(until: "2025-02-11"), settings: .init(reserveFutureCredit: false), cashFen: 25_000)
+        #expect(try long.simulate(amountFen: 4500, credit: card).projection.dueFen == 4500)
+    }
+
+    @Test func livingCostOnlyUsesTodaysPortionAndRespectsMonthLengths() throws {
+        let daily = PlanningSettings(dailyFloorFen: 1500)
+        #expect(try daily.remainingLivingCost(in: window(), spentToday: 2700) == 36_000)
+        #expect(try daily.remainingLivingCost(in: window(), spentToday: 1200) == 36_300)
+        let monthly = PlanningSettings(monthlyFloorFen: 30_001)
+        #expect(try monthly.remainingLivingCost(in: window("2024-02-01", until: "2024-03-01"), spentToday: 0) == 30_001)
+        #expect(try monthly.remainingLivingCost(in: window("2024-02-01", until: "2024-04-01"), spentToday: 0) == 60_002)
+    }
+
+    @Test func missingCashAndExtremeValuesDoNotBecomeSpendingPower() throws {
+        let period = try window()
+        let unknown = CashPlan(window: period, settings: .init(), cashFen: nil)
+        #expect(unknown.projection == nil && unknown.dailyFen == nil)
+        #expect(throws: PlanningError.unavailable) { try unknown.simulate(amountFen: 100) }
+        let below = CashPlan(window: period, settings: .init(), cashFen: -1)
+        #expect(below.projection?.discretionaryFen == -1)
+        #expect(throws: SpendingPlan.Failure.amountOverflow) {
+            try CashPlan(window: period, settings: .init(), cashFen: .min).simulate(amountFen: 1)
+        }
+        let overflow = CashPlan(window: period, settings: .init(emergencyFen: 1), cashFen: .min)
+        #expect(overflow.projection == nil && overflow.issue == .unavailable)
+        let floor = CashPlan(window: period, settings: .init(dailyFloorFen: .max), cashFen: 100)
+        #expect(floor.projection == nil && floor.issue == .unavailable)
+    }
+}
