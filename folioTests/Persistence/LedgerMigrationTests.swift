@@ -57,6 +57,34 @@ struct LedgerMigrationTests {
         }
     }
 
+    @Test func reversalUsesTheOriginalBusinessDayAndActualUndoTime() async throws {
+        try await withFile { file in
+            let store = try await LedgerStore.open(at: file)
+            let earlier = Date().addingTimeInterval(-3 * 86_400)
+            let bank = try await store.addAccount(name: "Bank", kind: .bank, openingFen: 2_000, date: earlier)
+            let id = try await store.record(.init(kind: .expense, amountFen: 500, accountID: bank), date: earlier)
+            try await store.reverse(transactionID: id)
+            try await store.close()
+            let matches = try run(
+                """
+                SELECT count(*) FROM transactions r JOIN transactions t ON t.id = r.related_id
+                WHERE r.kind='reversal' AND r.business_day=t.business_day AND r.occurred_at>t.occurred_at
+                """, in: file)
+            #expect(matches == 1)
+        }
+    }
+
+    @Test func missingPostingGuardKeepsExistingLedgerClosed() async throws {
+        try await withFile { file in
+            let store = try await LedgerStore.open(at: file)
+            try await store.addAccount(name: "Bank", kind: .bank, openingFen: 10_000)
+            try await store.close()
+            _ = try run("DROP TRIGGER validate_journal", in: file)
+            await #expect(throws: LedgerStore.OpenError.self) { try await LedgerStore.open(at: file) }
+            #expect(try run("SELECT cash_minor FROM v_available_cash", in: file) == 10_000)
+        }
+    }
+
     @Test func corruptFileIsNotReplacedWithAnEmptyLedger() async throws {
         try await withFile { file in
             let bytes = Data(repeating: 0x53, count: 1024)

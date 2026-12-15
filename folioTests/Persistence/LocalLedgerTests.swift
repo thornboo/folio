@@ -174,6 +174,14 @@ struct LocalLedgerTests {
             }
             let request = UUID()
             try await store.record(.init(kind: .expense, amountFen: 1, accountID: bank), requestID: request)
+            let earlier = Date().addingTimeInterval(-3 * 86_400)
+            await #expect(throws: LedgerError.self) {
+                try await store.addAccount(name: "Bank", kind: .bank, openingFen: 10_000, requestID: key, date: earlier)
+            }
+            await #expect(throws: LedgerError.self) {
+                try await store.record(
+                    .init(kind: .expense, amountFen: 1, accountID: bank), requestID: request, date: earlier)
+            }
             await #expect(throws: LedgerError.self) {
                 try await store.record(.init(kind: .expense, amountFen: 10, accountID: bank), requestID: request)
             }
@@ -200,13 +208,19 @@ struct LocalLedgerTests {
             await #expect(throws: LedgerError.self) {
                 try await store.record(draft, date: date.addingTimeInterval(-2 * 86_400))
             }
-            try await store.record(draft, date: date)
+            let entryID = try await store.record(draft, date: date)
             let saved = try await store.snapshot()
             #expect(saved.accounts.count == 1)
             #expect(saved.todayExpenseFen == 0)
             #expect(saved.cashFen == -1)
             let past = try await store.snapshot(on: date)
             #expect(past.todayExpenseFen == 1)
+            let correction = try await store.reverse(transactionID: entryID)
+            let final = try await store.snapshot(on: date)
+            #expect(final.todayExpenseFen == 0)
+            #expect(final.cashFen == 0)
+            #expect(final.entries.first?.reversedAt != nil)
+            #expect(correction != entryID)
             try await store.close()
         }
     }

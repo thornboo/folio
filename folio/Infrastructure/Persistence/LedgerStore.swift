@@ -41,7 +41,14 @@ struct LedgerStore: Sendable {
             }
             let initialized = try migrator.hasCompletedMigrations(db)
             if initialized {
-                guard version == 1, try db.tableExists("transactions"), try db.tableExists("postings") else {
+                let required: Set<String> = [
+                    "accounts", "transactions", "postings", "operations", "categories", "posting_details", "change_log",
+                    "v_posted_lines", "v_account_balances", "v_available_cash", "one_reversal",
+                    "validate_journal", "journal_start_draft", "posted_header_update", "posted_header_delete",
+                    "line_insert_guard", "line_update_guard", "line_delete_guard",
+                ]
+                let objects = try String.fetchSet(db, sql: "SELECT name FROM sqlite_schema")
+                guard version == 1, required.isSubset(of: objects) else {
                     throw OpenError.unrecognizedDatabase
                 }
             } else {

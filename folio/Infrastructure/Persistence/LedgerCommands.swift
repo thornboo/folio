@@ -5,12 +5,12 @@ extension LedgerStore {
     /// A manual request owns one account or transaction. Its stable ID also serves as the operation ID.
     @discardableResult
     func addAccount(
-        name: String, kind: AccountKind, openingFen: Int64, requestID: UUID = UUID(), date: Date = Date()
+        name: String, kind: AccountKind, openingFen: Int64, requestID: UUID = UUID(), date: Date? = nil
     ) async throws -> String {
         guard let name = cleaned(name) else { throw LedgerError.invalidName }
         guard kind.canIncludeInCash else { throw LedgerError.invalidAccount }
         guard openingFen >= 0 else { throw LedgerError.invalidAmount }
-        let command = try Command(requestID, date: date)
+        let command = try Command(requestID, date: date ?? Date())
         return try await queue.write { db in
             if try command.alreadyApplied(db) {
                 let exists = try Bool.fetchOne(
@@ -20,8 +20,9 @@ extension LedgerStore {
                             SELECT 1 FROM accounts a
                             LEFT JOIN postings p ON p.transaction_id = a.id AND p.account_id = a.id
                             WHERE a.id = ? AND a.kind = ? AND a.name = ? AND COALESCE(p.amount_minor,0) = ?
+                            AND (? OR a.known_from = ?)
                         )
-                        """, arguments: [command.id, kind.rawValue, name, openingFen])
+                        """, arguments: [command.id, kind.rawValue, name, openingFen, date == nil, command.day])
                 guard exists == true else { throw LedgerError.mismatchedRetry }
                 return command.id
             }
@@ -52,16 +53,18 @@ extension LedgerStore {
     }
 
     @discardableResult
-    func record(_ draft: EntryDraft, requestID: UUID = UUID(), date: Date = Date()) async throws -> String {
+    func record(_ draft: EntryDraft, requestID: UUID = UUID(), date: Date? = nil) async throws -> String {
         guard draft.amountFen > 0 else { throw LedgerError.invalidAmount }
-        let command = try Command(requestID, date: date)
+        let command = try Command(requestID, date: date ?? Date())
         let input = EntryDraft(
             kind: draft.kind, amountFen: draft.amountFen, accountID: draft.accountID,
             destinationID: draft.destinationID, channel: cleaned(draft.channel),
             memo: cleaned(draft.memo), category: cleaned(draft.category))
         return try await queue.write { db in
             if try command.alreadyApplied(db) {
-                guard try ManualJournal.entries(db, id: command.id).first?.draft == input else {
+                guard let existing = try ManualJournal.entries(db, id: command.id).first, existing.draft == input,
+                    date == nil || Int64(existing.occurredAt.timeIntervalSince1970) == command.seconds
+                else {
                     throw LedgerError.mismatchedRetry
                 }
                 return command.id
@@ -115,7 +118,9 @@ extension LedgerStore {
                 throw LedgerError.invalidDate
             }
             try command.start(db, action: "undo", undoOf: original.id)
-            try command.beginJournal(db, kind: "reversal", related: original.id)
+            // Correct the original business day even if the user crossed a time zone.
+            // The actual undo time remains in occurred_at and the operation history.
+            try command.beginJournal(db, kind: "reversal", related: original.id, businessDay: original.businessDay)
             try db.execute(
                 sql: """
                     INSERT INTO postings(id,transaction_id,account_id,amount_minor,installment_id,component,reverses_id)
@@ -179,14 +184,17 @@ private struct Command: Sendable {
         guard day >= opening else { throw LedgerError.beforeOpening }
     }
 
-    func beginJournal(_ db: Database, kind: String, channel: String? = nil, memo: String? = nil, related: String? = nil)
+    func beginJournal(
+        _ db: Database, kind: String, channel: String? = nil, memo: String? = nil, related: String? = nil,
+        businessDay: String? = nil
+    )
         throws
     {
         try db.execute(
             sql: """
                 INSERT INTO transactions(id,operation_id,kind,business_day,occurred_at,channel,memo,related_id)
                 VALUES (?,?,?,?,?,?,?,?)
-                """, arguments: [id, id, kind, day, seconds, channel, memo, related])
+                """, arguments: [id, id, kind, businessDay ?? day, seconds, channel, memo, related])
     }
 
     @discardableResult
