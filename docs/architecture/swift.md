@@ -21,7 +21,9 @@ folio/
 │   │   ├── Ledger/AccountKind.swift
 │   │   └── Planning/SpendingPlan.swift
 │   ├── Infrastructure/
-│   │   └── Persistence/Migrations/001_initial.sql
+│   │   └── Persistence/
+│   │       ├── LedgerStore.swift
+│   │       └── Migrations/001_initial.sql
 │   ├── Features/
 │   │   └── Home/ContentView.swift
 │   └── Assets.xcassets/
@@ -30,6 +32,7 @@ folio/
 │   ├── Planning/SpendingPlanTests.swift
 │   └── Persistence/
 │       ├── TestDatabase.swift
+│       ├── LedgerMigrationTests.swift
 │       ├── AccountTests.swift
 │       ├── JournalTests.swift
 │       ├── CorrectionsTests.swift
@@ -55,7 +58,7 @@ folio/
 | `Features/` | SwiftUI 页面、交互状态和展示格式 | `Home`、`Bills`、`Plan`、`Profile` 四个入口。心愿单归计划，账户与负债从我的和首页金额进入 |
 | `folioTests/` 与 `folioUITests/` | 分开验证领域规则、实际数据库约束和用户操作 | 新增功能时补同名场景测试，优先写一笔正常操作、一笔失败回滚和一次重试 |
 
-只为已有实现创建目录。资金规划计算和账本模型不依赖 SwiftUI、SQLite 或网络。页面只触发业务动作和展示结果，不能自行拼接 SQL 或再算一次余额。运行时优先评估 GRDB 作为 SQLite 的 Swift 访问层，本轮未引入第三方包。现有 `TestDatabase` 只用于测试，在内存库执行固定样例，不能作为用户输入的写入接口。
+只为已有实现创建目录。资金规划计算和账本模型不依赖 SwiftUI、SQLite 或网络。页面只触发业务动作和展示结果，不能自行拼接 SQL 或再算一次余额。工程通过 Swift Package Manager 固定 [GRDB 7.12.1](https://github.com/groue/GRDB.swift/releases/tag/v7.12.1)。同一份账本共用一个 DatabaseQueue，连接创建时启用外键和递归触发器。现有 `TestDatabase` 只用于测试，在内存库执行固定样例，不能作为用户输入的写入接口。
 
 ## 一笔操作如何穿过工程
 
@@ -75,7 +78,7 @@ folio/
 只检查空库时运行下面的命令，预期依次为版本 `1`、完整性 `ok`，外键检查没有返回行。
 
 ```sh
-sqlite3 -bail :memory: ".read folio/Infrastructure/Persistence/Migrations/001_initial.sql" "PRAGMA user_version; PRAGMA integrity_check; PRAGMA foreign_key_check;"
+sqlite3 -bail :memory: "PRAGMA foreign_keys=ON; PRAGMA recursive_triggers=ON; BEGIN IMMEDIATE;" ".read folio/Infrastructure/Persistence/Migrations/001_initial.sql" "COMMIT; PRAGMA user_version; PRAGMA integrity_check; PRAGMA foreign_key_check;"
 ```
 
 调整文件目录或 `project.yml` 后重新生成工程。只改已有 Swift 内容可直接使用 Xcode 构建。

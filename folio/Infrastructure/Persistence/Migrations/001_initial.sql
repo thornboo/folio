@@ -1,10 +1,7 @@
--- folio v1 · New databases only. A failed migration must roll back as a unit.
--- Every new connection must also set both PRAGMAs before starting a transaction.
+-- folio v1 · The migration runner owns the transaction. Execute this script as a single unit.
+-- Enable foreign_keys and recursive_triggers on every connection before migration.
 -- UTC timestamps are epoch seconds. Business dates are local YYYY-MM-DD.
 -- All amounts are CNY fen. No live customer balances or sample data are seeded.
-PRAGMA foreign_keys = ON;
-PRAGMA recursive_triggers = ON;
-BEGIN IMMEDIATE;
 
 -- 1. One personal ledger. Typed accounts include internal ledger counterparts.
 CREATE TABLE accounts (
@@ -902,4 +899,3 @@ BEGIN
 END;
 
 PRAGMA user_version = 1;
-COMMIT;

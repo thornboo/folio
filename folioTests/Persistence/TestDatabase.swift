@@ -22,7 +22,9 @@ final class TestDatabase {
             throw Failure(code: code, message: message)
         }
         db = handle
+        try execute("PRAGMA foreign_keys=ON; PRAGMA recursive_triggers=ON; BEGIN IMMEDIATE;")
         try execute(migration)
+        try execute("COMMIT")
     }
 
     deinit { sqlite3_close(db) }

@@ -142,6 +142,6 @@ erDiagram
 
 ## 迁移约定
 
-[初始脚本](../../folio/Infrastructure/Persistence/Migrations/001_initial.sql) 自带事务，只给新建空库执行一次。连接打开后、事务开始前启用 [SQLite 外键](https://www.sqlite.org/foreignkeys.html) 和递归触发器。后者让 [REPLACE 的隐式删除](https://www.sqlite.org/lang_conflict.html) 同样经过历史保护。禁止用替换写入更新不可改的记录。建表使用 [STRICT 表](https://www.sqlite.org/stricttables.html)，跨行约束采用 [SQLite 触发器](https://www.sqlite.org/lang_createtrigger.html)。
+[初始脚本](../../folio/Infrastructure/Persistence/Migrations/001_initial.sql) 由 [GRDB 的 DatabaseMigrator](https://github.com/groue/GRDB.swift/blob/v7.12.1/GRDB/Documentation.docc/Migrations.md) 在单个事务中应用到新建空库。连接打开后、事务开始前启用 [SQLite 外键](https://www.sqlite.org/foreignkeys.html) 和递归触发器。后者让 [REPLACE 的隐式删除](https://www.sqlite.org/lang_conflict.html) 同样经过历史保护。禁止用替换写入更新不可改的记录。建表使用 [STRICT 表](https://www.sqlite.org/stricttables.html)，跨行约束采用 [SQLite 触发器](https://www.sqlite.org/lang_createtrigger.html)。
 
-初始版本 `user_version = 1`。正式接入迁移器时只保留一层事务和一个版本来源。首个发布版本以后，结构变化通过新迁移升级，已发布脚本冻结。若失败则整笔回滚，保留原库和可诊断的错误。发布前用旧库副本复核金额、来源关系、外键和余额，避免自动覆盖用户数据。
+初始版本 `user_version = 1`。迁移进度由 `grdb_migrations` 记录，`user_version` 作为文件格式兼容检查。遇到更高版本、无法识别或损坏的库，保留原文件并停止打开。首个发布版本以后，结构变化通过新迁移升级，已发布脚本冻结。若失败则整笔回滚，保留原库和可诊断的错误。发布前用旧库副本复核金额、来源关系、外键和余额，避免自动覆盖用户数据。
