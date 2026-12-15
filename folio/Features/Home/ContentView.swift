@@ -2,6 +2,7 @@ import SwiftUI
 
 enum LedgerDestination: Hashable {
     case plan
+    case imports
     case history(HistoryScope)
     case credit(String)
     case statement(String, String)
@@ -84,11 +85,17 @@ struct ContentView: View {
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: LedgerDestination.self) { destination in
                 switch destination {
+                case .imports:
+                    ImportCenter(snapshot: snapshot, hidden: $hidden)
                 case .plan:
                     PlanView(snapshot: snapshot, hidden: $hidden) { route = $0 }
                 case .history(let scope):
                     HistoryView(scope: scope, snapshot: snapshot, hidden: hidden) { route = .detail($0) }
                         .toolbar {
+                            if case .all = scope {
+                                Button("导入", systemImage: "tray.and.arrow.down") { path.append(.imports) }
+                                    .accessibilityIdentifier("history.imports")
+                            }
                             if case .account(let id) = scope, snapshot.accounts.contains(where: { $0.id == id }) {
                                 Button("设置") { route = .settings(id) }
                                     .accessibilityIdentifier("account.settings")
@@ -126,7 +133,8 @@ struct ContentView: View {
                 if let card = credit(id), let bill = card.statements.first(where: { $0.id == statementID }) {
                     RepaymentEditor(card: card, bill: bill, accounts: snapshot.accounts)
                 }
-            case .detail(let entry): EntryDetail(entry: entry, hidden: hidden)
+            case .detail(let entry):
+                EntryDetail(entry: entry, hidden: hidden, sources: snapshot.imports.linked[entry.id] ?? [])
             }
         }
     }
@@ -147,6 +155,14 @@ struct ContentView: View {
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(.secondary)
             } else {
+                Button {
+                    path.append(.imports)
+                } label: {
+                    Image(systemName: "tray.and.arrow.down").font(.title3)
+                        .frame(width: 45, height: 45).folioGlass()
+                }
+                .accessibilityLabel("导入账单")
+                .accessibilityIdentifier("home.imports")
                 Button {
                     route = .record(nil)
                 } label: {
@@ -214,6 +230,21 @@ struct ContentView: View {
             }
             .padding(.bottom, 14)
             Divider()
+            if !snapshot.imports.pending.isEmpty {
+                Button {
+                    path.append(.imports)
+                } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: "tray.full").font(.title3).foregroundStyle(.blue).frame(width: 30)
+                        Text("待确认账单").fontWeight(.medium)
+                        Spacer()
+                        Text("\(snapshot.imports.pending.count) 笔").foregroundStyle(.secondary).monospacedDigit()
+                        Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(.tertiary)
+                    }
+                    .padding(.vertical, 16).contentShape(Rectangle())
+                }.buttonStyle(.plain).accessibilityIdentifier("home.pending")
+                Divider()
+            }
             if let gap = snapshot.plan.gaps.first, !hidden {
                 Button {
                     path.append(.plan)

@@ -1,0 +1,292 @@
+import SwiftUI
+
+struct ImportReviewView: View {
+    private enum Action: Hashable {
+        case match
+        case post(EntryKind)
+        var title: String {
+            switch self {
+            case .match: "关联已有账单"
+            case .post(.refund): "退回原消费"
+            case .post(.repayment): "核销还款"
+            case .post(let kind): "记为" + kind.title
+            }
+        }
+    }
+
+    @Environment(\.dismiss) private var dismiss
+    @Environment(LedgerSession.self) private var session
+    let event: ImportEvidence
+    let snapshot: LedgerSnapshot
+    private let matches: [LedgerEntry]
+    private let originals: [LedgerEntry]
+    private let actions: [Action]
+    private let payables: [(CreditAccount, CreditStatement)]
+    @State private var action: Action
+    @State private var account: String
+    @State private var category: String
+    @State private var target = ""
+    @State private var bill = ""
+    @State private var request = UUID()
+    @State private var ignoring = false
+    @State private var issue: String?
+
+    init(event: ImportEvidence, snapshot: LedgerSnapshot) {
+        self.event = event
+        self.snapshot = snapshot
+        let cashIDs = Set(snapshot.accounts.map(\.id))
+        let matches = snapshot.entries.filter {
+            event.canMatch($0, supportedBy: snapshot.imports.linked[$0.id] ?? [])
+        }.sorted {
+            abs($0.occurredAt.timeIntervalSince(event.line.date))
+                < abs($1.occurredAt.timeIntervalSince(event.line.date))
+        }
+        self.matches = matches
+        originals = snapshot.entries.filter { cashIDs.contains($0.draft.accountID) && event.canRefund($0) }
+        payables = snapshot.creditAccounts.flatMap { card in
+            card.statements.filter {
+                $0.closesOn <= event.line.day && $0.remainingFen >= event.line.amountFen
+            }.map { (card, $0) }
+        }
+        var available: [Action] = []
+        if event.acceptedVersionFen == nil {
+            if !matches.isEmpty { available.append(.match) }
+            if event.line.kind == .refund && event.line.direction != .outgoing {
+                available.append(.post(.refund))
+            } else if event.line.kind == .repayment {
+                available.append(.post(.repayment))
+            } else if event.canRecord {
+                if event.line.kind == .transfer { available.append(.post(.transfer)) }
+                if event.line.direction != .incoming { available.append(.post(.expense)) }
+                if event.line.direction != .outgoing { available.append(.post(.income)) }
+                if event.line.kind != .transfer, cashIDs.count >= 2 { available.append(.post(.transfer)) }
+                if event.line.direction != .incoming, !payables.isEmpty { available.append(.post(.repayment)) }
+            }
+        }
+        actions = available
+        let initial = available.first ?? .match
+        _action = State(initialValue: initial)
+        let suggested = event.accountID ?? ""
+        let valid =
+            cashIDs.contains(suggested)
+            || (initial == .post(.expense) && snapshot.creditAccounts.contains { $0.id == suggested })
+        _account = State(
+            initialValue: valid && !(initial == .post(.transfer) && event.line.direction == .incoming) ? suggested : "")
+        _category = State(initialValue: event.line.category ?? "")
+    }
+
+    private var currentCash: LedgerAccount? { snapshot.accounts.first { $0.id == account } }
+    private var historical: Bool { currentCash.map { event.line.day < $0.openingDay } ?? false }
+    private var selectedExpense: LedgerEntry? { originals.first { $0.id == target } }
+    private var conflictingReturn: LedgerEntry? {
+        guard let selectedExpense else { return nil }
+        return event.potentialReturn(for: selectedExpense, in: snapshot.entries)
+    }
+
+    private var resolution: ImportResolution? {
+        guard actions.contains(action) else { return nil }
+        if action != .match && event.line.date > Date() { return nil }
+        switch action {
+        case .match:
+            return matches.contains { $0.id == target } ? .match(target) : nil
+        case .post(.transfer):
+            guard currentCash != nil, !historical, account != target,
+                snapshot.accounts.contains(where: { $0.id == target && $0.openingDay <= event.line.day })
+            else { return nil }
+            return .transfer(from: account, to: target)
+        case .post(.repayment):
+            guard currentCash != nil, !historical, payables.contains(where: { $0.1.id == target }) else { return nil }
+            return .repay(from: account, statement: target)
+        case .post(.refund):
+            guard selectedExpense != nil, conflictingReturn == nil else { return nil }
+            return .refund(expense: target)
+        case .post(let kind):
+            let card = snapshot.creditAccounts.first { $0.id == account }
+            guard currentCash != nil || (kind == .expense && card != nil && event.line.day >= (card?.openingDay ?? ""))
+            else { return nil }
+            let linked = snapshot.plan.bills.first { $0.id == bill }
+            return .record(kind, account: account, category: cleaned(category), bill: linked, historical: historical)
+        }
+    }
+
+    var body: some View {
+        LedgerForm(title: "核对流水", canSave: resolution != nil, saveTitle: "确认") {
+            Section {
+                VStack(spacing: 7) {
+                    Text(event.line.merchant).font(.headline)
+                    Text(Yuan.format(event.line.amountFen))
+                        .font(.system(.largeTitle, design: .rounded, weight: .bold))
+                        .minimumScaleFactor(0.55).lineLimit(1).monospacedDigit()
+                    Text(event.line.timeLabel).font(.subheadline).foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity).padding(.vertical, 4)
+            }.listRowBackground(Color.clear)
+            Section {
+                LabeledContent("账单来源", value: event.source.name + " · " + event.line.method)
+                LabeledContent("原始方向", value: event.line.flowTitle)
+                if let reason = event.reason {
+                    Label(reason.title, systemImage: "info.circle").foregroundStyle(.secondary)
+                }
+            }
+            if let accepted = event.acceptedVersionFen {
+                Section {
+                    Text("同一流水号已有一笔 \(Yuan.format(accepted)) 的有效记录。请先核对原账单。如需采用本条，请先撤销原记录。")
+                }
+            } else if actions.isEmpty {
+                Section { Text("退款方向为支出，无法作为到账处理。请核实原始流水。") }
+            } else {
+                Section {
+                    if actions.count > 1 {
+                        Picker("处理方式", selection: $action) {
+                            ForEach(actions, id: \.self) { Text($0.title).tag($0) }
+                        }.accessibilityIdentifier("review.action")
+                            .onChange(of: action) {
+                                target = ""
+                                bill = ""
+                                category =
+                                    event.line.kind.ordinary.map {
+                                        action == .post($0) ? (event.line.category ?? "") : ""
+                                    } ?? ""
+                                if action != .post(.expense), currentCash == nil { account = "" }
+                                if action == .post(.transfer), event.line.direction == .incoming { account = "" }
+                            }
+                    } else {
+                        Text(action.title).fontWeight(.medium)
+                    }
+                    fields
+                } footer: {
+                    if event.line.date > Date() {
+                        Text("流水时间在未来，请核对交易时间后再处理。")
+                    } else if event.reason == .conflict {
+                        Text("请选择核实过的版本。同一流水号只能有一条有效记录。")
+                    }
+                }
+            }
+            Section {
+                Button("忽略这条流水", role: .destructive) { ignoring = true }
+                    .accessibilityIdentifier("review.ignore")
+                    .confirmationDialog("忽略这条流水？", isPresented: $ignoring, titleVisibility: .visible) {
+                        Button("确认忽略", role: .destructive) { ignore() }
+                        Button("取消", role: .cancel) {}
+                    } message: {
+                        Text("余额和收支保持不变。再次导入同一流水时将跳过。")
+                    }
+                    .alert("未能忽略", isPresented: Binding(get: { issue != nil }, set: { if !$0 { issue = nil } })) {
+                        Button("好", role: .cancel) {}
+                    } message: {
+                        Text(issue ?? "")
+                    }
+            }
+        } save: { store in
+            guard let resolution else { throw ImportError.invalidChoice }
+            try await store.resolveImport(event, as: resolution, requestID: request)
+        }
+    }
+
+    @ViewBuilder private var fields: some View {
+        switch action {
+        case .match:
+            entryPicker("已有账单", matches)
+            note("只增加一条来源，保留原账单的账户、分类和金额。")
+        case .post(.refund):
+            if originals.isEmpty {
+                note("请先导入或记录对应的现金账户消费。信用消费的退款需另行核对，不能记成收入。")
+            } else {
+                entryPicker("原消费", originals)
+                if let selectedExpense {
+                    if let other = conflictingReturn {
+                        note("已有相近的同额\(other.kind.title)「\(other.title)」。请先核对，若误记成收入请先撤销，已记为退款可直接关联。")
+                    } else {
+                        note("退回「\(selectedExpense.accountName)」，冲减原消费日的支出，不计入收入。")
+                    }
+                }
+            }
+        case .post(.repayment):
+            if payables.isEmpty {
+                note("没有符合日期和剩余金额的信用账单。请在信用账户核对出账情况后再来处理。")
+            } else {
+                accountPicker("还款账户")
+                Picker("信用账单", selection: $target) {
+                    Text("请选择").tag("")
+                    ForEach(payables, id: \.1.id) { card, statement in
+                        Text("\(card.name) · \(statement.closesOn) · 应还 \(Yuan.format(statement.remainingFen))").tag(
+                            statement.id)
+                    }
+                }.accessibilityIdentifier("review.statement")
+                note("只登记已完成的还款，减少现金和欠款，不再计入支出。")
+            }
+        case .post(.transfer):
+            if snapshot.accounts.count < 2 {
+                note("账户之间转账需要两个现金账户。若这笔钱付给了他人，可以改选支出。")
+            } else {
+                accountPicker("转出账户")
+                Picker("转入账户", selection: $target) {
+                    Text("请选择").tag("")
+                    ForEach(snapshot.accounts.filter { $0.id != account }) { Text($0.name).tag($0.id) }
+                }.accessibilityIdentifier("review.destination")
+                note("仅调整账户余额，不计入收支。")
+            }
+        case .post(let kind):
+            accountPicker(kind == .expense ? "付款账户" : "收款账户", includeCredit: kind == .expense)
+            Picker("分类", selection: $category) {
+                Text("未分类").tag("")
+                ForEach(kind.categories, id: \.self) { Text($0).tag($0) }
+            }.accessibilityIdentifier("review.category")
+            if historical {
+                note("早于开账日，本次仅补历史收支，当前现金余额不变。")
+            } else if let card = snapshot.creditAccounts.first(where: { $0.id == account }),
+                card.openingDay > event.line.day
+            {
+                note("交易早于信用账户的开账日，请核对期初欠款。")
+            } else if kind == .expense {
+                let bills = snapshot.plan.bills.filter { $0.amountFen == event.line.amountFen }
+                if !bills.isEmpty {
+                    Picker("关联待付", selection: $bill) {
+                        Text("不关联").tag("")
+                        ForEach(bills) { Text($0.name + " · " + $0.dueOn).tag($0.id) }
+                    }.accessibilityIdentifier("review.bill")
+                    note("关联后同步结清该笔待付，避免重复预留。")
+                }
+            }
+        }
+    }
+
+    private func entryPicker(_ title: String, _ entries: [LedgerEntry]) -> some View {
+        Picker(title, selection: $target) {
+            Text("请选择").tag("")
+            ForEach(entries) { entry in
+                Text("\(entry.title) · \(entry.subtitle) · \(Yuan.format(entry.amountFen)) · \(entry.localTimeLabel)")
+                    .tag(entry.id)
+            }
+        }
+        .pickerStyle(.navigationLink)
+        .accessibilityIdentifier("review.entry")
+    }
+
+    private func accountPicker(_ title: String, includeCredit: Bool = false) -> some View {
+        Picker(title, selection: $account) {
+            Text("请选择").tag("")
+            ForEach(snapshot.accounts) { Text($0.name).tag($0.id) }
+            if includeCredit {
+                ForEach(snapshot.creditAccounts) { Text($0.name).tag($0.id) }
+            }
+        }.accessibilityIdentifier("review.account")
+            .onChange(of: account) {
+                bill = ""
+                if target == account { target = "" }
+            }
+    }
+
+    private func note(_ message: String) -> some View {
+        Text(message).font(.footnote).foregroundStyle(.secondary)
+    }
+
+    private func ignore() {
+        Task {
+            do {
+                try await session.save { try await $0.resolveImport(event, as: .ignore, requestID: request) }
+                dismiss()
+            } catch { issue = messageForLedgerError(error) }
+        }
+    }
+}

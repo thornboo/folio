@@ -1,0 +1,123 @@
+import XCTest
+
+@MainActor
+final class ImportUITests: LedgerAppTests {
+    private var today: String {
+        let now = Calendar(identifier: .gregorian).dateComponents([.year, .month, .day], from: Date())
+        return String(format: "%04d-%02d-%02d", now.year ?? 2000, now.month ?? 1, now.day ?? 1)
+    }
+
+    private var header: String { "交易时间,交易对方,收/支,金额,收/付款方式,交易状态,交易订单号" }
+    private var coffee: String { "\(today) 00:00:01,云朵咖啡,支出,16.80,工资卡,交易成功,DEMO-ALI-001" }
+    private var mixed: String {
+        """
+        \(header)
+        \(coffee)
+        \(today) 00:00:02,地铁出行,支出,3.20,工资卡,交易成功,DEMO-ALI-002
+        \(today) 00:00:03,转账,支出,30.00,工资卡,交易成功,DEMO-ALI-003
+        \(coffee)
+        \(today) 00:00:04,示例商店,支出,99.00,工资卡,失败,DEMO-ALI-004
+        """
+    }
+
+    private func show(_ id: String, in app: XCUIApplication) -> XCUIElement {
+        let element = app.descendants(matching: .any)[id].firstMatch
+        for _ in 0..<3 {
+            if element.waitForExistence(timeout: 1) && element.isHittable { break }
+            app.swipeUp()
+        }
+        return element
+    }
+
+    private func preview(_ app: XCUIApplication) {
+        tap(app.buttons["imports.choose"])
+        XCTAssertTrue(app.navigationBars["导入预览"].waitForExistence(timeout: 10))
+    }
+
+    private func confirm(_ app: XCUIApplication) {
+        tap(app.buttons["preview.confirm"])
+        XCTAssertTrue(app.navigationBars["导入预览"].waitForNonExistence(timeout: 8))
+    }
+
+    private func home(_ app: XCUIApplication) {
+        tap(app.navigationBars.buttons.firstMatch)
+        XCTAssertTrue(app.buttons["home.imports"].waitForExistence(timeout: 5))
+    }
+
+    func testMixedStatementRelaunchReplayAndUndo() {
+        let app = launch(statement: mixed)
+        addAccount(app, name: "工资卡", balance: "5000")
+        tap(app.buttons["home.imports"])
+        XCTAssertTrue(app.buttons["imports.choose"].waitForExistence(timeout: 5))
+        capture(app, "40-ImportCenter")
+        preview(app)
+        expectText("¥20.00", for: app.staticTexts["preview.amount.新增支出"])
+        expectText("重复 1 · 跳过 1", for: app.staticTexts["preview.skipped"])
+        capture(app, "41-Preview")
+        confirm(app)
+        XCTAssertTrue(app.buttons["imports.review.转账"].waitForExistence(timeout: 5))
+        capture(app, "42-Pending")
+        home(app)
+        expectText("¥4,980.00", for: app.staticTexts["home.cash"])
+        expectText("¥20.00", for: app.staticTexts["home.spent"])
+        capture(app, "43-ImportHome")
+        app.terminate()
+        app.launch()
+        tap(app.buttons["home.pending"])
+        preview(app)
+        XCTAssertTrue(app.staticTexts["preview.noChanges"].waitForExistence(timeout: 4))
+        XCTAssertFalse(app.buttons["preview.confirm"].isEnabled)
+        capture(app, "44-Replay")
+        tap(app.buttons["preview.cancel"])
+        tap(app.buttons["imports.review.转账"])
+        XCTAssertTrue(app.navigationBars["核对流水"].waitForExistence(timeout: 5))
+        capture(app, "45-ReviewTransfer")
+        tap(show("review.ignore", in: app))
+        tap(app.buttons["确认忽略"])
+        XCTAssertTrue(app.navigationBars["核对流水"].waitForNonExistence(timeout: 6))
+        tap(show("imports.batch.alipay", in: app))
+        tap(show("imports.undo", in: app))
+        tap(app.buttons["确认撤销"])
+        home(app)
+        expectText("¥5,000.00", for: app.staticTexts["home.cash"])
+        expectText("¥0.00", for: app.staticTexts["home.spent"])
+        XCTAssertFalse(app.buttons["home.pending"].exists)
+    }
+
+    func testMaskMappingCancelAndReview() {
+        let row = coffee.replacingOccurrences(of: "工资卡", with: "储蓄卡(1234)")
+        let app = launch(statement: header + "\n" + row)
+        addAccount(app, name: "工资卡", balance: "5000")
+        tap(app.buttons["home.mask"])
+        tap(app.buttons["home.imports"])
+        XCTAssertTrue(app.staticTexts["金额已隐藏"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["imports.choose"].exists)
+        capture(app, "46-Masked")
+        tap(app.buttons["credit.mask"])
+        preview(app)
+        expectText("¥0.00", for: app.staticTexts["preview.amount.新增支出"])
+        tap(app.buttons["preview.account.储蓄卡(1234)"])
+        tap(app.buttons["工资卡"])
+        expectText("¥16.80", for: app.staticTexts["preview.amount.新增支出"])
+        tap(show("preview.row.2", in: app))
+        tap(app.buttons["preview.category"])
+        tap(app.buttons["购物"])
+        capture(app, "47-Row")
+        tap(app.buttons["preview.done"])
+        tap(app.buttons["preview.cancel"])
+        home(app)
+        expectText("¥5,000.00", for: app.staticTexts["home.cash"])
+        tap(app.buttons["home.imports"])
+        preview(app)
+        confirm(app)
+        tap(app.buttons["imports.review.云朵咖啡"])
+        tap(app.buttons["review.account"])
+        tap(app.buttons["工资卡"])
+        capture(app, "48-ReviewExpense")
+        tap(app.buttons["editor.save"])
+        XCTAssertTrue(app.navigationBars["核对流水"].waitForNonExistence(timeout: 6))
+        home(app)
+        expectText("¥4,983.20", for: app.staticTexts["home.cash"])
+        expectText("¥16.80", for: app.staticTexts["home.spent"])
+    }
+}

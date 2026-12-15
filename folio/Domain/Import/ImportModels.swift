@@ -35,7 +35,8 @@ struct ImportProposal: Identifiable, Equatable, Sendable {
     }
 }
 
-struct ImportPreview: Sendable {
+struct ImportPreview: Identifiable, Sendable {
+    let id = UUID()
     let document: StatementDocument
     let options: ImportOptions
     let accounts: [String: String]

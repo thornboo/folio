@@ -1,28 +1,29 @@
 import XCTest
 
 @MainActor
-final class FolioUITests: XCTestCase {
-    private func launch() -> XCUIApplication {
+class LedgerAppTests: XCTestCase {
+    func launch(statement: String? = nil) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
         app.launchEnvironment["FOLIO_TEST_LEDGER"] = UUID().uuidString
+        if let statement { app.launchEnvironment["FOLIO_TEST_STATEMENT"] = Data(statement.utf8).base64EncodedString() }
         app.launch()
         return app
     }
 
-    private func tap(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+    func tap(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertTrue(
             element.exists || element.waitForExistence(timeout: 6), "Missing \(element)", file: file, line: line)
         element.tap()
     }
 
-    private func input(_ text: String, in field: XCUIElement) {
+    func input(_ text: String, in field: XCUIElement) {
         tap(field)
         field.typeText(text)
     }
 
-    private func expectText(
+    func expectText(
         _ text: String, for element: XCUIElement, file: StaticString = #filePath, line: UInt = #line
     ) {
         XCTAssertTrue(element.exists || element.waitForExistence(timeout: 6), file: file, line: line)
@@ -30,14 +31,14 @@ final class FolioUITests: XCTestCase {
             element.wait(for: \.label, toEqual: text, timeout: 6), "Found \(element.label)", file: file, line: line)
     }
 
-    private func capture(_ app: XCUIApplication, _ name: String) {
+    func capture(_ app: XCUIApplication, _ name: String) {
         let shot = XCTAttachment(screenshot: app.screenshot())
         shot.name = name
         shot.lifetime = .keepAlways
         add(shot)
     }
 
-    private func expectField(
+    func expectField(
         _ name: String, _ value: String, in app: XCUIApplication,
         file: StaticString = #filePath, line: UInt = #line
     ) {
@@ -47,7 +48,7 @@ final class FolioUITests: XCTestCase {
             "Missing \(name) \(value)", file: file, line: line)
     }
 
-    private func addAccount(_ app: XCUIApplication, name: String, balance: String, first: Bool = true) {
+    func addAccount(_ app: XCUIApplication, name: String, balance: String, first: Bool = true) {
         tap(app.buttons[first ? "home.firstAccount" : "home.addAccount"])
         input(name, in: app.textFields["account.name"])
         input(balance, in: app.textFields["account.balance"])
@@ -55,6 +56,10 @@ final class FolioUITests: XCTestCase {
         XCTAssertTrue(app.buttons["account.\(name)"].waitForExistence(timeout: 6))
     }
 
+}
+
+@MainActor
+final class FolioUITests: LedgerAppTests {
     func testExpenseSurvivesRelaunchAndUndo() {
         let app = launch()
         XCTAssertTrue(app.staticTexts["folio"].waitForExistence(timeout: 6))

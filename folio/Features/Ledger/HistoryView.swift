@@ -118,6 +118,7 @@ struct EntryDetail: View {
     @Environment(LedgerSession.self) private var session
     let entry: LedgerEntry
     let hidden: Bool
+    let sources: [ImportEvidence]
     @State private var confirming = false
     @State private var unlinking = false
     @State private var issue: String?
@@ -171,6 +172,21 @@ struct EntryDetail: View {
                         LabeledContent("撤销时间", value: displayTime(time))
                     }
                 }
+                if !sources.isEmpty {
+                    Section("账单来源") {
+                        ForEach(sources) { source in
+                            SourceLinkRow(source: source, hidden: hidden) {
+                                Task {
+                                    do {
+                                        try await session.save { try await $0.unlinkImport(source, requestID: request) }
+                                        dismiss()
+                                    } catch { issue = messageForLedgerError(error) }
+                                }
+                            }
+                            .disabled(session.saving)
+                        }
+                    }
+                }
                 if let link = entry.linkedBill {
                     Section {
                         LabeledContent("已关联待付", value: link.name)
@@ -186,7 +202,9 @@ struct EntryDetail: View {
                             }
                     }
                 }
-                if entry.kind == .expense && entry.statementID != nil {
+                if entry.refundedFen > 0 {
+                    Section { Text("如需撤销原消费，请先撤销已关联的退款。").foregroundStyle(.secondary).font(.footnote) }
+                } else if entry.kind == .expense && entry.statementID != nil {
                     Section {
                         Text("此笔消费已出账。请在对应的信用账单中核对，符合条件时可先撤回出账。")
                             .foregroundStyle(.secondary).font(.footnote)
