@@ -138,4 +138,31 @@ struct LedgerMigrationTests {
             try await store.close()
         }
     }
+
+    @Test func withdrawnItemsReturnToTheCurrentPaymentAccount() async throws {
+        try await withFile { file in
+            let store = try await LedgerStore.open(at: file)
+            let first = try await store.addAccount(name: "旧卡", kind: .bank, openingFen: 2000)
+            let second = try await store.addAccount(name: "新卡", kind: .bank, openingFen: 3000)
+            let card = try await store.addCreditAccount(
+                name: "消费卡", kind: .creditCard, statementDay: 10, paymentDay: 25,
+                payFromID: first, openingDebtFen: 500)
+            let bill = try await store.closeStatement(accountID: card, closesOn: Date(), dueOn: Date())
+            let terms = CreditTerms(limitFen: nil, statementDay: 15, paymentDay: 20, payFromID: second)
+            try await store.updateAccount(accountID: card, name: "新名称", credit: terms)
+            let matchesCurrentTerms = """
+                SELECT count(*) FROM debt_plans d
+                JOIN credit_profiles p ON p.account_id=d.account_id
+                JOIN accounts a ON a.id=d.account_id
+                WHERE d.name=a.name AND d.pay_from_id IS p.pay_from_id
+                """
+            #expect(try run(matchesCurrentTerms, in: file) == 0)
+            try await store.withdrawStatement(statementID: bill)
+            #expect(try run(matchesCurrentTerms, in: file) == 1)
+            let saved = try await store.snapshot()
+            #expect(saved.creditAccounts.first?.unbilledFen == 500)
+            #expect(saved.cashFen == 5000 && saved.todayExpenseFen == 0)
+            try await store.close()
+        }
+    }
 }

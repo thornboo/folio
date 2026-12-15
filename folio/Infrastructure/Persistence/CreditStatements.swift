@@ -112,9 +112,16 @@ extension LedgerCommand {
         try db.execute(sql: "UPDATE installments SET due_on=? WHERE id=?", arguments: [due, itemID])
     }
 
-    /// Excluded purchases roll forward. A withdrawal restores the estimate for all pending items.
+    /// Items returning from a withdrawn bill use the latest account settings, just like new purchases.
     func refreshPending(_ db: Database, accountID: String) throws {
         let card = try CreditQueries.account(accountID, in: db)
+        guard !card.unbilled.isEmpty else { return }
+        try db.execute(
+            sql: """
+                UPDATE debt_plans SET name=?,pay_from_id=? WHERE account_id=?
+                  AND (name<>? OR pay_from_id IS NOT ?)
+                  AND id IN (SELECT plan_id FROM installments WHERE statement_id IS NULL)
+                """, arguments: [card.name, card.payFromID, accountID, card.name, card.payFromID])
         for item in card.unbilled {
             guard
                 let close = CreditCycle.closingDay(

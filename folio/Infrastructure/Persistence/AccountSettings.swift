@@ -57,11 +57,6 @@ extension LedgerStore {
                         WHERE account_id=?
                         """,
                     arguments: [credit.limitFen, credit.statementDay, credit.paymentDay, credit.payFromID, accountID])
-                try db.execute(
-                    sql: """
-                        UPDATE debt_plans SET name=?,pay_from_id=? WHERE account_id=?
-                            AND id IN (SELECT plan_id FROM installments WHERE statement_id IS NULL)
-                        """, arguments: [name, credit.payFromID, accountID])
                 try command.refreshPending(db, accountID: accountID)
             }
         }
