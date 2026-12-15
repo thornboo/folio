@@ -12,7 +12,7 @@ struct LedgerAccount: Identifiable, Sendable {
 }
 
 enum EntryKind: String, Sendable, CaseIterable {
-    case expense, income, transfer, repayment
+    case expense, income, transfer, repayment, refund
 }
 
 struct EntryDraft: Equatable, Sendable {
@@ -41,6 +41,8 @@ struct LedgerEntry: Identifiable, Sendable {
     let reversedAt: Date?
     let statementID: String?
     let linkedBill: BillLink?
+    let originalExpenseID: String?
+    let refundedFen: Int64
 
     var kind: EntryKind { draft.kind }
     var amountFen: Int64 { draft.amountFen }
@@ -56,6 +58,7 @@ struct LedgerSnapshot: Sendable {
     let entries: [LedgerEntry]
     let cashFen: Int64?
     let todayExpenseFen: Int64
+    let imports: ImportInbox
     let plan: CashPlan
 
     var isEmpty: Bool { accounts.isEmpty && creditAccounts.isEmpty }
@@ -73,7 +76,7 @@ struct LedgerSnapshot: Sendable {
 
 enum LedgerError: Error {
     case invalidAmount, invalidName, duplicateName, invalidAccount, invalidTransfer
-    case beforeOpening, invalidDate, alreadyReversed, unknownEntry, mismatchedRetry, inconsistentData
+    case beforeOpening, invalidDate, alreadyReversed, unknownEntry, mismatchedRetry, inconsistentData, dependentRefund
 }
 
 enum BusinessDay {

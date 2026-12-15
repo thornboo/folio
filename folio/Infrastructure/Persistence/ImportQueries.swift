@@ -1,0 +1,84 @@
+import Foundation
+import GRDB
+
+extension LedgerStore {
+    /// A preview only reads a snapshot. Its proposals are rechecked under the commit's write lock.
+    func previewImport(_ document: StatementDocument, options: ImportOptions = .init()) async throws -> ImportPreview {
+        try await queue.read { db in try ImportQueries.preview(db, document: document, options: options) }
+    }
+}
+
+enum ImportQueries {
+    static func preview(_ db: Database, document: StatementDocument, options: ImportOptions) throws -> ImportPreview {
+        let today = BusinessDay.local(Date())
+        guard let window = PlanningWindow(today: today, cadence: try PlanningQueries.settings(db).cadence) else {
+            throw PlanningError.invalidDate
+        }
+        let planner = ImportPlanner(
+            document: document,
+            accounts: try ImportAccount.choices(LedgerStore.cashAccounts(db), CreditQueries.accounts(db)),
+            entries: try ManualJournal.entries(db),
+            bills: try PlanningQueries.outstandingBills(db, before: window.endExclusive),
+            evidence: try evidence(db, includeUndone: true))
+        return try planner.preview(options: options)
+    }
+
+    static func evidence(_ db: Database, id: String? = nil, includeUndone: Bool = false) throws -> [ImportEvidence] {
+        var sql = """
+            SELECT e.*, b.undone_by IS NOT NULL AS undone, l.transaction_id, l.created_entry
+            FROM source_events e JOIN import_batches b ON b.id=e.import_id
+            LEFT JOIN source_links l ON l.event_id=e.id AND l.unlinked_by IS NULL
+            WHERE b.payload_hash IS NOT NULL
+            """
+        if !includeUndone { sql += " AND b.undone_by IS NULL" }
+        var arguments: StatementArguments = []
+        if let id {
+            sql += " AND e.id=?"
+            arguments = [id]
+        }
+        sql += " ORDER BY e.received_at DESC, e.rowid DESC"
+        return try Row.fetchAll(db, sql: sql, arguments: arguments).map { row in
+            guard let provider = StatementSource(rawValue: row["provider"]),
+                let kind = EvidenceKind(rawValue: row["event_type"]),
+                let time: Int64 = row["occurred_at"], let amount: Int64 = row["amount_minor"]
+            else { throw LedgerError.inconsistentData }
+            let reason = (row["review_reason"] as String?).flatMap(ImportReason.init(rawValue:))
+            let line = StatementLine(
+                id: row["id"], row: 0, kind: kind,
+                direction: (row["direction"] as String?).flatMap(StatementLine.Direction.init(rawValue:)),
+                amountFen: amount, date: Date(timeIntervalSince1970: TimeInterval(time)), dateOnly: row["date_only"],
+                merchant: row["merchant_hint"] ?? provider.name, method: row["method_hint"] ?? "未注明方式",
+                category: row["category_hint"], externalID: row["external_id"], reason: reason)
+            return ImportEvidence(
+                batchID: row["import_id"], source: provider, scope: row["source_scope"], line: line,
+                accountID: row["account_id"], reason: reason, conflictsWith: row["conflicts_with"],
+                transactionID: row["transaction_id"], createdEntry: row["created_entry"] ?? false, state: row["state"],
+                undone: row["undone"])
+        }
+    }
+
+    static func inbox(_ db: Database) throws -> ImportInbox {
+        let rows = try evidence(db)
+        let links = Dictionary(grouping: rows.filter { $0.transactionID != nil }) { $0.transactionID ?? "" }
+        let groups = Dictionary(grouping: rows, by: \.batchID)
+        let batches = try Row.fetchAll(
+            db,
+            sql: """
+                SELECT b.*,o.created_at FROM import_batches b JOIN operations o ON o.id=b.operation_id
+                WHERE b.payload_hash IS NOT NULL ORDER BY o.created_at DESC, b.rowid DESC
+                """
+        ).map { row -> ImportBatch in
+            guard let source = StatementSource(rawValue: row["provider"]) else { throw LedgerError.inconsistentData }
+            let id: String = row["id"]
+            let items = groups[id] ?? []
+            let time: Int64 = row["created_at"]
+            return ImportBatch(
+                id: id, source: source, createdAt: Date(timeIntervalSince1970: TimeInterval(time)),
+                undone: (row["undone_by"] as String?) != nil, added: items.count { $0.createdEntry },
+                matched: items.count { $0.transactionID != nil && !$0.createdEntry },
+                pending: items.count { $0.isPending }, ignored: items.count { $0.state == "ignored" },
+                duplicate: row["duplicate_count"], skipped: row["skipped_count"], retained: row["retained_count"])
+        }
+        return ImportInbox(pending: rows.filter(\.isPending), batches: batches, linked: links)
+    }
+}

@@ -42,6 +42,7 @@ extension EntryKind {
         case .income: "收入"
         case .transfer: "转账"
         case .repayment: "还款"
+        case .refund: "退款"
         }
     }
 
@@ -49,7 +50,7 @@ extension EntryKind {
         switch self {
         case .expense: ["餐饮", "交通", "购物", "居住", "娱乐", "医疗", "学习", "其他"]
         case .income: ["工资", "奖金", "兼职", "其他"]
-        case .transfer, .repayment: []
+        case .transfer, .repayment, .refund: []
         }
     }
 }
@@ -65,6 +66,7 @@ extension LedgerEntry {
         if isReversed { return "arrow.uturn.backward.circle" }
         if kind == .transfer { return "arrow.left.arrow.right" }
         if kind == .repayment { return "creditcard.fill" }
+        if kind == .refund { return "arrow.uturn.left.circle" }
         if kind == .income { return "arrow.down.left.circle" }
         switch category {
         case "餐饮": return "fork.knife"
@@ -85,7 +87,7 @@ extension LedgerEntry {
 
     func amount(hidden: Bool) -> String {
         if hidden { return "••••" }
-        let sign = kind == .expense ? "−" : kind == .income ? "+" : ""
+        let sign = kind == .expense ? "−" : (kind == .income || kind == .refund) ? "+" : ""
         return sign + Yuan.format(amountFen)
     }
 }
@@ -102,6 +104,7 @@ extension LedgerError: LocalizedError {
         case .invalidDate: "请检查时间，暂时无法记录未来的交易。"
         case .unknownEntry, .alreadyReversed: "这笔账单已撤销或无法撤销，请核对记录。"
         case .mismatchedRetry: "这次操作已经保存过，记录内容有变化。请返回账单核对。"
+        case .dependentRefund: "这笔支出已有退款，请先撤销相关退款。"
         case .inconsistentData: "无法确认账本状态，请重新打开账本。"
         }
     }
@@ -145,6 +148,7 @@ extension PlanningError: LocalizedError {
 }
 
 func messageForLedgerError(_ error: Error) -> String {
+    if let message = (error as? ImportError)?.errorDescription { return message }
     if error is SpendingPlan.Failure { return "金额超出可计算范围，请核对计划设置。" }
     return (error as? PlanningError)?.errorDescription ?? (error as? CreditError)?.errorDescription
         ?? (error as? LedgerError)?.errorDescription

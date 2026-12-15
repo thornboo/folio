@@ -154,6 +154,11 @@ struct EntryDetail: View {
                         LabeledContent("分类", value: entry.category ?? "未分类")
                     }
                     LabeledContent("交易时间", value: displayTime(entry.occurredAt))
+                    if entry.refundedFen > 0 {
+                        LabeledContent("已退款", value: hidden ? "••••" : Yuan.format(entry.refundedFen))
+                        LabeledContent(
+                            "实际支出", value: hidden ? "••••" : Yuan.format(entry.amountFen - entry.refundedFen))
+                    }
                     if BusinessDay.local(entry.occurredAt) != entry.businessDay {
                         LabeledContent("原记账日期", value: entry.businessDay)
                     }

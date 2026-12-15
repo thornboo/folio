@@ -13,6 +13,7 @@ extension LedgerStore {
             return LedgerSnapshot(
                 accounts: accounts, creditAccounts: try CreditQueries.accounts(db), entries: entries, cashFen: cash,
                 todayExpenseFen: expenses,
+                imports: try ImportQueries.inbox(db),
                 plan: try PlanningQueries.plan(db, today: today, cash: cash, accounts: accounts, entries: entries))
         }
     }
@@ -43,11 +44,20 @@ extension LedgerStore {
 /// A manual journal has a single outgoing line. Repayments may have many incoming
 /// principal lines on the same account. Read the total once from the outgoing line.
 enum ManualJournal {
+    /// A refund reduces its original day's expense, even when money comes back later.
+    private static let returnedAmount = """
+        COALESCE((SELECT sum(fp.amount_minor) FROM transactions f
+                  JOIN postings fp ON fp.transaction_id=f.id AND fp.amount_minor>0
+                  WHERE f.related_id=t.id AND f.status='posted' AND f.kind='refund'
+                    AND NOT EXISTS (SELECT 1 FROM transactions r
+                                    WHERE r.related_id=f.id AND r.kind='reversal' AND r.status='posted')),0)
+        """
+
     static func spending(_ db: Database, on day: String) throws -> Int64 {
         try Int64.fetchOne(
             db,
             sql: """
-                SELECT COALESCE(sum(p.amount_minor),0)
+                SELECT COALESCE(sum(p.amount_minor - \(returnedAmount)),0)
                 FROM transactions t JOIN postings p ON p.transaction_id = t.id AND p.amount_minor > 0
                 WHERE t.business_day = ? AND t.status = 'posted' AND t.kind = 'expense'
                     AND t.id = t.operation_id
@@ -64,14 +74,15 @@ enum ManualJournal {
                    -credit.amount_minor AS amount, src.id AS account_id, src.name AS account_name,
                    dst.id AS destination_id, dst.name AS destination_name,
                    c.name AS category, undo.occurred_at AS reversed_at, item.statement_id,
-                   bill.id AS bill_id, bill.name AS bill_name, bill.due_on AS bill_due
+                   bill.id AS bill_id, bill.name AS bill_name, bill.due_on AS bill_due,
+                   t.related_id, \(returnedAmount) AS refunded_minor
             FROM transactions t
             JOIN operations o ON o.id = t.operation_id AND o.actor = 'user' AND o.action = 'record'
             JOIN postings debit ON debit.rowid = (
                 SELECT p.rowid FROM postings p WHERE p.transaction_id = t.id AND p.amount_minor > 0 LIMIT 1
             )
             JOIN postings credit ON credit.transaction_id = t.id AND credit.amount_minor < 0
-            JOIN accounts src ON src.id = CASE WHEN t.kind = 'income' THEN debit.account_id ELSE credit.account_id END
+            JOIN accounts src ON src.id = CASE WHEN t.kind IN ('income','refund') THEN debit.account_id ELSE credit.account_id END
             LEFT JOIN accounts dst ON dst.id = debit.account_id AND t.kind IN ('transfer','repayment')
             LEFT JOIN installments item ON item.id = CASE WHEN t.kind = 'repayment' THEN debit.installment_id
                                                           WHEN t.kind = 'expense' THEN t.id END
@@ -81,7 +92,7 @@ enum ManualJournal {
                 SELECT min(id) FROM cash_commitments WHERE settled_by=t.id AND direction='out'
             )
             LEFT JOIN transactions undo ON undo.related_id = t.id AND undo.kind = 'reversal' AND undo.status = 'posted'
-            WHERE t.status = 'posted' AND t.kind IN ('expense','income','transfer','repayment') AND t.id = o.id
+            WHERE t.status = 'posted' AND t.kind IN ('expense','income','transfer','repayment','refund') AND t.id = o.id
             """
         var arguments: StatementArguments = []
         if let id {
@@ -106,7 +117,7 @@ enum ManualJournal {
                 statementID: row["statement_id"],
                 linkedBill: (row["bill_id"] as String?).map {
                     .init(id: $0, name: row["bill_name"], dueOn: row["bill_due"])
-                })
+                }, originalExpenseID: row["related_id"], refundedFen: row["refunded_minor"])
         }
     }
 }

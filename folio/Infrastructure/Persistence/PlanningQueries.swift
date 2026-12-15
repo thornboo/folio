@@ -21,7 +21,7 @@ extension PlanningQueries {
             let spent = try entries.lazy.filter {
                 $0.kind == .expense && !$0.isReversed && $0.businessDay == today
                     && ($0.category == "餐饮" || $0.category == "交通") && $0.linkedBill == nil
-            }.reduce(0) { try sumFen($0, $1.amountFen) }
+            }.reduce(0) { try sumFen($0, $1.amountFen - $1.refundedFen) }
             let wishes = try Int64.fetchAll(db, sql: "SELECT reserved_minor FROM v_reserves WHERE purpose='goal'")
                 .reduce(0) { try sumFen($0, $1) }
             let schedule = try obligations(db, window: window, protectCredit: preferences.reserveFutureCredit)

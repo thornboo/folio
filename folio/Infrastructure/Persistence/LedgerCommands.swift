@@ -115,7 +115,7 @@ extension LedgerStore {
             try command.checkAccount(destination, in: db)
             try command.insertLine(db, account: input.accountID, amount: -input.amountFen)
             try command.insertLine(db, account: destination, amount: input.amountFen)
-        case .repayment:
+        case .repayment, .refund:
             throw CreditError.invalidRepayment
         }
         try command.post(db)
@@ -146,10 +146,12 @@ extension LedgerStore {
             throw LedgerError.unknownEntry
         }
         guard !original.isReversed else { throw LedgerError.alreadyReversed }
+        guard original.refundedFen == 0 else { throw LedgerError.dependentRefund }
         guard command.seconds >= Int64(original.occurredAt.timeIntervalSince1970) else {
             throw LedgerError.invalidDate
         }
         try command.start(db, action: "undo", undoOf: original.id)
+        try command.reopenSources(db, transactionID: original.id)
         if original.kind == .expense {
             try command.cancelUnbilledIfNeeded(db, original: original)
             try command.reopenBill(db, entryID: original.id)

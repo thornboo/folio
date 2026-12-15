@@ -62,6 +62,14 @@ final class LedgerSession {
         }
     }
 
+    func previewImport(_ document: StatementDocument, options: ImportOptions) async throws -> ImportPreview {
+        guard let store, !saving else { throw ImportError.stale }
+        let token = generation
+        let preview = try await store.previewImport(document, options: options)
+        guard token == generation else { throw ImportError.stale }
+        return preview
+    }
+
     func save(_ action: (LedgerStore) async throws -> Void) async throws {
         guard let store, !saving else { throw LedgerError.inconsistentData }
         // Ignore any earlier refresh that finishes after this write.

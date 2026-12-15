@@ -1,0 +1,250 @@
+import Foundation
+import Testing
+
+@testable import folio
+
+struct ReconciliationTests {
+    private let coffee = "2025-01-02 09:00:00,早安咖啡,支出,16.80,工资卡,成功,A01"
+
+    private func ledger(_ body: (LedgerStore, String, URL) async throws -> Void) async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appendingPathComponent("ledger.sqlite")
+        let store = try await LedgerStore.open(at: url)
+        let start = try #require(CreditCycle.date("2025-01-01"))
+        let bank = try await store.addAccount(name: "工资卡", kind: .bank, openingFen: 500_000, date: start)
+        try await body(store, bank, url)
+        try await store.close()
+    }
+
+    private func document(_ rows: String, _ source: StatementSource = .alipay, alias: String = "") throws
+        -> StatementDocument
+    {
+        let header = "交易时间,商户,收支,金额,支付方式,交易状态,流水号\n"
+        return try StatementReader.decode(
+            Data((header + rows).utf8), format: "csv", preferredSource: source, alias: alias)
+    }
+
+    @Test func previewIsReadOnlyAndReplaySurvivesRelaunchAndUndo() async throws {
+        try await ledger { store, _, url in
+            let file = try document(
+                """
+                \(coffee)
+                \(coffee)
+                2025-01-02 10:00:00,公交,支出,5,工资卡,失败,A02
+                2025-01-02 11:00:00,转账,支出,10,工资卡,成功,A03
+                2025-01-02 12:00:00,面馆,支出,7,工资卡,成功,
+                2025-01-02 13:00:00,工资代发,收入,200,工资卡,成功,A04
+                """)
+            let date = try #require(file.lines.first?.date)
+            let preview = try await store.previewImport(file)
+            #expect(preview.newCount == 2 && preview.duplicates == 1 && preview.skipped == 1)
+            #expect(preview.expenseFen == 1680 && preview.incomeFen == 20000 && preview.reviewCount == 2)
+            let before = try await store.snapshot()
+            #expect(before.entries.isEmpty && before.imports.batches.isEmpty && before.cashFen == 500_000)
+            let batch = try await store.commitImport(preview)
+            try await store.close()
+            let reopened = try await LedgerStore.open(at: url)
+            let saved = try await reopened.snapshot(on: date)
+            #expect(saved.cashFen == 518_320 && saved.todayExpenseFen == 1680)
+            #expect(saved.imports.pending.count == 2 && saved.imports.batches.first?.added == 2)
+            let again = try await reopened.previewImport(file)
+            #expect(again.duplicates == 5 && again.importCount == 0)
+            await #expect(throws: ImportError.noChanges) { _ = try await reopened.commitImport(again) }
+            let request = UUID()
+            try await reopened.undoImport(batch, requestID: request)
+            try await reopened.undoImport(batch, requestID: request)
+            let undone = try await reopened.snapshot(on: date)
+            #expect(undone.entries.allSatisfy(\.isReversed) && undone.cashFen == 500_000 && undone.todayExpenseFen == 0)
+            #expect(undone.imports.pending.isEmpty && undone.imports.linked.isEmpty)
+            let restored = try await reopened.previewImport(file)
+            #expect(restored.items == preview.items)
+            try await reopened.commitImport(restored)
+            let after = try await reopened.snapshot(on: date)
+            #expect(after.cashFen == saved.cashFen && after.todayExpenseFen == saved.todayExpenseFen)
+            #expect(after.imports.pending.count == 2 && after.imports.batches.count == 2)
+            try await reopened.close()
+        }
+    }
+
+    @Test func walletAndBankEvidenceShareOneExpenseAndUndoKeepsSupportedEntries() async throws {
+        try await ledger { store, _, _ in
+            let first = try await store.previewImport(document(coffee))
+            let owner = try await store.commitImport(first)
+            let second = try document("2025-01-02 09:00:30,早安咖啡,支出,16.80,工资卡,成功,B01", .bank)
+            let match = try await store.previewImport(second)
+            try #require(match.matchedCount == 1 && match.newCount == 0 && match.expenseFen == 0)
+            let support = try await store.commitImport(match)
+            let linked = try await store.snapshot(on: second.lines[0].date)
+            let id = try #require(linked.entries.first?.id)
+            #expect(linked.imports.linked[id]?.count == 2 && linked.entries.count == 1)
+            #expect(linked.cashFen == 498_320 && linked.todayExpenseFen == 1680)
+            try await store.undoImport(owner)
+            let retained = try await store.snapshot()
+            #expect(retained.cashFen == 498_320 && retained.imports.linked[id]?.count == 1)
+            #expect(retained.imports.batches.first(where: { $0.id == owner })?.retained == 1)
+            try await store.undoImport(support)
+            let final = try await store.snapshot()
+            #expect(final.cashFen == 498_320 && final.imports.linked.isEmpty)
+            #expect(try await store.previewImport(document(coffee)).items.first?.decision == .review(.candidate))
+        }
+    }
+
+    @Test func conflictingChangesCanNeverRewriteMoneyAndOtherAliasesRequireReview() async throws {
+        try await ledger { store, bank, _ in
+            try await store.commitImport(store.previewImport(document(coffee)))
+            let revised = try document(coffee.replacingOccurrences(of: "16.80", with: "26.80"))
+            let candidate = try await store.previewImport(document(coffee, alias: "个人"))
+            #expect(candidate.items.first?.decision == .review(.candidate))
+            let conflict = try await store.previewImport(revised)
+            try #require(conflict.items.first?.decision == .review(.conflict))
+            try await store.commitImport(conflict)
+            let state = try await store.snapshot()
+            let pending = try #require(state.imports.pending.first)
+            await #expect(throws: ImportError.conflict) {
+                try await store.resolveImport(pending, as: .record(.expense, account: bank, category: nil))
+            }
+            let request = UUID()
+            try await store.resolveImport(pending, as: .ignore, requestID: request)
+            try await store.resolveImport(pending, as: .ignore, requestID: request)
+            await #expect(throws: LedgerError.mismatchedRetry) {
+                try await store.resolveImport(pending, as: .match("x"), requestID: request)
+            }
+            let final = try await store.snapshot()
+            #expect(final.imports.pending.isEmpty && final.entries.count == 1 && final.cashFen == 498_320)
+            #expect(try await store.previewImport(revised).duplicates == 1)
+        }
+    }
+
+    @Test func crossMidnightAndAmbiguousCandidatesAreNeverAutoMerged() async throws {
+        try await ledger { store, _, _ in
+            let night = try document(coffee.replacingOccurrences(of: "09:00:00", with: "23:59:50"))
+            try await store.commitImport(store.previewImport(night))
+            let nextDay = try document("2025-01-03 00:00:10,早安咖啡,支出,16.80,工资卡,成功,B01", .bank)
+            #expect(try await store.previewImport(nextDay).items.first?.decision == .review(.candidate))
+            let pair = try document(
+                """
+                2025-01-02 23:59:50,早安咖啡,支出,16.80,工资卡,成功,B01
+                2025-01-02 23:59:53,早安咖啡,支出,16.80,工资卡,成功,B02
+                """, .bank)
+            #expect(try await store.previewImport(pair).reviewCount == 2)
+        }
+    }
+
+    @Test func suggestionsOnlyUseActiveUnambiguousLocalDecisions() async throws {
+        try await ledger { store, bank, _ in
+            let first = try document(coffee.replacingOccurrences(of: "工资卡", with: "储蓄卡(1234)"))
+            let options = ImportOptions(accounts: ["储蓄卡(1234)": bank], categories: [2: "购物"])
+            let batch = try await store.commitImport(store.previewImport(first, options: options))
+            let next = try document("2025-01-03 08:00:00,早安咖啡,支出,9.90,储蓄卡(1234),成功,A02")
+            let suggested = try await store.previewImport(next)
+            #expect(suggested.accounts["储蓄卡(1234)"] == bank && suggested.items.first?.category == "购物")
+            #expect(suggested.newCount == 1)
+            let cleared = try await store.previewImport(next, options: .init(accounts: ["储蓄卡(1234)": ""]))
+            #expect(cleared.items.first?.decision == .review(.missingAccount))
+            try await store.undoImport(batch)
+            let forgotten = try await store.previewImport(next)
+            #expect(forgotten.accounts.isEmpty && forgotten.items.first?.category == "餐饮")
+        }
+    }
+
+    @Test func settlingAnExistingBillAndReversingReopensBothBillAndReview() async throws {
+        try await ledger { store, bank, _ in
+            let id = try await store.addBill(name: "已订餐费", amountFen: 1680, dueOn: "2025-01-02", accountID: bank)
+            let preview = try await store.previewImport(document(coffee))
+            try #require(preview.items.first?.decision == .review(.bill))
+            try await store.commitImport(preview)
+            let state = try await store.snapshot()
+            let pending = try #require(state.imports.pending.first)
+            let bill = try #require(state.plan.bills.first { $0.id == id })
+            try await store.resolveImport(pending, as: .record(.expense, account: bank, category: "餐饮", bill: bill))
+            let paid = try await store.snapshot()
+            let entry = try #require(paid.entries.first)
+            #expect(entry.linkedBill?.id == id && paid.plan.bills.isEmpty && paid.cashFen == 498_320)
+            try await store.reverse(transactionID: entry.id)
+            let reversed = try await store.snapshot()
+            #expect(reversed.imports.pending.first?.reason == .reversed && reversed.imports.linked.isEmpty)
+            #expect(reversed.cashFen == 500_000 && reversed.plan.bills.first?.id == id)
+            await #expect(throws: ImportError.stale) { try await store.resolveImport(pending, as: .ignore) }
+        }
+    }
+
+    @Test func realTransferOnlyMovesCashBetweenAccounts() async throws {
+        try await ledger { store, bank, _ in
+            let other = try await store.addAccount(
+                name: "零钱", kind: .wallet, openingFen: 0, date: CreditCycle.date("2025-01-01"))
+            let file = try document("2025-01-02 12:00:00,充值,支出,10,工资卡,成功,A11", .wechat)
+            let batch = try await store.commitImport(store.previewImport(file))
+            let state = try await store.snapshot()
+            let pending = try #require(state.imports.pending.first)
+            try await store.resolveImport(pending, as: .transfer(from: bank, to: other))
+            let moved = try await store.snapshot(on: pending.line.date)
+            #expect(moved.accounts.map(\.balanceFen) == [499_000, 1000])
+            #expect(moved.cashFen == 500_000 && moved.todayExpenseFen == 0)
+            try await store.undoImport(batch)
+            let restored = try await store.snapshot()
+            #expect(restored.accounts.map(\.balanceFen) == [500_000, 0])
+        }
+    }
+
+    @Test func paymentAgainstActualHuabeiStatementDoesNotCountAsSpendingAgain() async throws {
+        try await ledger { store, bank, _ in
+            let card = try await store.addCreditAccount(
+                name: "花呗", kind: .payLater, statementDay: 1, paymentDay: 10,
+                payFromID: bank, date: CreditCycle.date("2025-01-01"))
+            let file = try document(coffee.replacingOccurrences(of: "工资卡", with: "花呗"))
+            try await store.commitImport(store.previewImport(file))
+            let close = try #require(CreditCycle.date("2025-02-01"))
+            let due = try #require(CreditCycle.date("2025-02-10"))
+            let statement = try await store.closeStatement(
+                accountID: card, closesOn: close, dueOn: due, reportedFen: 1680)
+            let payment = try document("2025-02-02 12:00:00,花呗还款,支出,16.80,工资卡,成功,B02", .bank)
+            let batch = try await store.commitImport(store.previewImport(payment))
+            let state = try await store.snapshot()
+            let pending = try #require(state.imports.pending.first)
+            await #expect(throws: ImportError.invalidChoice) {
+                try await store.resolveImport(pending, as: .record(.expense, account: bank, category: nil))
+            }
+            try await store.resolveImport(pending, as: .repay(from: bank, statement: statement))
+            let paid = try await store.snapshot(on: pending.line.date)
+            #expect(paid.cashFen == 498_320 && paid.creditDebtFen == 0 && paid.todayExpenseFen == 0)
+            try await store.undoImport(batch)
+            let restored = try await store.snapshot()
+            #expect(restored.cashFen == 500_000 && restored.creditDebtFen == 1680)
+        }
+    }
+
+    @Test func cashRefundRestoresPrincipalWithoutBecomingIncome() async throws {
+        try await ledger { store, bank, _ in
+            let purchase = try document(coffee)
+            try await store.commitImport(store.previewImport(purchase))
+            let file = try document(
+                """
+                2025-01-03 10:00:00,早安咖啡退款,收入,6.80,工资卡,退款成功,A05
+                2025-01-03 12:00:00,早安咖啡退款,收入,11.00,工资卡,退款成功,A06
+                """)
+            let batch = try await store.commitImport(store.previewImport(file))
+            let before = try await store.snapshot()
+            let original = try #require(before.entries.first)
+            let small = try #require(before.imports.pending.first { $0.line.amountFen == 680 })
+            let excessive = try #require(before.imports.pending.first { $0.line.amountFen == 1100 })
+            await #expect(throws: ImportError.invalidChoice) {
+                try await store.resolveImport(small, as: .record(.income, account: bank, category: nil))
+            }
+            try await store.resolveImport(small, as: .refund(expense: original.id))
+            let returned = try await store.snapshot(on: original.occurredAt)
+            #expect(returned.todayExpenseFen == 1000 && returned.cashFen == 499_000)
+            #expect(returned.entries.first?.kind == .refund && returned.entries.last?.refundedFen == 680)
+            await #expect(throws: LedgerError.dependentRefund) {
+                _ = try await store.reverse(transactionID: original.id)
+            }
+            await #expect(throws: ImportError.invalidChoice) {
+                try await store.resolveImport(excessive, as: .refund(expense: original.id))
+            }
+            try await store.undoImport(batch)
+            let undone = try await store.snapshot(on: original.occurredAt)
+            #expect(undone.todayExpenseFen == 1680 && undone.cashFen == 498_320 && undone.imports.pending.isEmpty)
+        }
+    }
+}

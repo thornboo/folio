@@ -1,0 +1,117 @@
+import Foundation
+import GRDB
+
+extension LedgerStore {
+    @discardableResult
+    func commitImport(_ preview: ImportPreview, requestID: UUID = UUID()) async throws -> String {
+        let batch = try LedgerCommand(requestID, date: Date())
+        let payload = preview.fingerprint
+        return try await queue.write { db in
+            if try batch.alreadyApplied(db) {
+                let previous = try String.fetchOne(
+                    db, sql: "SELECT payload_hash FROM import_batches WHERE id=?", arguments: [batch.id])
+                guard previous == payload else { throw LedgerError.mismatchedRetry }
+                return batch.id
+            }
+            let current = try ImportQueries.preview(db, document: preview.document, options: preview.options)
+            guard current.items == preview.items, current.accounts == preview.accounts else { throw ImportError.stale }
+            guard current.importCount > 0 else { throw ImportError.noChanges }
+            try batch.start(db, action: "import")
+            try db.execute(
+                sql: """
+                    INSERT INTO import_batches(id,operation_id,provider,payload_hash,duplicate_count,skipped_count)
+                    VALUES (?,?,?,?,?,?)
+                    """,
+                arguments: [
+                    batch.id, batch.id, current.document.source.rawValue, payload, current.duplicates, current.skipped,
+                ])
+            var seen: Set<String> = []
+            for item in current.items where item.decision != .excluded {
+                let line = item.line
+                guard seen.insert(line.id).inserted else { continue }
+                let disposition: String
+                switch item.decision {
+                case .excluded: continue
+                case .duplicate: disposition = "duplicate"
+                case .review(let reason):
+                    try batch.storeEvidence(db, item: item, document: current.document, reason: reason)
+                    disposition = reason == .conflict ? "conflict" : "added"
+                case .match(let id):
+                    try batch.storeEvidence(db, item: item, document: current.document, reason: nil)
+                    try batch.linkSource(db, eventID: line.id, transactionID: id, batch: batch.id, created: false)
+                    disposition = "matched"
+                case .post:
+                    guard let kind = line.kind.ordinary, let account = item.accountID else {
+                        throw ImportError.invalidChoice
+                    }
+                    let command = try LedgerCommand(UUID(), date: line.date)
+                    let draft = EntryDraft(
+                        kind: kind, amountFen: line.amountFen, accountID: account,
+                        channel: current.document.source.name, memo: line.merchant, category: item.category)
+                    try Self.postEntry(db, command: command, input: draft)
+                    try batch.storeEvidence(db, item: item, document: current.document, reason: nil)
+                    try command.linkSource(
+                        db, eventID: line.id, transactionID: command.id, batch: batch.id, created: true)
+                    disposition = "added"
+                }
+                try db.execute(
+                    sql: "INSERT INTO batch_events(batch_id,event_id,disposition) VALUES (?,?,?)",
+                    arguments: [batch.id, line.id, disposition])
+            }
+            return batch.id
+        }
+    }
+}
+
+extension LedgerCommand {
+    fileprivate func storeEvidence(
+        _ db: Database, item: ImportProposal, document: StatementDocument, reason: ImportReason?
+    ) throws {
+        let line = item.line
+        let state = reason == nil ? "accepted" : (item.conflictsWith == nil ? "pending" : "conflict")
+        // An explicitly undone observation may be adopted by a later batch. Prior links and
+        // batch dispositions remain in the audit trail. Never replace the original observation.
+        try db.execute(
+            sql: """
+                INSERT INTO source_events(id,provider,source_scope,event_type,external_id,received_at,occurred_at,
+                    amount_minor,direction,account_id,merchant_hint,state,conflicts_with,import_id,method_hint,category_hint,
+                    review_reason,date_only)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                ON CONFLICT(id) DO UPDATE SET
+                    import_id=excluded.import_id, account_id=excluded.account_id, category_hint=excluded.category_hint,
+                    review_reason=excluded.review_reason, state=excluded.state
+                WHERE EXISTS (SELECT 1 FROM import_batches b WHERE b.id=source_events.import_id AND b.undone_by IS NOT NULL)
+                """,
+            arguments: [
+                line.id, document.source.rawValue, document.scope, line.kind.rawValue, line.externalID,
+                seconds, line.seconds, line.amountFen, line.direction?.rawValue, item.accountID, line.merchant, state,
+                item.conflictsWith, id, line.method, item.category, reason?.rawValue, line.dateOnly,
+            ])
+        guard db.changesCount == 1 else { throw ImportError.stale }
+    }
+
+    func linkSource(_ db: Database, eventID: String, transactionID: String, batch: String, created: Bool) throws {
+        try db.execute(
+            sql: """
+                INSERT INTO source_links(id,event_id,transaction_id,operation_id,import_id,created_entry)
+                VALUES (?,?,?,?,?,?)
+                """, arguments: [UUID().uuidString, eventID, transactionID, id, batch, created])
+    }
+}
+
+extension ImportPreview {
+    fileprivate var fingerprint: String {
+        var fields = [document.source.rawValue, document.scope, String(skipped)]
+        for item in items {
+            fields.append(contentsOf: [item.line.id, item.accountID ?? "", item.category ?? ""])
+            switch item.decision {
+            case .post: fields.append("post")
+            case .match(let id): fields.append("match:" + id)
+            case .review(let reason): fields.append("review:" + reason.rawValue)
+            case .duplicate: fields.append("duplicate")
+            case .excluded: fields.append("excluded")
+            }
+        }
+        return StatementValues.digest(fields)
+    }
+}
