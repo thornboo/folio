@@ -21,11 +21,18 @@ folio/
 │   ├── Domain/
 │   │   ├── Ledger/
 │   │   │   ├── AccountKind.swift
+│   │   │   ├── CreditCycle.swift
+│   │   │   ├── CreditModels.swift
 │   │   │   ├── LedgerModels.swift
 │   │   │   └── Yuan.swift
 │   │   └── Planning/SpendingPlan.swift
 │   ├── Infrastructure/
 │   │   └── Persistence/
+│   │       ├── AccountSettings.swift
+│   │       ├── CreditAccounts.swift
+│   │       ├── CreditQueries.swift
+│   │       ├── CreditRepayments.swift
+│   │       ├── CreditStatements.swift
 │   │       ├── LedgerStore.swift
 │   │       ├── LedgerCommands.swift
 │   │       ├── LedgerQueries.swift
@@ -35,9 +42,13 @@ folio/
 │   │   │   ├── BalanceCard.swift
 │   │   │   └── ContentView.swift
 │   │   └── Ledger/
+│   │       ├── AccountEditor.swift
+│   │       ├── CreditAccountView.swift
+│   │       ├── CreditStatementView.swift
 │   │       ├── HistoryView.swift
 │   │       ├── LedgerEditors.swift
-│   │       └── LedgerLabels.swift
+│   │       ├── LedgerLabels.swift
+│   │       └── StatementEditor.swift
 │   └── Assets.xcassets/
 ├── folioTests/
 │   ├── FolioTests.swift
@@ -48,6 +59,9 @@ folio/
 │       ├── LocalLedgerTests.swift
 │       ├── AmountTests.swift
 │       ├── AccountTests.swift
+│       ├── CreditAccountTests.swift
+│       ├── CreditCycleTests.swift
+│       ├── CreditLedgerTests.swift
 │       ├── JournalTests.swift
 │       ├── CorrectionsTests.swift
 │       ├── DebtTests.swift
@@ -75,6 +89,16 @@ folio/
 3. [写入命令](../../folio/Infrastructure/Persistence/LedgerCommands.swift) 在一次写事务内核对请求、账户和开账日，写入操作、凭证、分录和分类，再过账。失败时回滚，撤销时追加反向凭证。
 4. [快照查询](../../folio/Infrastructure/Persistence/LedgerQueries.swift) 在一次读取中返回账户、现金、今日支出和账单。保存成功后重新查询，读取失败时只能重读，避免重新记账。首页显示今天最近四笔，可以查看当天全部账单、按账户筛选，或在完整账单中搜索。
 
+## 信用账户实测流程
+
+1. 添加招商银行卡，填写期初余额 ¥10,000。点「添加花呗或信用卡」，选择花呗，信用额度填 ¥2,000。核对账单日、还款日和默认还款账户。已有欠款可填入「期初欠款」，它将作为一条未出账项目。若要补录一份过去的账单，请把开账日设置在该期出账日或之前。
+2. 在花呗详情点「记消费」，输入便利店 ¥68.40。也可从首页「+」选择账户。此时现金仍是 ¥10,000，今日支出 ¥68.40，未出账为 ¥68.40。
+3. 拿到实际账单后，点「确认出账」。按实际日期和明细核对，可填写实际金额比对。留空时使用所选项目的合计。确认后，本期应还 ¥68.40，现金和消费保持原值。
+4. 从这期账单进入「记录还款」。测试中先登记 ¥20，重启后现金 ¥9,980，剩余应还 ¥48.40。再选择「填入全部应还」，确认后现金 ¥9,931.60，信用欠款为零。今日支出仍是 ¥68.40。
+5. 记错还款时，在还款记录点开详情并撤销。出账选错时，在从未记录过还款的最新账单里点「撤回本次出账」，重新选择明细。退款、利息、费用和分期暂未开放录入。
+
+[设置修改](../../folio/Infrastructure/Persistence/AccountSettings.swift)只改变名称、额度、账期和默认付款账户。已有账单沿用确认的日期。收支、还款和冲销的具体记账约定见[信用账户过账](database.md#花呗和信用卡的本地过账)。
+
 ## 新功能放在哪里
 
 | 目录 | 负责什么 | 首个落地场景 |
@@ -90,9 +114,9 @@ folio/
 
 只为已有实现创建目录。资金规划计算和账本模型不依赖 SwiftUI、SQLite 或网络。页面只触发业务动作和展示结果，不能自行拼接 SQL 或再算一次余额。工程通过 Swift Package Manager 固定 [GRDB 7.12.1](https://github.com/groue/GRDB.swift/releases/tag/v7.12.1)。同一份账本共用一个 DatabaseQueue，连接创建时启用外键和递归触发器。现有 `TestDatabase` 只用于测试，在内存库执行固定样例，不能作为用户输入的写入接口。
 
-## 后续如何接入还款
+## 后续如何接入分期和来源核对
 
-以一笔花呗还款为例，后续实现按下面的顺序接入。
+普通消费本金的手动还款已经接入。后续加入外部通知、分期和预留时，按下面的顺序扩展。
 
 1. **录入**　用户手动确认，或解析器提交一条可追溯的扣款事件。来源记录只提供证据。
 2. **应用用例**　在本地确认权限与操作 ID，找出已有交易，核对真正扣款账户和待核销期次。只有扣款通知、缺原账单时转入待核对。
@@ -128,7 +152,8 @@ xcodebuild -project folio.xcodeproj -scheme folio -destination 'platform=iOS Sim
 | 初次建库、再次打开、拒绝不兼容或损坏的账本 | [LedgerMigrationTests.swift](../../folioTests/Persistence/LedgerMigrationTests.swift) |
 | 输入金额、精度和边界 | [AmountTests.swift](../../folioTests/Persistence/AmountTests.swift) |
 | 磁盘持久化、并发重试、失败回滚、转账与撤销 | [LocalLedgerTests.swift](../../folioTests/Persistence/LocalLedgerTests.swift) |
-| 开账、消费、重启、隐私遮罩、撤销、收入与转账 | [FolioUITests.swift](../../folioUITests/FolioUITests.swift) |
+| 花呗与信用卡的额度、短月、跨年、选账、部分还款和撤销 | [开户](../../folioTests/Persistence/CreditAccountTests.swift) · [日期](../../folioTests/Persistence/CreditCycleTests.swift) · [对账](../../folioTests/Persistence/CreditLedgerTests.swift) |
+| 开账、消费、重启、隐私遮罩、撤销、收入、转账、信用账单与还款 | [FolioUITests.swift](../../folioUITests/FolioUITests.swift) |
 | 预留策略、已攒金额、生活费保护、溢出与缺失 | [SpendingPlanTests.swift](../../folioTests/Planning/SpendingPlanTests.swift) |
 | 储值、钱包、冻结、未知余额 | [AccountTests.swift](../../folioTests/Persistence/AccountTests.swift) |
 | 借贷平衡、禁止篡改、冲销及失败重试 | [JournalTests.swift](../../folioTests/Persistence/JournalTests.swift) |
