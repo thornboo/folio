@@ -3,6 +3,7 @@ import SwiftUI
 enum LedgerDestination: Hashable {
     case plan
     case imports
+    case smallSpending(String?)
     case history(HistoryScope)
     case credit(String)
     case statement(String, String)
@@ -38,6 +39,7 @@ enum LedgerSheet: Identifiable {
 struct ContentView: View {
     let snapshot: LedgerSnapshot
     @AppStorage("maskAmounts") private var hidden = false
+    @AppStorage("smallExpenseLimitFen") private var smallLimit = SmallSpending.defaultLimit
     @State private var route: LedgerSheet?
     @State private var path: [LedgerDestination] = []
     @Environment(\.colorScheme) private var scheme
@@ -63,6 +65,14 @@ struct ContentView: View {
                             quickStart
                         } else {
                             today
+                            if let summary = try? SmallSpending(
+                                entries: snapshot.entries, today: snapshot.plan.window.today,
+                                limitFen: Int64(smallLimit)
+                            ), !summary.entries.isEmpty {
+                                SmallSpendingOverview(summary: summary, hidden: hidden) {
+                                    path.append(.smallSpending($0))
+                                }
+                            }
                             if !snapshot.creditAccounts.isEmpty { creditAccounts }
                             accounts
                         }
@@ -85,6 +95,10 @@ struct ContentView: View {
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: LedgerDestination.self) { destination in
                 switch destination {
+                case .smallSpending(let merchant):
+                    SmallSpendingView(snapshot: snapshot, merchant: merchant, hidden: $hidden, limit: $smallLimit) {
+                        route = .detail($0)
+                    }
                 case .imports:
                     ImportCenter(snapshot: snapshot, hidden: $hidden)
                 case .plan:
@@ -93,6 +107,8 @@ struct ContentView: View {
                     HistoryView(scope: scope, snapshot: snapshot, hidden: hidden) { route = .detail($0) }
                         .toolbar {
                             if case .all = scope {
+                                Button("小额消费", systemImage: "chart.bar") { path.append(.smallSpending(nil)) }
+                                    .accessibilityIdentifier("history.small")
                                 Button("导入", systemImage: "tray.and.arrow.down") { path.append(.imports) }
                                     .accessibilityIdentifier("history.imports")
                             }

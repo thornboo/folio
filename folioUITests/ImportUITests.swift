@@ -201,3 +201,52 @@ extension ImportUITests {
         expectText("¥0.00", for: app.staticTexts["home.spent"])
     }
 }
+
+extension ImportUITests {
+    func testImportedSmallExpensesUseHistoryAndRememberTheSelectedLimit() throws {
+        let calendar = Calendar(identifier: .gregorian)
+        let yesterday = try XCTUnwrap(calendar.date(byAdding: .day, value: -1, to: Date()))
+        let parts = calendar.dateComponents([.year, .month, .day], from: yesterday)
+        let date = String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
+        let earlier = (0..<18).map { index in
+            "\(date) 10:\(String(format: "%02d", index)):00,云朵咖啡,支出,15.90,工资卡,交易成功,DEMO-COFFEE-\(index)"
+        }
+        let statement =
+            ([header] + earlier + [
+                "\(today) 00:00:01,云朵面馆,支出,12.50,工资卡,交易成功,DEMO-MEAL-01",
+                "\(today) 00:00:02,地铁出行,支出,12.50,工资卡,交易成功,DEMO-RAIL-01",
+            ]).joined(separator: "\n")
+        let app = launch(statement: statement)
+        addAccount(app, name: "工资卡", balance: "5000")
+        tap(app.buttons["home.imports"])
+        preview(app)
+        expectText("¥25.00", for: app.staticTexts["preview.amount.新增支出"])
+        let history = app.switches["preview.history"].firstMatch
+        XCTAssertTrue(history.waitForExistence(timeout: 5))
+        history.coordinate(withNormalizedOffset: CGVector(dx: 0.91, dy: 0.5)).tap()
+        expectText("¥311.20", for: app.staticTexts["preview.amount.新增支出"])
+        capture(app, "54-History")
+        confirm(app)
+        home(app)
+        expectText("¥4,975.00", for: app.staticTexts["home.cash"])
+        expectText("¥25.00", for: app.staticTexts["home.spent"])
+        XCTAssertTrue(app.buttons["home.small"].label.contains("311.20"))
+        capture(app, "55-SmallHome")
+        tap(show("home.topSmall", in: app))
+        expectText("¥286.20", for: app.staticTexts["small.total"])
+        capture(app, "56-Merchant")
+        tap(app.buttons["small.limit"])
+        let field = app.textFields["small.amount"]
+        tap(field)
+        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 5) + "13")
+        tap(app.buttons["small.save"])
+        expectText("¥25.00", for: app.staticTexts["small.total"])
+        capture(app, "57-Limit")
+        app.terminate()
+        app.launch()
+        tap(show("home.small", in: app))
+        expectText("¥25.00", for: app.staticTexts["small.total"])
+        home(app)
+        expectText("¥4,975.00", for: app.staticTexts["home.cash"])
+    }
+}

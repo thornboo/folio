@@ -68,6 +68,7 @@ extension LedgerEntry {
         if kind == .repayment { return "creditcard.fill" }
         if kind == .refund { return "arrow.uturn.left.circle" }
         if kind == .income { return "arrow.down.left.circle" }
+        if title.contains("咖啡") || title.localizedCaseInsensitiveContains("coffee") { return "cup.and.saucer" }
         switch category {
         case "餐饮": return "fork.knife"
         case "交通": return "tram"
