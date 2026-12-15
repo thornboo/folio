@@ -13,6 +13,9 @@ final class LedgerSession {
 
     private(set) var state: State = .loading
     private(set) var saving = false
+    private(set) var canRecover = false
+    private(set) var ledgerIdentity = UUID()
+    @ObservationIgnored private var restoration: Task<Void, Error>?
     private var loading = false
     private var store: LedgerStore?
     private var generation = UUID()
@@ -35,7 +38,15 @@ final class LedgerSession {
         file = URL.applicationSupportDirectory.appending(path: "folio/ledger.sqlite")
     }
 
+    #if DEBUG
+        init(file: URL) {
+            self.file = file
+            preferences = UserDefaults(suiteName: "folio.tests.\(UUID().uuidString)") ?? .standard
+        }
+    #endif
+
     func load() async {
+        if let restoration { _ = await restoration.result }
         guard !saving, !loading else { return }
         guard UIApplication.shared.isProtectedDataAvailable else {
             lock()
@@ -44,16 +55,18 @@ final class LedgerSession {
         loading = true
         let token = generation
         defer { if token == generation { loading = false } }
-        if store == nil { state = .loading }
+        if store == nil && !canRecover { state = .loading }
         do {
             let db: LedgerStore
             if let store {
                 db = store
             } else {
-                db = try await LedgerStore.open(at: file)
+                let active = try await LedgerLocation(primary: file).activeFile()
+                db = try await LedgerStore.open(at: active)
             }
             let data = try await db.snapshot()
             guard token == generation else { return }
+            canRecover = false
             store = db
             state = .ready(data)
         } catch {
@@ -73,10 +86,7 @@ final class LedgerSession {
     func save(_ action: (LedgerStore) async throws -> Void) async throws {
         guard let store, !saving else { throw LedgerError.inconsistentData }
         // Ignore any earlier refresh that finishes after this write.
-        generation = UUID()
-        let token = generation
-        loading = false
-        saving = true
+        let token = beginWrite()
         defer { if generation == token { saving = false } }
         try await action(store)
         // The commit succeeded. A read failure must never invite the user to post it again.
@@ -90,7 +100,77 @@ final class LedgerSession {
         }
     }
 
+    struct Review: Identifiable, Sendable {
+        let id = UUID()
+        let summary: BackupSummary
+        let recovering: Bool
+        fileprivate let data: Data
+        fileprivate let generation: UUID
+    }
+
+    var recoveryVault: RecoveryVault { RecoveryVault(ledgerFile: file) }
+
+    func exportBackup(password: String) async throws -> Data {
+        guard let store, !saving else { throw BackupError.stale }
+        let token = generation
+        let data = try await LedgerBackup.export(store, password: password)
+        guard generation == token else { throw BackupError.stale }
+        return data
+    }
+
+    func reviewBackup(_ data: Data, password: String) async throws -> Review {
+        guard !saving, store != nil || canRecover else { throw BackupError.stale }
+        let token = generation
+        let recovering = store == nil
+        let summary = try await LedgerBackup.preview(data, password: password)
+        guard token == generation, recovering == (store == nil) else { throw BackupError.stale }
+        return Review(summary: summary, recovering: recovering, data: data, generation: token)
+    }
+
+    func restoreBackup(_ review: Review, password: String) async throws {
+        guard !saving, review.generation == generation, review.recovering == (store == nil),
+            UIApplication.shared.isProtectedDataAvailable
+        else { throw BackupError.stale }
+        let vault = recoveryVault
+        let location = LedgerLocation(primary: file)
+        if review.recovering {
+            guard canRecover else { throw BackupError.stale }
+            let token = beginWrite()
+            defer { if token == generation { saving = false } }
+            try await runRestore {
+                try await LedgerBackup.recover(review.data, password: password, at: location)
+            }
+            guard token == generation else { return }
+            saving = false
+            await load()
+            guard token == generation else { return }
+        } else {
+            try await save { store in
+                try await self.runRestore {
+                    try await LedgerBackup.restore(review.data, password: password, to: store, recovery: vault)
+                }
+            }
+        }
+        if case .ready = state { ledgerIdentity = UUID() }
+    }
+
+    private func runRestore(_ work: @Sendable @escaping () async throws -> Void) async throws {
+        let task = Task { try await work() }
+        restoration = task
+        defer { restoration = nil }
+        try await task.value
+    }
+
+    private func beginWrite() -> UUID {
+        generation = UUID()
+        loading = false
+        saving = true
+        return generation
+    }
+
     func lock() {
+        restoration?.cancel()
+        canRecover = false
         generation = UUID()
         loading = false
         saving = false
@@ -102,11 +182,16 @@ final class LedgerSession {
 
     private func showFailure(_ error: Error) {
         store = nil
+        canRecover = false
         switch error {
         case LedgerStore.OpenError.unsupportedVersion:
             state = .unavailable("账本来自更新版本的 folio。请升级应用后再打开。")
-        case LedgerStore.OpenError.unrecognizedDatabase:
-            state = .unavailable("无法识别账本结构。已保留原文件，请检查账本版本或备份。")
+        case LedgerStore.OpenError.unrecognizedDatabase, LedgerError.inconsistentData:
+            canRecover = true
+            state = .unavailable("无法识别账本结构。原文件已保留，可以从备份恢复到新位置。")
+        case let error where LedgerStore.isDamaged(error):
+            canRecover = true
+            state = .unavailable("本地账本可能已损坏。原文件已保留，可以从备份恢复到新位置。")
         default:
             state = .unavailable("请检查设备是否已解锁，以及存储空间是否充足。原账本会保留。")
         }

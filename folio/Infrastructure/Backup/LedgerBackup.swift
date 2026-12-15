@@ -86,6 +86,15 @@ enum LedgerBackup {
         }
     }
 
+    /// Used only when there is no readable destination to preserve with an online backup.
+    static func recover(_ file: Data, password: String, at location: LedgerLocation) async throws {
+        try await withValidatedLedger(file, password: password) { source, _ in
+            try location.activateRecovery { url in
+                try copyToFile(source.queue, url: url)
+            }
+        }
+    }
+
     private static func copyToFile(_ source: DatabaseQueue, url: URL) throws {
         try source.read { db in
             guard let pages = try Int.fetchOne(db, sql: "PRAGMA page_count"),

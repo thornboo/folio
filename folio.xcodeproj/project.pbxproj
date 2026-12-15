@@ -22,6 +22,7 @@
 		23BC5BECBFED81A8AF261AD6 /* JournalTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BBDF76E217F0A3A2BFCB0710 /* JournalTests.swift */; };
 		26FF4C9FD4CADF525B66521B /* FolioTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F65F09A7632F185FB15D4BD /* FolioTests.swift */; };
 		27FE8E411E2176AD52887C5E /* StatementEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC59DA05F0C0021D48F52049 /* StatementEditor.swift */; };
+		2A493D68AE0B1968BE227352 /* LedgerLocation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4EA19A49FBA17F0BDCC616C6 /* LedgerLocation.swift */; };
 		2B97DD9F0CB2611B7F8563FE /* CreditCycle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0BBD5BBBEF9826E58B43833A /* CreditCycle.swift */; };
 		2DC62572AFCDCB59C90F37ED /* PlanningWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A934AD76026C2E796E6964 /* PlanningWindow.swift */; };
 		3018530C59B0B016D59BBEAD /* GRDB in Frameworks */ = {isa = PBXBuildFile; productRef = B4FC7DF1A1729BCC3805A67E /* GRDB */; };
@@ -50,6 +51,7 @@
 		62567DCB061C6EF8C4CF4F82 /* XLSXReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 92C03CD4D55C227C775A55A3 /* XLSXReader.swift */; };
 		64C9448654BD303C7270F1C4 /* LedgerSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B673F8ED6DE8CAC954A9DBC /* LedgerSession.swift */; };
 		65464FFDBB798600EABF1CA8 /* ImportCenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D0DBB6FBD8FE060150BCB41 /* ImportCenter.swift */; };
+		6B4C979538048B75691C54FE /* BackupSessionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8AAD5374219262A8E394A9A3 /* BackupSessionTests.swift */; };
 		6BCD008ED2B3875DB8176772 /* ImportUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D8942763439504506989CE7 /* ImportUITests.swift */; };
 		6EC61F5C42CE2F48926CEC59 /* HistoryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DFCCB73B5B7DE36780992FA9 /* HistoryView.swift */; };
 		704DEE53D02A3301B5ECB484 /* DelimitedReaderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 233C3FA40BC2076F17EF5CC7 /* DelimitedReaderTests.swift */; };
@@ -155,6 +157,7 @@
 		43C35E5FD414B215642F2BA5 /* CreditRepayments.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CreditRepayments.swift; sourceTree = "<group>"; };
 		4867F25FE4283DB93CF30838 /* 001_initial.sql */ = {isa = PBXFileReference; path = 001_initial.sql; sourceTree = "<group>"; };
 		4AB5B8E797B9F6B2797F067E /* BillEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BillEditor.swift; sourceTree = "<group>"; };
+		4EA19A49FBA17F0BDCC616C6 /* LedgerLocation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LedgerLocation.swift; sourceTree = "<group>"; };
 		4FEAA5585812FF52FF1D2105 /* 01-alipay.csv */ = {isa = PBXFileReference; path = "01-alipay.csv"; sourceTree = "<group>"; };
 		5099E0BDED244231992BA4D9 /* folioUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = folioUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		5164DDA93C05D5256AC16286 /* CreditAccounts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CreditAccounts.swift; sourceTree = "<group>"; };
@@ -183,6 +186,7 @@
 		8600095F48C872F5072D3B5A /* PlanView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlanView.swift; sourceTree = "<group>"; };
 		8842987E9E0D4BE067B443D5 /* StatementValues.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatementValues.swift; sourceTree = "<group>"; };
 		892D32DC62E620AA40854B3E /* PlanningWindowTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlanningWindowTests.swift; sourceTree = "<group>"; };
+		8AAD5374219262A8E394A9A3 /* BackupSessionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupSessionTests.swift; sourceTree = "<group>"; };
 		91598E127D8FD9AD76DC128E /* folio.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = folio.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		91F1690DAF6D1B610D15C808 /* CreditStatementView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CreditStatementView.swift; sourceTree = "<group>"; };
 		92C03CD4D55C227C775A55A3 /* XLSXReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = XLSXReader.swift; sourceTree = "<group>"; };
@@ -263,6 +267,7 @@
 				435FD75764D09C806ED74D36 /* BackupCipherTests.swift */,
 				9A29ED463D6D651174F663BC /* BackupLedgerRoundTripTests.swift */,
 				FE4F50589868C316D4EE2A74 /* BackupSafetyTests.swift */,
+				8AAD5374219262A8E394A9A3 /* BackupSessionTests.swift */,
 			);
 			path = Backup;
 			sourceTree = "<group>";
@@ -528,6 +533,7 @@
 				30E4219D9A4CE5FFD14039C1 /* BackupFiles.swift */,
 				A6BEAB061E71B79D3C9C8051 /* BackupValidation.swift */,
 				F0454A570A70C5F43D8BDB14 /* LedgerBackup.swift */,
+				4EA19A49FBA17F0BDCC616C6 /* LedgerLocation.swift */,
 			);
 			path = Backup;
 			sourceTree = "<group>";
@@ -743,6 +749,7 @@
 				474A21259849FE32879F2D9B /* LedgerCommands.swift in Sources */,
 				565144B703EC2D317CF6841A /* LedgerEditors.swift in Sources */,
 				541C6248F161DF6D23A3A889 /* LedgerLabels.swift in Sources */,
+				2A493D68AE0B1968BE227352 /* LedgerLocation.swift in Sources */,
 				7A3C5AC9F57D3748CE45AD6D /* LedgerModels.swift in Sources */,
 				B6F124FB40381BB01BFBCD7C /* LedgerQueries.swift in Sources */,
 				64C9448654BD303C7270F1C4 /* LedgerSession.swift in Sources */,
@@ -776,6 +783,7 @@
 				4593BCBCADD4B8A1598ED5B7 /* BackupCipherTests.swift in Sources */,
 				0E7B82E23AF7386CD67B77C0 /* BackupLedgerRoundTripTests.swift in Sources */,
 				418AE50B1566917AD1F6A40E /* BackupSafetyTests.swift in Sources */,
+				6B4C979538048B75691C54FE /* BackupSessionTests.swift in Sources */,
 				565D4C983EAD871C3566B26E /* CashPlanTests.swift in Sources */,
 				1A5592CAFCF1D4B57BDA3A81 /* CorrectionsTests.swift in Sources */,
 				4C3A0434EB15C07006FCE772 /* CreditAccountTests.swift in Sources */,

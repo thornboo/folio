@@ -9,6 +9,11 @@ struct LedgerStore: Sendable {
 
     let queue: DatabaseQueue
 
+    static func isDamaged(_ error: Error) -> Bool {
+        guard let failure = error as? DatabaseError else { return false }
+        return failure.resultCode == .SQLITE_CORRUPT || failure.resultCode == .SQLITE_NOTADB
+    }
+
     static func open(at file: URL) async throws -> LedgerStore {
         // This nonisolated async entry point keeps file I/O and migrations off the main actor.
         try LedgerStore(file: file)
