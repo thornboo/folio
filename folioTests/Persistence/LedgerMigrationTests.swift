@@ -29,13 +29,13 @@ struct LedgerMigrationTests {
         try await withFile { file in
             let store = try await LedgerStore.open(at: file)
             try await store.close()
-            #expect(try run("PRAGMA user_version", in: file) == 1)
+            #expect(try run("PRAGMA user_version", in: file) == 2)
             #expect(try run("SELECT count(*) FROM accounts", in: file) == 0)
             _ = try run("INSERT INTO accounts(id,name,kind) VALUES ('a','A','wallet')", in: file)
             let next = try await LedgerStore.open(at: file)
             try await next.close()
             #expect(try run("SELECT count(*) FROM accounts WHERE id='a'", in: file) == 1)
-            #expect(try run("SELECT count(*) FROM grdb_migrations", in: file) == 1)
+            #expect(try run("SELECT count(*) FROM grdb_migrations", in: file) == 2)
             #expect(try run("SELECT count(*) FROM pragma_foreign_key_check", in: file) == 0)
         }
     }
@@ -53,7 +53,7 @@ struct LedgerMigrationTests {
             try await store.close()
             _ = try run("INSERT INTO grdb_migrations VALUES ('future')", in: file)
             await #expect(throws: LedgerStore.OpenError.self) { try await LedgerStore.open(at: file) }
-            #expect(try run("SELECT count(*) FROM grdb_migrations", in: file) == 2)
+            #expect(try run("SELECT count(*) FROM grdb_migrations", in: file) == 3)
         }
     }
 
@@ -196,6 +196,57 @@ struct LedgerMigrationTests {
             #expect(paid.creditDebtFen == 0 && paid.cashFen == 50_000)
             #expect(paid.todayExpenseFen == 0)
             try await store.close()
+        }
+    }
+
+    private func createVersionOne(at file: URL) throws {
+        var handle: OpaquePointer?
+        defer { sqlite3_close(handle) }
+        try #require(sqlite3_open(file.path, &handle) == SQLITE_OK)
+        let url = try #require(Bundle.main.url(forResource: "001_initial", withExtension: "sql"))
+        let sql =
+            try String(contentsOf: url, encoding: .utf8) + """
+
+                CREATE TABLE grdb_migrations (identifier TEXT NOT NULL PRIMARY KEY);
+                INSERT INTO grdb_migrations VALUES ('001_initial');
+                INSERT INTO planning_preferences (id, next_payday, monthly_floor_minor) VALUES (1,'2026-02-10',52000);
+                INSERT INTO cash_commitments (id,name,direction,due_on,amount_minor)
+                VALUES ('rent','房租','out','2026-02-05',70000);
+                INSERT INTO operations(id,actor,action,created_at) VALUES ('user','user','reserve',1);
+                INSERT INTO reserve_events(id,operation_id,purpose,amount_minor)
+                VALUES ('fund','user','emergency',30000);
+                """
+        try #require(sqlite3_exec(handle, sql, nil, nil, nil) == SQLITE_OK)
+    }
+
+    @Test func upgradesExistingPreferencesWithoutRebuildingTheLedger() async throws {
+        try await withFile { file in
+            try createVersionOne(at: file)
+            let store = try await LedgerStore.open(at: file)
+            try await store.close()
+            #expect(try run("PRAGMA user_version", in: file) == 2)
+            #expect(try run("SELECT count(*) FROM grdb_migrations", in: file) == 2)
+            let check = """
+                SELECT monthly_floor_minor FROM planning_preferences
+                WHERE next_payday='2026-02-10' AND reserve_future_credit=1 AND payday_day IS NULL
+                """
+            #expect(try run(check, in: file) == 52000)
+            #expect(try run("SELECT amount_minor FROM cash_commitments WHERE monthly_day IS NULL", in: file) == 70000)
+            #expect(try run("SELECT reserved_minor FROM v_reserves WHERE purpose='emergency'", in: file) == 30000)
+            #expect(try run("SELECT count(*) FROM pragma_foreign_key_check", in: file) == 0)
+        }
+    }
+
+    @Test func refusesToUpgradeADamagedOrMislabeledLedger() async throws {
+        for problem in ["DROP TRIGGER reserve_guard", "DELETE FROM grdb_migrations", "PRAGMA user_version=3"] {
+            try await withFile { file in
+                try createVersionOne(at: file)
+                _ = try run(problem, in: file)
+                await #expect(throws: LedgerStore.OpenError.self) { try await LedgerStore.open(at: file) }
+                #expect(try run("SELECT sum(amount_minor) FROM cash_commitments", in: file) == 70000)
+                #expect(
+                    try run("SELECT count(*) FROM sqlite_schema WHERE name='one_monthly_occurrence'", in: file) == 0)
+            }
         }
     }
 }

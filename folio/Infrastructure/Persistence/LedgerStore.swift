@@ -15,10 +15,7 @@ struct LedgerStore: Sendable {
     }
 
     private init(file: URL) throws {
-        guard let url = Bundle.main.url(forResource: "001_initial", withExtension: "sql") else {
-            throw OpenError.missingMigration
-        }
-        let sql = try String(contentsOf: url, encoding: .utf8)
+        let identifiers = ["001_initial", "002_planning"]
         let directory = file.deletingLastPathComponent()
         let protection: [FileAttributeKey: Any] = [.protectionKey: FileProtectionType.complete]
         try FileManager.default.createDirectory(
@@ -31,17 +28,25 @@ struct LedgerStore: Sendable {
         }
         let queue = try DatabaseQueue(path: file.path, configuration: config)
         var migrator = DatabaseMigrator()
-        migrator.registerMigration("001_initial", foreignKeyChecks: .immediate) { db in
-            try db.execute(sql: sql)
+        for name in identifiers {
+            guard let url = Bundle.main.url(forResource: name, withExtension: "sql") else {
+                throw OpenError.missingMigration
+            }
+            let sql = try String(contentsOf: url, encoding: .utf8)
+            migrator.registerMigration(name, foreignKeyChecks: .immediate) { db in
+                try db.execute(sql: sql)
+            }
         }
         try queue.read { db in
             let version = try Int.fetchOne(db, sql: "PRAGMA user_version")
-            guard let version, (0...1).contains(version), try !migrator.hasBeenSuperseded(db) else {
+            guard let version, (0...identifiers.count).contains(version), try !migrator.hasBeenSuperseded(db) else {
                 throw OpenError.unsupportedVersion
             }
-            let initialized = try migrator.hasCompletedMigrations(db)
-            if initialized {
-                let required: Set<String> = [
+            guard try migrator.appliedMigrations(db) == Array(identifiers.prefix(version)) else {
+                throw OpenError.unrecognizedDatabase
+            }
+            if version > 0 {
+                var required: Set<String> = [
                     "accounts", "transactions", "postings", "operations", "categories", "posting_details", "change_log",
                     "v_posted_lines", "v_account_balances", "v_available_cash", "one_reversal",
                     "validate_journal", "journal_start_draft", "posted_header_update", "posted_header_delete",
@@ -49,9 +54,16 @@ struct LedgerStore: Sendable {
                     "credit_profiles", "credit_statements", "debt_plans", "installments",
                     "v_installment_balances", "v_debt_coverage", "prevent_overpayment",
                     "installment_update_guard", "installment_insert_guard", "retain_settled_period",
+                    "cash_commitments", "planning_preferences", "reserve_events", "v_reserves",
+                    "reserve_guard", "reserve_no_update", "reserve_no_delete",
                 ]
+                if version >= 2 {
+                    required.formUnion(["one_monthly_occurrence", "one_expense_per_bill"])
+                    _ = try db.makeStatement(sql: "SELECT payday_day,reserve_future_credit FROM planning_preferences")
+                    _ = try db.makeStatement(sql: "SELECT monthly_day,series_id,stop_before FROM cash_commitments")
+                }
                 let objects = try String.fetchSet(db, sql: "SELECT name FROM sqlite_schema")
-                guard version == 1, required.isSubset(of: objects) else {
+                guard required.isSubset(of: objects) else {
                     throw OpenError.unrecognizedDatabase
                 }
             } else {
@@ -61,7 +73,7 @@ struct LedgerStore: Sendable {
                         SELECT count(*) FROM sqlite_schema
                         WHERE name NOT LIKE 'sqlite_%' AND name <> 'grdb_migrations'
                         """)
-                guard version == 0, existing == 0 else { throw OpenError.unrecognizedDatabase }
+                guard existing == 0 else { throw OpenError.unrecognizedDatabase }
             }
         }
         try FileManager.default.setAttributes(protection, ofItemAtPath: file.path)

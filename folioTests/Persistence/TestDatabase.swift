@@ -12,8 +12,6 @@ final class TestDatabase {
     private let db: OpaquePointer
 
     init() throws {
-        let url = try #require(Bundle.main.url(forResource: "001_initial", withExtension: "sql"))
-        let migration = try String(contentsOf: url, encoding: .utf8)
         var handle: OpaquePointer?
         let code = sqlite3_open(":memory:", &handle)
         guard code == SQLITE_OK, let handle else {
@@ -23,7 +21,10 @@ final class TestDatabase {
         }
         db = handle
         try execute("PRAGMA foreign_keys=ON; PRAGMA recursive_triggers=ON; BEGIN IMMEDIATE;")
-        try execute(migration)
+        for name in ["001_initial", "002_planning"] {
+            let url = try #require(Bundle.main.url(forResource: name, withExtension: "sql"))
+            try execute(String(contentsOf: url, encoding: .utf8))
+        }
         try execute("COMMIT")
     }
 
