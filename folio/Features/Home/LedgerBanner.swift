@@ -18,7 +18,15 @@ struct LedgerBanner<Content: View>: View {
                         ? [Color(red: 0.15, green: 0.17, blue: 0.24), Color(red: 0.06, green: 0.07, blue: 0.12)]
                         : [.white, Color(red: 0.86, green: 0.9, blue: 1)],
                     startPoint: .topLeading, endPoint: .bottomTrailing)
-                FoldedPaper().opacity(typeSize.isAccessibilitySize ? 0.15 : 1).accessibilityHidden(true)
+                FoldedPaper()
+                    .mask {
+                        LinearGradient(
+                            stops: [
+                                .init(color: .clear, location: 0.34),
+                                .init(color: .white, location: 0.72),
+                            ], startPoint: .leading, endPoint: .trailing)
+                    }
+                    .opacity(typeSize.isAccessibilitySize ? 0.15 : 1).accessibilityHidden(true)
             }
             .clipShape(.rect(cornerRadius: 26, style: .continuous))
             .overlay {

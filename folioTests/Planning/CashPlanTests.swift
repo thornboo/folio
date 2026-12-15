@@ -101,4 +101,15 @@ struct CashPlanTests {
         #expect(try deferred.simulate(amountFen: 5000, credit: card).payerGap == nil)
         #expect(deferred.projection?.livingShortfallFen == nil)
     }
+
+    @Test func trialReusesOnlyTodaysUnspentLivingAllowance() throws {
+        let plan = CashPlan(
+            window: try window(), settings: .init(dailyFloorFen: 7_000),
+            cashFen: 200_000, wishesFen: 10_000, spentToday: 4_000)
+        let shopping = try plan.simulate(amountFen: 20_000, applyingWishFen: 10_000)
+        let meals = try plan.simulate(amountFen: 20_000, applyingWishFen: 10_000, countsAsLiving: true)
+        #expect(shopping.projection.discretionaryFen == 180_000 && shopping.projection.availableToAllocateFen == 9_000)
+        #expect(meals.projection.discretionaryFen == 180_000 && meals.projection.availableToAllocateFen == 12_000)
+        #expect(plan.wishesFen == 10_000 && plan.livingCostFen == 171_000)
+    }
 }

@@ -28,7 +28,7 @@ struct BackupCenter: View {
                     Text(
                         lastExportTime > 0
                             ? "上次导出 "
-                                + Date(timeIntervalSince1970: lastExportTime).backupTime
+                                + Date(timeIntervalSince1970: lastExportTime).ledgerTime
                             : "这台设备还没有导出记录"
                     )
                     .font(.caption).foregroundStyle(.secondary)
@@ -143,7 +143,7 @@ struct BackupCenter: View {
                     read(copy, local: true)
                 } label: {
                     row(
-                        "恢复前的账本", detail: created?.backupTime ?? "加密副本",
+                        "恢复前的账本", detail: created?.ledgerTime ?? "加密副本",
                         symbol: "clock.arrow.circlepath")
                 }
                 .buttonStyle(.plain).accessibilityIdentifier("backup.previous")
@@ -174,12 +174,6 @@ struct BackupCenter: View {
                 if !Task.isCancelled { self.error = BackupError.unreadable.message(for: error) }
             }
         }
-    }
-}
-
-extension Date {
-    var backupTime: String {
-        formatted(.dateTime.year().month().day().hour().minute().locale(Locale(identifier: "zh_CN")))
     }
 }
 

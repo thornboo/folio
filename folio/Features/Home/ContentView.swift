@@ -2,6 +2,8 @@ import SwiftUI
 
 enum LedgerDestination: Hashable {
     case plan
+    case wishlist
+    case wish(String)
     case imports
     case backup
     case smallSpending(String?)
@@ -64,6 +66,7 @@ struct ContentView: View {
                     VStack(alignment: .leading, spacing: 24) {
                         if empty {
                             quickStart
+                            wishLink
                         } else {
                             today
                             if let summary = try? SmallSpending(
@@ -76,6 +79,7 @@ struct ContentView: View {
                             }
                             if !snapshot.creditAccounts.isEmpty { creditAccounts }
                             accounts
+                            wishLink
                             Button {
                                 path.append(.backup)
                             } label: {
@@ -116,6 +120,12 @@ struct ContentView: View {
                     ImportCenter(snapshot: snapshot, hidden: $hidden)
                 case .backup:
                     BackupCenter(snapshot: snapshot)
+                case .wishlist:
+                    WishlistView(snapshot: snapshot, hidden: $hidden)
+                case .wish(let id):
+                    if let wish = snapshot.wishes.first(where: { $0.id == id }) {
+                        WishDetail(wish: wish, snapshot: snapshot, hidden: $hidden) { route = .detail($0) }
+                    }
                 case .plan:
                     PlanView(snapshot: snapshot, hidden: $hidden) { route = $0 }
                 case .history(let scope):
@@ -216,6 +226,24 @@ struct ContentView: View {
             }
         }
         .buttonStyle(.plain)
+    }
+
+    private var wishLink: some View {
+        Button {
+            path.append(.wishlist)
+        } label: {
+            HStack {
+                Label("心愿单", systemImage: "heart").fontWeight(.medium)
+                Spacer()
+                if !snapshot.wishes.isEmpty {
+                    Text("\(snapshot.wishes.count { $0.status.isOpen }) 个进行中")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                }
+                Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(.tertiary)
+            }
+            .frame(minHeight: 48).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).accessibilityIdentifier("home.wishes")
     }
 
     private var quickStart: some View {

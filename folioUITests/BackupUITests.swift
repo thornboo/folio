@@ -31,6 +31,22 @@ final class BackupUITests: LedgerAppTests {
         func testSystemFiles() {
             let app = launch()
             addAccount(app, name: "工资卡", balance: "5000")
+            let wishes = app.buttons["home.wishes"]
+            if !wishes.isHittable { app.swipeUp() }
+            tap(wishes)
+            tap(app.buttons["wishes.add"])
+            input("旅行", in: app.textFields["wish.name"])
+            input("1500", in: app.textFields["wish.amount"])
+            tap(app.buttons["editor.save"])
+            tap(app.buttons["wish.row.旅行"])
+            tap(app.buttons["wish.start"])
+            tap(app.buttons["wish.save"])
+            input("600", in: app.textFields["wish.money"])
+            tap(app.buttons["editor.save"])
+            expectText("¥600.00", for: app.staticTexts["wish.value"])
+            tap(app.navigationBars.buttons.firstMatch)
+            tap(app.navigationBars.buttons.firstMatch)
+            expectText("¥4,400.00", for: app.staticTexts["home.discretionary"])
             open(app)
             capture(app, "B01-Center")
             tap(app.buttons["backup.export"])
@@ -49,7 +65,8 @@ final class BackupUITests: LedgerAppTests {
             addAccount(app, name: "零钱", balance: "800", first: false)
             open(app)
             tap(app.buttons["backup.import"])
-            let file = app.cells.matching(NSPredicate(format: "label BEGINSWITH %@", "folio-")).firstMatch
+            let files = app.cells.matching(NSPredicate(format: "label BEGINSWITH %@", "folio-"))
+            let file = files.firstMatch
             if !file.waitForExistence(timeout: 2) && app.tabBars.buttons["浏览"].firstMatch.exists {
                 tap(app.tabBars.buttons["浏览"].firstMatch)
             }
@@ -62,7 +79,9 @@ final class BackupUITests: LedgerAppTests {
             }
             XCTAssertTrue(file.waitForExistence(timeout: 5))
             capture(app, "B05-Select")
-            tap(file)
+            // The system picker may also list samples from previous runs. Use the newest timestamp.
+            let newest = files.allElementsBoundByIndex.max { $0.label < $1.label }
+            tap(newest ?? file)
             let password = app.secureTextFields["restore.password"]
             input("test1235", in: password)
             tap(app.buttons["restore.verify"])
@@ -72,6 +91,7 @@ final class BackupUITests: LedgerAppTests {
             tap(app.buttons["restore.verify"])
             let apply = app.buttons["restore.apply"]
             XCTAssertTrue(app.staticTexts["restore.verified"].waitForExistence(timeout: 6))
+            expectField("备份心愿", "1 个", in: app)
             capture(app, "B07-Preview")
             tap(app.buttons["credit.mask"])
             capture(app, "B08-Hidden")
@@ -92,6 +112,7 @@ final class BackupUITests: LedgerAppTests {
             app.terminate()
             app.launch()
             expectText("¥5,000.00", for: app.staticTexts["home.cash"])
+            expectText("¥4,400.00", for: app.staticTexts["home.discretionary"])
             open(app)
             if !app.buttons["backup.previous"].isHittable { app.swipeUp() }
             XCTAssertTrue(app.buttons["backup.previous"].waitForExistence(timeout: 5))
@@ -106,6 +127,7 @@ final class BackupUITests: LedgerAppTests {
             XCTAssertTrue(app.alerts["账本已恢复"].waitForExistence(timeout: 6))
             if app.alerts.buttons["好"].firstMatch.exists { tap(app.alerts.buttons["好"].firstMatch) }
             expectText("¥5,800.00", for: app.staticTexts["home.cash"])
+            expectText("¥5,200.00", for: app.staticTexts["home.discretionary"])
             XCTAssertTrue(app.buttons["account.零钱"].exists)
         }
     #endif

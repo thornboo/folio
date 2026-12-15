@@ -187,6 +187,13 @@ struct EntryDetail: View {
                         }
                     }
                 }
+                if let wish = entry.linkedWish {
+                    Section {
+                        LabeledContent("已实现心愿", value: wish.name)
+                    } footer: {
+                        Text("如需保留消费并恢复原来的攒钱计划，可在心愿详情中解除关联。")
+                    }
+                }
                 if let link = entry.linkedBill {
                     Section {
                         LabeledContent("已关联待付", value: link.name)
@@ -218,7 +225,11 @@ struct EntryDetail: View {
                                 Button("确认撤销", role: .destructive) { reverse() }
                                 Button("取消", role: .cancel) {}
                             } message: {
-                                Text("将恢复相关账户余额并保留原记录。此操作只修改本地账本，不会发起退款或转账。")
+                                if let wish = entry.linkedWish {
+                                    Text("将恢复账户余额、心愿「\(wish.name)」和原有预留。此操作只修改本地账本，不会发起退款或转账。")
+                                } else {
+                                    Text("将恢复相关账户余额并保留原记录。此操作只修改本地账本，不会发起退款或转账。")
+                                }
                             }
                     }
                 }

@@ -8,6 +8,7 @@ struct CashPlan: Sendable {
     let projection: SpendingPlan.Projection?
     let issue: PlanningError?
     private let inputs: SpendingPlan
+    private let spentToday: Int64
     private let accounts: [LedgerAccount]
 
     var fixedPaymentsFen: Int64 { inputs.fixedPaymentsFen }
@@ -25,6 +26,7 @@ struct CashPlan: Sendable {
     ) {
         self.window = window
         self.settings = settings
+        self.spentToday = spentToday
         self.accounts = accounts
         self.bills = bills
         self.payments = payments
@@ -95,7 +97,8 @@ struct CashPlan: Sendable {
     }
 
     func simulate(
-        amountFen: Int64, credit: CreditAccount? = nil, applyingWishFen: Int64 = 0, cashAccountID: String? = nil
+        amountFen: Int64, credit: CreditAccount? = nil, applyingWishFen: Int64 = 0, cashAccountID: String? = nil,
+        countsAsLiving: Bool = false
     ) throws -> Trial {
         guard amountFen > 0, applyingWishFen >= 0, applyingWishFen <= inputs.wishesFen else {
             throw PlanningError.invalidAmount
@@ -147,6 +150,10 @@ struct CashPlan: Sendable {
                     ).first
                 }
             }
+        }
+        if countsAsLiving {
+            simulation.remainingLivingCostFen = try settings.remainingLivingCost(
+                in: window, spentToday: sumFen(spentToday, amountFen))
         }
         let result = try simulation.project()
         return Trial(

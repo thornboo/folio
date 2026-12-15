@@ -1,5 +1,11 @@
 import SwiftUI
 
+extension Date {
+    var ledgerTime: String {
+        formatted(.dateTime.year().month().day().hour().minute().locale(Locale(identifier: "zh_CN")))
+    }
+}
+
 extension AccountKind {
     static let cashKinds: [Self] = [.bank, .wallet, .cash, .cashFund]
 
@@ -149,6 +155,7 @@ extension PlanningError: LocalizedError {
 }
 
 func messageForLedgerError(_ error: Error) -> String {
+    if let message = (error as? WishError)?.errorDescription { return message }
     if let message = (error as? ImportError)?.errorDescription { return message }
     if error is SpendingPlan.Failure { return "金额超出可计算范围，请核对计划设置。" }
     return (error as? PlanningError)?.errorDescription ?? (error as? CreditError)?.errorDescription

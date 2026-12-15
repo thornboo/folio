@@ -5,6 +5,8 @@ struct PurchaseTrial: View {
     @FocusState private var focused: Bool
     @State private var amount = ""
     @State private var accountID = ""
+    @State private var creating = false
+    @State private var savedName: String?
     let snapshot: LedgerSnapshot
 
     private var credit: CreditAccount? { snapshot.creditAccounts.first { $0.id == accountID } }
@@ -30,9 +32,22 @@ struct PurchaseTrial: View {
                 }
                 if let fen = Yuan.parse(amount), fen > 0 {
                     if let trial = try? plan.simulate(amountFen: fen, credit: credit) {
-                        result(trial)
+                        PurchaseImpact(plan: plan, trial: trial)
                     } else {
                         Text("暂时无法试算，请核对金额和资金计划。").foregroundStyle(.secondary)
+                    }
+                    Section {
+                        if let savedName {
+                            Label("「\(savedName)」已加入心愿单", systemImage: "checkmark.circle.fill")
+                                .foregroundStyle(.secondary).accessibilityIdentifier("trial.saved")
+                        } else {
+                            Button {
+                                focused = false
+                                creating = true
+                            } label: {
+                                Label("先放进心愿单", systemImage: "heart")
+                            }.accessibilityIdentifier("trial.wish")
+                        }
                     }
                 } else if let current = plan.projection {
                     Section("当前计划") {
@@ -54,9 +69,19 @@ struct PurchaseTrial: View {
             }
         }
         .onAppear { focused = true }
+        .onChange(of: amount) { savedName = nil }
+        .sheet(isPresented: $creating) {
+            WishEditor(initialFen: Yuan.parse(amount)) { savedName = $0 }
+        }
     }
+}
 
-    private func result(_ trial: CashPlan.Trial) -> some View {
+struct PurchaseImpact: View {
+    let plan: CashPlan
+    let trial: CashPlan.Trial
+    var wishSavings: Int64 = 0
+
+    var body: some View {
         let after = trial.projection
         let deficit = after.discretionaryFen < 0
         return Section {
@@ -72,10 +97,13 @@ struct PurchaseTrial: View {
                         .accessibilityIdentifier("trial.daily")
                 }
             }.padding(.vertical, 5)
-            if trial.insufficientCash { warning("这笔金额超过当前可用现金。") }
+            if wishSavings > 0 {
+                LabeledContent("释放心愿预留", value: Yuan.format(wishSavings))
+            }
+            if trial.insufficientCash { warning("这笔金额超过可用余额。") }
             if trial.exceedsLimit { warning("这笔金额超过该账户记录的可用额度。") }
             if let gap = trial.payerGap {
-                warning("买后本期还款账户「\(gap.name)」还差 \(Yuan.format(gap.amountFen))。")
+                warning("买后本期扣款账户「\(gap.name)」还差 \(Yuan.format(gap.amountFen))。")
             }
             if let gap = after.livingShortfallFen, gap > 0 {
                 warning("基本生活费还差 \(Yuan.format(gap))。")
@@ -83,7 +111,10 @@ struct PurchaseTrial: View {
             if let due = trial.dueOn {
                 LabeledContent("预计还款日", value: due)
                 if !plan.window.includes(due) && !plan.settings.reserveFutureCredit {
-                    warning("还款日在本期之后，当前设置不会提前预留。这笔钱以后仍需偿还。")
+                    warning(
+                        wishSavings > 0
+                            ? "还款日在本期之后，已攒的钱优先留作还款。未覆盖的本金仍需偿还。"
+                            : "还款日在本期之后，当前设置不会提前预留。这笔钱以后仍需偿还。")
                 }
             }
             if let previous = plan.projection {

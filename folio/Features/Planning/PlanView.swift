@@ -45,6 +45,17 @@ struct PlanView: View {
                     Text("未出账的还款日按账户设置估算，确认出账后按实际账单更新。")
                 }
             }
+            Section {
+                NavigationLink(value: LedgerDestination.wishlist) {
+                    HStack {
+                        Label("心愿单", systemImage: "heart")
+                        Spacer()
+                        if plan.wishesFen > 0 {
+                            Text("已攒 \(shown(plan.wishesFen))").font(.subheadline).foregroundStyle(.secondary)
+                        }
+                    }
+                }.accessibilityIdentifier("plan.wishes")
+            }
             if let projection = plan.projection {
                 breakdown(projection)
             }

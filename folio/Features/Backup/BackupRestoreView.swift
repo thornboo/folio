@@ -93,7 +93,7 @@ struct BackupRestoreView: View {
                 Image(systemName: "checkmark.shield.fill").font(.title).foregroundStyle(.blue)
                 VStack(alignment: .leading, spacing: 4) {
                     Text("备份校验通过").font(.headline).accessibilityIdentifier("restore.verified")
-                    Text(summary.createdAt.backupTime).font(.caption).foregroundStyle(.secondary)
+                    Text(summary.createdAt.ledgerTime).font(.caption).foregroundStyle(.secondary)
                 }
             }.padding(.vertical, 3)
             LabeledContent("备份账本", value: "\(summary.accountCount) 个账户 · \(summary.entryCount) 笔交易")
