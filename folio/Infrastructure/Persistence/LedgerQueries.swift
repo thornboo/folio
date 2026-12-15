@@ -1,0 +1,90 @@
+import Foundation
+import GRDB
+
+extension LedgerStore {
+    /// All three results see the same SQLite snapshot.
+    func snapshot(on date: Date = Date()) async throws -> LedgerSnapshot {
+        let today = BusinessDay.local(date)
+        return try await queue.read { db in
+            let accounts = try Row.fetchAll(
+                db,
+                sql: """
+                    SELECT a.id, a.name, a.kind, a.known_from, b.balance_minor
+                    FROM accounts a JOIN v_account_balances b ON b.account_id = a.id
+                    WHERE a.archived_at IS NULL AND a.is_spendable = 1
+                    ORDER BY a.rowid
+                    """
+            ).map { row -> LedgerAccount in
+                guard let kind = AccountKind(rawValue: row["kind"]),
+                    let balance: Int64 = row["balance_minor"], let day: String = row["known_from"]
+                else {
+                    throw LedgerError.inconsistentData
+                }
+                return LedgerAccount(id: row["id"], name: row["name"], kind: kind, balanceFen: balance, openingDay: day)
+            }
+            let cash = try Int64.fetchOne(db, sql: "SELECT cash_minor FROM v_available_cash")
+            let entries = try ManualJournal.entries(db)
+            let expenses = try ManualJournal.spending(db, on: today)
+            return LedgerSnapshot(accounts: accounts, entries: entries, cashFen: cash, todayExpenseFen: expenses)
+        }
+    }
+}
+
+/// Only the two-sided manual entries created by LedgerStore are editable here.
+/// One row per original journal. Mirrored reversals are displayed on the original.
+enum ManualJournal {
+    static func spending(_ db: Database, on day: String) throws -> Int64 {
+        try Int64.fetchOne(
+            db,
+            sql: """
+                SELECT COALESCE(sum(p.amount_minor),0)
+                FROM transactions t JOIN postings p ON p.transaction_id = t.id AND p.amount_minor > 0
+                WHERE t.business_day = ? AND t.status = 'posted' AND t.kind = 'expense'
+                    AND t.id = t.operation_id
+                    AND NOT EXISTS (
+                        SELECT 1 FROM transactions r
+                        WHERE r.related_id = t.id AND r.kind = 'reversal' AND r.status = 'posted'
+                    )
+                """, arguments: [day]) ?? 0
+    }
+
+    static func entries(_ db: Database, id: String? = nil) throws -> [LedgerEntry] {
+        var sql = """
+            SELECT t.id, t.kind, t.business_day, t.occurred_at, t.memo, t.channel,
+                   debit.amount_minor AS amount, src.id AS account_id, src.name AS account_name,
+                   dst.id AS destination_id, dst.name AS destination_name,
+                   c.name AS category, undo.occurred_at AS reversed_at
+            FROM transactions t
+            JOIN operations o ON o.id = t.operation_id AND o.actor = 'user' AND o.action = 'record'
+            JOIN postings debit ON debit.transaction_id = t.id AND debit.amount_minor > 0
+            JOIN postings credit ON credit.transaction_id = t.id AND credit.amount_minor < 0
+            JOIN accounts src ON src.id = CASE WHEN t.kind = 'income' THEN debit.account_id ELSE credit.account_id END
+            LEFT JOIN accounts dst ON dst.id = debit.account_id AND t.kind = 'transfer'
+            LEFT JOIN posting_details d ON d.posting_id = CASE WHEN t.kind = 'income' THEN credit.id ELSE debit.id END
+            LEFT JOIN categories c ON c.id = d.category_id
+            LEFT JOIN transactions undo ON undo.related_id = t.id AND undo.kind = 'reversal' AND undo.status = 'posted'
+            WHERE t.status = 'posted' AND t.kind IN ('expense','income','transfer') AND t.id = o.id
+            """
+        var arguments: StatementArguments = []
+        if let id {
+            sql += " AND t.id = ?"
+            arguments = [id]
+        }
+        sql += " ORDER BY t.occurred_at DESC, t.rowid DESC"
+        return try Row.fetchAll(db, sql: sql, arguments: arguments).map { row in
+            guard let kind = EntryKind(rawValue: row["kind"]) else { throw LedgerError.inconsistentData }
+            let draft = EntryDraft(
+                kind: kind, amountFen: row["amount"], accountID: row["account_id"],
+                destinationID: row["destination_id"], channel: row["channel"],
+                memo: row["memo"], category: row["category"])
+            let reversed: Int64? = row["reversed_at"]
+            let seconds: Int64 = row["occurred_at"]
+            return LedgerEntry(
+                id: row["id"], draft: draft, accountName: row["account_name"],
+                destinationName: row["destination_name"],
+                occurredAt: Date(timeIntervalSince1970: TimeInterval(seconds)),
+                businessDay: row["business_day"],
+                reversedAt: reversed.map { Date(timeIntervalSince1970: TimeInterval($0)) })
+        }
+    }
+}

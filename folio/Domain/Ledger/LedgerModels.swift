@@ -1,0 +1,61 @@
+import Foundation
+
+struct LedgerAccount: Identifiable, Sendable {
+    let id: String
+    let name: String
+    let kind: AccountKind
+    let balanceFen: Int64
+    let openingDay: String
+}
+
+enum EntryKind: String, Sendable, CaseIterable {
+    case expense, income, transfer
+}
+
+struct EntryDraft: Equatable, Sendable {
+    var kind: EntryKind
+    var amountFen: Int64
+    var accountID: String
+    var destinationID: String?
+    var channel: String?
+    var memo: String?
+    var category: String?
+}
+
+struct LedgerEntry: Identifiable, Sendable {
+    let id: String
+    let draft: EntryDraft
+    let accountName: String
+    let destinationName: String?
+    let occurredAt: Date
+    let businessDay: String
+    let reversedAt: Date?
+
+    var kind: EntryKind { draft.kind }
+    var amountFen: Int64 { draft.amountFen }
+    var memo: String? { draft.memo }
+    var channel: String? { draft.channel }
+    var category: String? { draft.category }
+    var isReversed: Bool { reversedAt != nil }
+}
+
+struct LedgerSnapshot: Sendable {
+    let accounts: [LedgerAccount]
+    let entries: [LedgerEntry]
+    let cashFen: Int64?
+    let todayExpenseFen: Int64
+}
+
+enum LedgerError: Error {
+    case invalidAmount, invalidName, duplicateName, invalidAccount, invalidTransfer
+    case beforeOpening, invalidDate, alreadyReversed, unknownEntry, mismatchedRetry, inconsistentData
+}
+
+enum BusinessDay {
+    static func local(_ date: Date, timeZone: TimeZone = .current) -> String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        let value = calendar.dateComponents([.year, .month, .day], from: date)
+        return String(format: "%04d-%02d-%02d", value.year ?? 0, value.month ?? 0, value.day ?? 0)
+    }
+}

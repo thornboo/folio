@@ -1,0 +1,227 @@
+import Foundation
+import GRDB
+
+extension LedgerStore {
+    /// A manual request owns one account or transaction. Its stable ID also serves as the operation ID.
+    @discardableResult
+    func addAccount(
+        name: String, kind: AccountKind, openingFen: Int64, requestID: UUID = UUID(), date: Date = Date()
+    ) async throws -> String {
+        guard let name = cleaned(name) else { throw LedgerError.invalidName }
+        guard kind.canIncludeInCash else { throw LedgerError.invalidAccount }
+        guard openingFen >= 0 else { throw LedgerError.invalidAmount }
+        let command = try Command(requestID, date: date)
+        return try await queue.write { db in
+            if try command.alreadyApplied(db) {
+                let exists = try Bool.fetchOne(
+                    db,
+                    sql: """
+                        SELECT EXISTS(
+                            SELECT 1 FROM accounts a
+                            LEFT JOIN postings p ON p.transaction_id = a.id AND p.account_id = a.id
+                            WHERE a.id = ? AND a.kind = ? AND a.name = ? AND COALESCE(p.amount_minor,0) = ?
+                        )
+                        """, arguments: [command.id, kind.rawValue, name, openingFen])
+                guard exists == true else { throw LedgerError.mismatchedRetry }
+                return command.id
+            }
+            let duplicate = try Bool.fetchOne(
+                db,
+                sql: """
+                    SELECT EXISTS(SELECT 1 FROM accounts WHERE is_spendable=1 AND archived_at IS NULL AND name = ? COLLATE NOCASE)
+                    """, arguments: [name])
+            guard duplicate != true else { throw LedgerError.duplicateName }
+            try command.start(db, action: "record")
+            try db.execute(
+                sql: """
+                    INSERT INTO accounts(id,name,kind,known_from,is_spendable) VALUES (?,?,?,?,1)
+                    """, arguments: [command.id, name, kind.rawValue, command.day])
+            try db.execute(
+                sql: """
+                    INSERT INTO change_log(operation_id,entity,entity_id,field,new_value) VALUES (?,'accounts',?,'name',?)
+                    """, arguments: [command.id, command.id, name])
+            if openingFen > 0 {
+                let equity = try counterpart(db, kind: .equity)
+                try command.beginJournal(db, kind: "opening")
+                try command.insertLine(db, account: command.id, amount: openingFen)
+                try command.insertLine(db, account: equity, amount: -openingFen)
+                try command.post(db)
+            }
+            return command.id
+        }
+    }
+
+    @discardableResult
+    func record(_ draft: EntryDraft, requestID: UUID = UUID(), date: Date = Date()) async throws -> String {
+        guard draft.amountFen > 0 else { throw LedgerError.invalidAmount }
+        let command = try Command(requestID, date: date)
+        let input = EntryDraft(
+            kind: draft.kind, amountFen: draft.amountFen, accountID: draft.accountID,
+            destinationID: draft.destinationID, channel: cleaned(draft.channel),
+            memo: cleaned(draft.memo), category: cleaned(draft.category))
+        return try await queue.write { db in
+            if try command.alreadyApplied(db) {
+                guard try ManualJournal.entries(db, id: command.id).first?.draft == input else {
+                    throw LedgerError.mismatchedRetry
+                }
+                return command.id
+            }
+            try command.checkAccount(input.accountID, in: db)
+            try command.start(db, action: "record")
+            try command.beginJournal(db, kind: input.kind.rawValue, channel: input.channel, memo: input.memo)
+            switch input.kind {
+            case .expense, .income:
+                guard input.destinationID == nil else { throw LedgerError.invalidTransfer }
+                let isExpense = input.kind == .expense
+                let delta = isExpense ? -input.amountFen : input.amountFen
+                let other = try counterpart(db, kind: isExpense ? .expense : .income)
+                try command.insertLine(db, account: input.accountID, amount: delta)
+                let line = try command.insertLine(db, account: other, amount: -delta)
+                if let name = input.category {
+                    try command.classify(db, line: line, name: name, kind: input.kind)
+                }
+            case .transfer:
+                guard let destination = input.destinationID, destination != input.accountID, input.category == nil
+                else {
+                    throw LedgerError.invalidTransfer
+                }
+                try command.checkAccount(destination, in: db)
+                try command.insertLine(db, account: input.accountID, amount: -input.amountFen)
+                try command.insertLine(db, account: destination, amount: input.amountFen)
+            }
+            try command.post(db)
+            return command.id
+        }
+    }
+
+    @discardableResult
+    func reverse(transactionID: String, requestID: UUID = UUID(), date: Date = Date()) async throws -> String {
+        let command = try Command(requestID, date: date)
+        return try await queue.write { db in
+            if try command.alreadyApplied(db) {
+                let original = try String.fetchOne(
+                    db,
+                    sql: """
+                        SELECT related_id FROM transactions WHERE id = ? AND kind = 'reversal' AND status = 'posted'
+                        """, arguments: [command.id])
+                guard original == transactionID else { throw LedgerError.mismatchedRetry }
+                return command.id
+            }
+            guard let original = try ManualJournal.entries(db, id: transactionID).first else {
+                throw LedgerError.unknownEntry
+            }
+            guard !original.isReversed else { throw LedgerError.alreadyReversed }
+            guard command.seconds >= Int64(original.occurredAt.timeIntervalSince1970) else {
+                throw LedgerError.invalidDate
+            }
+            try command.start(db, action: "undo", undoOf: original.id)
+            try command.beginJournal(db, kind: "reversal", related: original.id)
+            try db.execute(
+                sql: """
+                    INSERT INTO postings(id,transaction_id,account_id,amount_minor,installment_id,component,reverses_id)
+                    SELECT ? || ':' || id, ?, account_id, -amount_minor, installment_id, component, id
+                    FROM postings WHERE transaction_id = ?
+                    """, arguments: [command.id, command.id, original.id])
+            try command.post(db)
+            return command.id
+        }
+    }
+}
+
+private func cleaned(_ value: String?) -> String? {
+    guard let text = value?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return nil }
+    return text
+}
+
+/// Internal accounts are created lazily, never displayed in the user's account picker.
+private func counterpart(_ db: Database, kind: AccountKind) throws -> String {
+    let id = "system.\(kind.rawValue)"
+    try db.execute(
+        sql: """
+            INSERT INTO accounts(id,name,kind) VALUES (?,?,?) ON CONFLICT(id) DO NOTHING
+            """, arguments: [id, kind.rawValue, kind.rawValue])
+    return id
+}
+
+private struct Command: Sendable {
+    let id: String
+    let seconds: Int64
+    let day: String
+
+    init(_ request: UUID, date: Date) throws {
+        guard date <= Date(), let seconds = Int64(exactly: date.timeIntervalSince1970.rounded(.down)) else {
+            throw LedgerError.invalidDate
+        }
+        id = request.uuidString
+        self.seconds = seconds
+        day = BusinessDay.local(date)
+    }
+
+    func alreadyApplied(_ db: Database) throws -> Bool {
+        try Bool.fetchOne(db, sql: "SELECT EXISTS(SELECT 1 FROM operations WHERE id = ?)", arguments: [id]) == true
+    }
+
+    func start(_ db: Database, action: String, undoOf: String? = nil) throws {
+        try db.execute(
+            sql: """
+                INSERT INTO operations(id,actor,action,created_at,undo_of) VALUES (?,'user',?,?,?)
+                """, arguments: [id, action, Int64(Date().timeIntervalSince1970), undoOf])
+    }
+
+    func checkAccount(_ account: String, in db: Database) throws {
+        guard
+            let opening = try String.fetchOne(
+                db,
+                sql: """
+                    SELECT known_from FROM accounts WHERE id=? AND is_spendable=1 AND archived_at IS NULL
+                    """, arguments: [account])
+        else { throw LedgerError.invalidAccount }
+        guard day >= opening else { throw LedgerError.beforeOpening }
+    }
+
+    func beginJournal(_ db: Database, kind: String, channel: String? = nil, memo: String? = nil, related: String? = nil)
+        throws
+    {
+        try db.execute(
+            sql: """
+                INSERT INTO transactions(id,operation_id,kind,business_day,occurred_at,channel,memo,related_id)
+                VALUES (?,?,?,?,?,?,?,?)
+                """, arguments: [id, id, kind, day, seconds, channel, memo, related])
+    }
+
+    @discardableResult
+    func insertLine(_ db: Database, account: String, amount: Int64) throws -> String {
+        let lineID = UUID().uuidString
+        try db.execute(
+            sql: """
+                INSERT INTO postings(id,transaction_id,account_id,amount_minor) VALUES (?,?,?,?)
+                """, arguments: [lineID, id, account, amount])
+        return lineID
+    }
+
+    func classify(_ db: Database, line: String, name: String, kind: EntryKind) throws {
+        let existing = try String.fetchOne(
+            db,
+            sql: """
+                SELECT id FROM categories WHERE name=? AND kind=? AND parent_id IS NULL AND archived_at IS NULL
+                """, arguments: [name, kind.rawValue])
+        let categoryID = existing ?? UUID().uuidString
+        if existing == nil {
+            try db.execute(
+                sql: "INSERT INTO categories(id,name,kind) VALUES (?,?,?)",
+                arguments: [categoryID, name, kind.rawValue])
+        }
+        try db.execute(
+            sql: """
+                INSERT INTO posting_details(posting_id,category_id,manually_locked,operation_id) VALUES (?,?,1,?)
+                """, arguments: [line, categoryID, id])
+    }
+
+    func post(_ db: Database) throws {
+        try db.execute(sql: "UPDATE transactions SET status='posted' WHERE id=? AND status='draft'", arguments: [id])
+        guard db.changesCount == 1 else { throw LedgerError.inconsistentData }
+        // Reject totals outside Int64 before committing a ledger the app could not read.
+        _ = try Int64.fetchOne(db, sql: "SELECT cash_minor FROM v_available_cash")
+        _ = try ManualJournal.spending(db, on: day)
+    }
+}
