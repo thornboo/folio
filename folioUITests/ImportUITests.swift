@@ -250,3 +250,54 @@ extension ImportUITests {
         expectText("¥4,975.00", for: app.staticTexts["home.cash"])
     }
 }
+
+extension ImportUITests {
+    func testImportedHuabeiSettlementAndInternalTransfer() {
+        let text = """
+            \(header)
+            \(today) 00:00:01,便利店,支出,68.40,花呗,交易成功,DEMO-HUABEI
+            \(today) 00:00:02,花呗还款,支出,20.00,工资卡,交易成功,DEMO-PAY
+            \(today) 00:00:03,转账,支出,100.00,工资卡,交易成功,DEMO-MOVE
+            """
+        let app = launch(statement: text)
+        addAccount(app, name: "工资卡", balance: "5000")
+        addAccount(app, name: "储蓄卡", balance: "0", first: false)
+        tap(show("home.addCredit", in: app))
+        tap(app.buttons["editor.save"])
+        XCTAssertTrue(app.buttons["editor.save"].waitForNonExistence(timeout: 6))
+        tap(app.buttons["home.imports"])
+        preview(app)
+        expectText("¥68.40", for: app.staticTexts["preview.amount.新增支出"])
+        confirm(app)
+        home(app)
+        expectText("¥5,000.00", for: app.staticTexts["home.cash"])
+        expectText("¥68.40", for: app.staticTexts["home.debt"])
+        tap(app.buttons["credit.花呗"])
+        tap(app.buttons["credit.close"])
+        expectText("¥68.40", for: app.staticTexts["statement.sum"])
+        tap(app.buttons["editor.save"])
+        XCTAssertTrue(app.buttons["statement.open"].waitForExistence(timeout: 6))
+        home(app)
+        tap(app.buttons["home.pending"])
+        tap(app.buttons["imports.review.花呗还款"])
+        tap(app.buttons["review.statement"])
+        tap(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "应还")).firstMatch)
+        capture(app, "58-Repay")
+        tap(app.buttons["editor.save"])
+        XCTAssertTrue(app.navigationBars["核对流水"].waitForNonExistence(timeout: 6))
+        tap(app.buttons["imports.review.转账"])
+        tap(app.buttons["review.destination"])
+        tap(app.buttons["储蓄卡"])
+        capture(app, "59-Transfer")
+        tap(app.buttons["editor.save"])
+        XCTAssertTrue(app.navigationBars["核对流水"].waitForNonExistence(timeout: 6))
+        home(app)
+        expectText("¥4,980.00", for: app.staticTexts["home.cash"])
+        expectText("¥48.40", for: app.staticTexts["home.debt"])
+        expectText("¥68.40", for: app.staticTexts["home.spent"])
+        XCTAssertTrue(app.buttons["account.工资卡"].label.contains("¥4,880.00"))
+        XCTAssertTrue(app.buttons["account.储蓄卡"].label.contains("¥100.00"))
+        XCTAssertFalse(app.buttons["home.pending"].exists)
+        capture(app, "60-AfterSettlement")
+    }
+}

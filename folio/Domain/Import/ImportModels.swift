@@ -65,6 +65,7 @@ struct ImportEvidence: Identifiable, Sendable {
     let linkID: String?
     let transactionID: String?
     let createdEntry: Bool
+    let hasActiveEntry: Bool
     let state: String
     let undone: Bool
 

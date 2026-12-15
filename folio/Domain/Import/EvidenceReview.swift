@@ -2,7 +2,7 @@ import Foundation
 
 extension ImportEvidence {
     var canRecord: Bool {
-        acceptedVersionFen == nil && line.kind != .repayment && line.kind != .refund
+        !hasActiveEntry && acceptedVersionFen == nil && line.kind != .repayment && line.kind != .refund
     }
 
     func canMatch(_ entry: LedgerEntry, supportedBy others: [ImportEvidence]) -> Bool {
@@ -30,18 +30,28 @@ extension ImportEvidence {
     }
 
     func canRefund(_ entry: LedgerEntry) -> Bool {
-        acceptedVersionFen == nil && line.kind == .refund && line.direction != .outgoing
+        !hasActiveEntry && acceptedVersionFen == nil && line.kind == .refund && line.direction != .outgoing
             && !entry.isReversed && entry.kind == .expense && entry.businessDay <= line.day
             && (line.dateOnly || entry.occurredAt <= line.date)
             && entry.amountFen - entry.refundedFen >= line.amountFen
     }
 
     /// A bank credit may arrive first. Resolve that entry before crediting the same cash again.
-    func potentialReturn(for original: LedgerEntry, in entries: [LedgerEntry]) -> LedgerEntry? {
+    func potentialReturn(for original: LedgerEntry, in entries: [LedgerEntry], linked: [String: [ImportEvidence]])
+        -> LedgerEntry?
+    {
         entries.first { entry in
             guard !entry.isReversed, entry.kind == .income || entry.kind == .refund,
                 entry.draft.accountID == original.draft.accountID, entry.amountFen == line.amountFen
             else { return false }
+            if entry.kind == .refund, let external = line.externalID,
+                linked[entry.id]?.contains(where: { other in
+                    other.line.kind == .refund && other.source == source && other.scope == scope
+                        && other.line.externalID != nil && other.line.externalID != external
+                }) == true
+            {
+                return false
+            }
             if line.dateOnly { return entry.businessDay == line.day }
             return abs(entry.occurredAt.timeIntervalSince(line.date)) <= 120
         }

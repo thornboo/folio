@@ -22,8 +22,15 @@ extension LedgerStore {
             let entries = try Row.fetchAll(
                 db,
                 sql: """
-                    SELECT transaction_id, created_entry FROM source_links WHERE import_id=? AND unlinked_by IS NULL
-                    ORDER BY rowid DESC
+                    SELECT o.transaction_id, EXISTS(
+                        SELECT 1 FROM source_links active WHERE active.event_id=o.event_id
+                            AND active.transaction_id=o.transaction_id AND active.import_id=o.import_id
+                            AND active.unlinked_by IS NULL
+                    ) AS still_linked
+                    FROM source_links o WHERE o.import_id=? AND o.created_entry=1
+                        AND NOT EXISTS (SELECT 1 FROM transactions r WHERE r.related_id=o.transaction_id
+                            AND r.kind='reversal' AND r.status='posted')
+                    ORDER BY o.rowid DESC
                     """, arguments: [batchID])
             try db.execute(
                 sql: "UPDATE source_links SET unlinked_by=? WHERE import_id=? AND unlinked_by IS NULL",
@@ -33,9 +40,8 @@ extension LedgerStore {
             try ImportPostings.validate(db) { postings in
                 for row in entries {
                     let id: String = row["transaction_id"]
-                    let owns: Bool = row["created_entry"]
-                    guard owns else { continue }
-                    if try ImportQueries.shouldRetain(db, entryID: id) {
+                    let linked: Bool = row["still_linked"]
+                    if try !linked || ImportQueries.shouldRetain(db, entryID: id) {
                         retained.insert(id)
                         continue
                     }

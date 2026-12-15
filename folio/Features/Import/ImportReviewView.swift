@@ -51,9 +51,9 @@ struct ImportReviewView: View {
         var available: [Action] = []
         if event.acceptedVersionFen == nil {
             if !matches.isEmpty { available.append(.match) }
-            if event.line.kind == .refund && event.line.direction != .outgoing {
+            if !event.hasActiveEntry, event.line.kind == .refund && event.line.direction != .outgoing {
                 available.append(.post(.refund))
-            } else if event.line.kind == .repayment {
+            } else if !event.hasActiveEntry, event.line.kind == .repayment {
                 available.append(.post(.repayment))
             } else if event.canRecord {
                 if event.line.kind == .transfer { available.append(.post(.transfer)) }
@@ -80,7 +80,7 @@ struct ImportReviewView: View {
     private var selectedExpense: LedgerEntry? { originals.first { $0.id == target } }
     private var conflictingReturn: LedgerEntry? {
         guard let selectedExpense else { return nil }
-        return event.potentialReturn(for: selectedExpense, in: snapshot.entries)
+        return event.potentialReturn(for: selectedExpense, in: snapshot.entries, linked: snapshot.imports.linked)
     }
 
     private var resolution: ImportResolution? {
@@ -132,6 +132,8 @@ struct ImportReviewView: View {
                 Section {
                     Text("同一流水号已有一笔 \(Yuan.format(accepted)) 的有效记录。请先核对原账单。如需采用本条，请先撤销原记录。")
                 }
+            } else if event.hasActiveEntry && actions.isEmpty {
+                Section { Text("原账单仍然有效。请先核对或撤销账单，再重新处理。") }
             } else if actions.isEmpty {
                 Section { Text("退款方向为支出，无法作为到账处理。请核实原始流水。") }
             } else {
@@ -186,6 +188,7 @@ struct ImportReviewView: View {
     @ViewBuilder private var fields: some View {
         switch action {
         case .match:
+            if event.hasActiveEntry { note("原账单仍然有效。可以重新关联，或在原账单详情中撤销后再记。") }
             entryPicker("已有账单", matches)
             note("只增加一条来源，保留原账单的账户、分类和金额。")
         case .post(.refund):

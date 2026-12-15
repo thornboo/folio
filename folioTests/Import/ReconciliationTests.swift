@@ -459,3 +459,89 @@ extension ReconciliationTests {
         }
     }
 }
+
+extension ReconciliationTests {
+    @Test func twoEqualPartialRefundsWithDifferentReliableIDsAreIndependent() async throws {
+        try await ledger { store, _, _ in
+            let file = try document(
+                """
+                \(coffee)
+                2025-01-02 10:00:00,早安咖啡退款,收入,5.00,工资卡,退款成功,RA01
+                2025-01-02 10:01:00,早安咖啡退款,收入,5.00,工资卡,退款成功,RA02
+                """)
+            let group = try await store.commitImport(store.previewImport(file))
+            let state = try await store.snapshot()
+            let id = try #require(state.entries.first?.id)
+            try #require(state.imports.pending.count == 2)
+            for item in state.imports.pending {
+                try await store.resolveImport(item, as: .refund(expense: id))
+            }
+            let saved = try await store.snapshot(on: file.lines[0].date)
+            #expect(saved.cashFen == 499_320 && saved.todayExpenseFen == 680 && saved.imports.pending.isEmpty)
+            try await store.undoImport(group)
+            let undone = try await store.snapshot(on: file.lines[0].date)
+            #expect(undone.cashFen == 500_000 && undone.todayExpenseFen == 0)
+        }
+    }
+
+    @Test func unlinkingAnOwnedEntryCannotDebitItAgain() async throws {
+        try await ledger { store, bank, _ in
+            try await store.commitImport(store.previewImport(document(coffee)))
+            let first = try await store.snapshot()
+            let entry = try #require(first.entries.first)
+            let source = try #require(first.imports.linked[entry.id]?.first)
+            try await store.unlinkImport(source)
+            let reopened = try #require(try await store.snapshot().imports.pending.first)
+            await #expect(throws: ImportError.invalidChoice) {
+                try await store.resolveImport(reopened, as: .record(.expense, account: bank, category: "餐饮"))
+            }
+            let after = try await store.snapshot()
+            #expect(after.cashFen == 498_320 && after.entries.count == 1)
+        }
+    }
+
+    @Test(arguments: [true, false])
+    func batchRecognizesItsOriginalEntryEvenAfterRelinking(reattach: Bool) async throws {
+        try await ledger { store, _, _ in
+            let batch = try await store.commitImport(store.previewImport(document(coffee)))
+            let first = try await store.snapshot()
+            let id = try #require(first.entries.first?.id)
+            let source = try #require(first.imports.linked[id]?.first)
+            try await store.unlinkImport(source)
+            if reattach {
+                let event = try #require(try await store.snapshot().imports.pending.first)
+                try await store.resolveImport(event, as: .match(id))
+                let relinked = try await store.snapshot()
+                #expect(relinked.imports.batches.first?.added == 1)
+            }
+            try await store.undoImport(batch)
+            let after = try await store.snapshot()
+            #expect(after.cashFen == (reattach ? 500_000 : 498_320))
+            #expect(after.imports.batches.first?.retained == (reattach ? 0 : 1))
+            #expect(after.entries.first?.isReversed == reattach)
+        }
+    }
+}
+
+extension ReconciliationTests {
+    @Test func detachedActiveOrderStillBlocksASecondVersionUntilReversed() async throws {
+        try await ledger { store, bank, _ in
+            try await store.commitImport(store.previewImport(document(coffee)))
+            let old = try await store.snapshot()
+            let entry = try #require(old.entries.first)
+            let source = try #require(old.imports.linked[entry.id]?.first)
+            try await store.unlinkImport(source)
+            let corrected = try document(coffee.replacingOccurrences(of: "16.80", with: "18.00"))
+            try await store.commitImport(store.previewImport(corrected))
+            let next = try await store.snapshot()
+            let revision = try #require(next.imports.pending.first { $0.line.amountFen == 1800 })
+            #expect(revision.acceptedVersionFen == 1680)
+            let action = ImportResolution.record(.expense, account: bank, category: nil)
+            await #expect(throws: ImportError.conflict) { try await store.resolveImport(revision, as: action) }
+            try await store.reverse(transactionID: entry.id)
+            let current = try #require(try await store.snapshot().imports.pending.first { $0.id == revision.id })
+            try await store.resolveImport(current, as: action)
+            #expect(try await store.snapshot().cashFen == 498_200)
+        }
+    }
+}

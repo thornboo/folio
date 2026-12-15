@@ -27,11 +27,26 @@ enum ImportQueries {
         throws -> [ImportEvidence]
     {
         var sql = """
-            SELECT e.*, b.undone_by IS NOT NULL AS undone, l.id AS link_id, l.transaction_id, l.created_entry,
-                (SELECT v.amount_minor FROM source_events v
-                 WHERE v.provider=e.provider AND v.source_scope=e.source_scope AND v.external_id=e.external_id
-                   AND (v.event_type='refund')=(e.event_type='refund') AND v.import_id IS NOT NULL
-                   AND v.external_id IS NOT NULL AND v.state='accepted' AND v.id<>e.id) AS accepted_amount
+            WITH live_owners AS (
+                SELECT o.event_id FROM source_links o
+                WHERE o.created_entry=1 AND NOT EXISTS (
+                    SELECT 1 FROM transactions r WHERE r.related_id=o.transaction_id
+                        AND r.kind='reversal' AND r.status='posted'
+                )
+            ), active_orders AS MATERIALIZED (
+                SELECT id,provider,source_scope,external_id,event_type='refund' AS refund,amount_minor
+                FROM source_events WHERE import_id IS NOT NULL AND external_id IS NOT NULL
+                    AND (state='accepted' OR id IN (SELECT event_id FROM live_owners))
+            )
+            SELECT e.*, b.undone_by IS NOT NULL AS undone, l.id AS link_id, l.transaction_id,
+                EXISTS (SELECT 1 FROM source_links o WHERE o.transaction_id=l.transaction_id
+                        AND o.created_entry=1 AND o.event_id=e.id AND o.import_id=e.import_id) AS created_entry,
+                e.id IN (SELECT event_id FROM live_owners) AS has_active_entry,
+                CASE WHEN e.state='pending' AND e.external_id IS NOT NULL THEN (
+                    SELECT v.amount_minor FROM active_orders v
+                    WHERE v.provider=e.provider AND v.source_scope=e.source_scope AND v.external_id=e.external_id
+                        AND v.refund=(e.event_type='refund') AND v.id<>e.id
+                ) END AS accepted_amount
             FROM source_events e JOIN import_batches b ON b.id=e.import_id
             LEFT JOIN source_links l ON l.event_id=e.id AND l.unlinked_by IS NULL
             WHERE b.payload_hash IS NOT NULL
@@ -63,7 +78,7 @@ enum ImportQueries {
                 accountID: row["account_id"], reason: reason, conflictsWith: row["revision_of"],
                 acceptedVersionFen: row["accepted_amount"],
                 linkID: row["link_id"], transactionID: row["transaction_id"],
-                createdEntry: row["created_entry"] ?? false, state: row["state"],
+                createdEntry: row["created_entry"], hasActiveEntry: row["has_active_entry"], state: row["state"],
                 undone: row["undone"])
         }
     }

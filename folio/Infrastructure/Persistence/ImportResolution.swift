@@ -35,6 +35,7 @@ extension LedgerStore {
                 transaction = id
                 owner = decision
             } else {
+                guard !item.hasActiveEntry else { throw ImportError.invalidChoice }
                 owner = try LedgerCommand(UUID(), date: item.line.date)
                 try Self.postResolution(db, command: owner, item: item, as: resolution)
                 transaction = owner.id
@@ -105,7 +106,9 @@ extension LedgerStore {
             // change to its credit schedule and must not silently become income here.
             let accountID = original.draft.accountID
             try command.checkAccount(accountID, in: db, allowHistoricalCash: true)
-            guard try item.potentialReturn(for: original, in: ManualJournal.entries(db)) == nil
+            guard
+                try item.potentialReturn(
+                    for: original, in: ManualJournal.entries(db), linked: ImportQueries.inbox(db).linked) == nil
             else { throw ImportError.possibleReturn }
             try command.start(db, action: "record")
             try command.beginJournal(
