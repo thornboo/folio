@@ -63,7 +63,8 @@ enum ManualJournal {
             SELECT t.id, t.kind, t.business_day, t.occurred_at, t.memo, t.channel,
                    -credit.amount_minor AS amount, src.id AS account_id, src.name AS account_name,
                    dst.id AS destination_id, dst.name AS destination_name,
-                   c.name AS category, undo.occurred_at AS reversed_at, item.statement_id
+                   c.name AS category, undo.occurred_at AS reversed_at, item.statement_id,
+                   bill.id AS bill_id, bill.name AS bill_name, bill.due_on AS bill_due
             FROM transactions t
             JOIN operations o ON o.id = t.operation_id AND o.actor = 'user' AND o.action = 'record'
             JOIN postings debit ON debit.rowid = (
@@ -76,6 +77,7 @@ enum ManualJournal {
                                                           WHEN t.kind = 'expense' THEN t.id END
             LEFT JOIN posting_details d ON d.posting_id = CASE WHEN t.kind = 'income' THEN credit.id ELSE debit.id END
             LEFT JOIN categories c ON c.id = d.category_id
+            LEFT JOIN cash_commitments bill ON bill.settled_by=t.id AND bill.direction='out'
             LEFT JOIN transactions undo ON undo.related_id = t.id AND undo.kind = 'reversal' AND undo.status = 'posted'
             WHERE t.status = 'posted' AND t.kind IN ('expense','income','transfer','repayment') AND t.id = o.id
             """
@@ -99,7 +101,10 @@ enum ManualJournal {
                 occurredAt: Date(timeIntervalSince1970: TimeInterval(seconds)),
                 businessDay: row["business_day"],
                 reversedAt: reversed.map { Date(timeIntervalSince1970: TimeInterval($0)) },
-                statementID: row["statement_id"])
+                statementID: row["statement_id"],
+                linkedBill: (row["bill_id"] as String?).map {
+                    .init(id: $0, name: row["bill_name"], dueOn: row["bill_due"])
+                })
         }
     }
 }

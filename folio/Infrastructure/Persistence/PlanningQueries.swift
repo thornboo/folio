@@ -10,27 +10,21 @@ extension PlanningQueries {
             throw PlanningError.invalidDate
         }
         let bills = try outstandingBills(db, before: window.endExclusive)
-        let linked = try String.fetchSet(
-            db,
-            sql: """
-                SELECT settled_by FROM cash_commitments WHERE direction='out' AND settled_by IS NOT NULL
-                """)
         do {
             let spent = try entries.lazy.filter {
                 $0.kind == .expense && !$0.isReversed && $0.businessDay == today
-                    && ($0.category == "餐饮" || $0.category == "交通") && !linked.contains($0.id)
+                    && ($0.category == "餐饮" || $0.category == "交通") && $0.linkedBill == nil
             }.reduce(0) { try sumFen($0, $1.amountFen) }
             let wishes = try Int64.fetchAll(db, sql: "SELECT reserved_minor FROM v_reserves WHERE purpose='goal'")
                 .reduce(0) { try sumFen($0, $1) }
             let schedule = try obligations(db, window: window, protectCredit: preferences.reserveFutureCredit)
             return CashPlan(
                 window: window, settings: preferences, cashFen: cash, accounts: accounts,
-                bills: bills, payments: schedule.payments, debts: schedule.debts, wishesFen: wishes, spentToday: spent,
-                linkedEntryIDs: linked)
+                bills: bills, payments: schedule.payments, debts: schedule.debts, wishesFen: wishes, spentToday: spent)
         } catch {
             return CashPlan(
                 window: window, settings: preferences, cashFen: cash, accounts: accounts, bills: bills,
-                linkedEntryIDs: linked, issue: error as? PlanningError ?? .unavailable)
+                issue: error as? PlanningError ?? .unavailable)
         }
     }
 

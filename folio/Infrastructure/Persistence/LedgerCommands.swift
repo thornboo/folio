@@ -113,6 +113,7 @@ extension LedgerStore {
             try command.start(db, action: "undo", undoOf: original.id)
             if original.kind == .expense {
                 try command.cancelUnbilledIfNeeded(db, original: original)
+                try command.reopenBill(db, entryID: original.id)
             }
             // Correct the original business day even if the user crossed a time zone.
             // The actual undo time remains in occurred_at and the operation history.

@@ -54,6 +54,7 @@
 		CF7336EE48EB42B6384A5EB7 /* 001_initial.sql in Resources */ = {isa = PBXBuildFile; fileRef = 4867F25FE4283DB93CF30838 /* 001_initial.sql */; };
 		D980BBA8558E520DD47EC790 /* CashPlan.swift in Sources */ = {isa = PBXBuildFile; fileRef = ABD74A6625B7388F1488E537 /* CashPlan.swift */; };
 		D9D2AA89D8D38EB8E2FF672B /* SpendingPlan.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A4A00A94930A752CF21CF75 /* SpendingPlan.swift */; };
+		DAA6BBF8DDF3FB5E24953CB5 /* BillCommands.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3439E924309907E85802C61 /* BillCommands.swift */; };
 		DCE32F6E17A99C9908B92474 /* AccountEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = D59E57973B94D1FE7C4C923C /* AccountEditor.swift */; };
 		E79FB2E374C04C6BA7F23ACE /* CreditRepayments.swift in Sources */ = {isa = PBXBuildFile; fileRef = 43C35E5FD414B215642F2BA5 /* CreditRepayments.swift */; };
 		EDABEE0CD4D4749F709C82FF /* DebtTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8097B51950D734155D36B50C /* DebtTests.swift */; };
@@ -131,6 +132,7 @@
 		CBC79A1C004E5047A8D7B2F5 /* PlanningSettingsStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlanningSettingsStore.swift; sourceTree = "<group>"; };
 		CECB14E7B8EC903E2857B872 /* CashPlanTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CashPlanTests.swift; sourceTree = "<group>"; };
 		D0A934AD76026C2E796E6964 /* PlanningWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlanningWindow.swift; sourceTree = "<group>"; };
+		D3439E924309907E85802C61 /* BillCommands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BillCommands.swift; sourceTree = "<group>"; };
 		D59E57973B94D1FE7C4C923C /* AccountEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountEditor.swift; sourceTree = "<group>"; };
 		D9E6277460E5360A391A1871 /* LedgerLabels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LedgerLabels.swift; sourceTree = "<group>"; };
 		DD3703976B0F5B3B6D6C5F95 /* PlanningModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlanningModels.swift; sourceTree = "<group>"; };
@@ -219,6 +221,7 @@
 			isa = PBXGroup;
 			children = (
 				27BFB261597A3ABE0072ADEF /* AccountSettings.swift */,
+				D3439E924309907E85802C61 /* BillCommands.swift */,
 				EBD46912617FC82B73D0BC3C /* BillSchedule.swift */,
 				5164DDA93C05D5256AC16286 /* CreditAccounts.swift */,
 				67AAF0A7D0CEDEB9E726DA31 /* CreditQueries.swift */,
@@ -490,6 +493,7 @@
 				7B68A14E3720B8C8B55A8029 /* AccountKind.swift in Sources */,
 				FD9434695E1A55986FC19D46 /* AccountSettings.swift in Sources */,
 				9760CDA51BC4E553E068F995 /* BalanceCard.swift in Sources */,
+				DAA6BBF8DDF3FB5E24953CB5 /* BillCommands.swift in Sources */,
 				F0EEE89545C61F526D0026F2 /* BillSchedule.swift in Sources */,
 				D980BBA8558E520DD47EC790 /* CashPlan.swift in Sources */,
 				88D5AAF9C8FAEE24D70BA397 /* ContentView.swift in Sources */,

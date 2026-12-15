@@ -26,6 +26,12 @@ struct EntryDraft: Equatable, Sendable {
 }
 
 struct LedgerEntry: Identifiable, Sendable {
+    struct BillLink: Sendable {
+        let id: String
+        let name: String
+        let dueOn: String
+    }
+
     let id: String
     let draft: EntryDraft
     let accountName: String
@@ -34,6 +40,7 @@ struct LedgerEntry: Identifiable, Sendable {
     let businessDay: String
     let reversedAt: Date?
     let statementID: String?
+    let linkedBill: BillLink?
 
     var kind: EntryKind { draft.kind }
     var amountFen: Int64 { draft.amountFen }

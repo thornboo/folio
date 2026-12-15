@@ -4,7 +4,6 @@ struct CashPlan: Sendable {
     let settings: PlanningSettings
     let bills: [PlannedBill]
     let payments: [CreditDue]
-    let linkedEntryIDs: Set<String>
     let gaps: [FundingGap]
     let projection: SpendingPlan.Projection?
     let issue: PlanningError?
@@ -21,13 +20,12 @@ struct CashPlan: Sendable {
         window: PlanningWindow, settings: PlanningSettings, cashFen: Int64?,
         accounts: [LedgerAccount] = [], bills: [PlannedBill] = [], payments: [CreditDue] = [],
         debts: [SpendingPlan.Debt] = [], wishesFen: Int64 = 0, spentToday: Int64 = 0,
-        linkedEntryIDs: Set<String> = [], issue: PlanningError? = nil
+        issue: PlanningError? = nil
     ) {
         self.window = window
         self.settings = settings
         self.bills = bills
         self.payments = payments
-        self.linkedEntryIDs = linkedEntryIDs
         var input = SpendingPlan(
             cashFen: cashFen, fixedPaymentsFen: 0, debts: debts,
             emergencyFen: settings.emergencyFen, wishesFen: wishesFen)
