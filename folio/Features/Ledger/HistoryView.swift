@@ -30,7 +30,7 @@ struct HistoryView: View {
             case .account(let id):
                 guard entry.draft.accountID == id || entry.draft.destinationID == id else { return false }
             }
-            let fields = [entry.title, entry.subtitle, entry.kind.title, entry.category ?? ""]
+            let fields = [entry.title, entry.subtitle, entry.kind.title, entry.category ?? "", entry.channel ?? ""]
             return search.isEmpty || fields.contains { $0.localizedCaseInsensitiveContains(search) }
         }
     }
@@ -142,13 +142,13 @@ struct EntryDetail: View {
                     }
                     if let channel = entry.channel { LabeledContent("渠道", value: channel) }
                     if entry.kind != .transfer { LabeledContent("分类", value: entry.category ?? "未分类") }
-                    LabeledContent("记账日期", value: entry.businessDay)
+                    LabeledContent("交易时间", value: displayTime(entry.occurredAt))
+                    if BusinessDay.local(entry.occurredAt) != entry.businessDay {
+                        LabeledContent("原记账日期", value: entry.businessDay)
+                    }
                     if let memo = entry.memo { LabeledContent("备注", value: memo) }
                     if let time = entry.reversedAt {
-                        LabeledContent(
-                            "撤销时间",
-                            value: time.formatted(
-                                Date.FormatStyle(date: .abbreviated, time: .shortened, locale: locale)))
+                        LabeledContent("撤销时间", value: displayTime(time))
                     }
                 }
                 if !entry.isReversed {
@@ -179,6 +179,10 @@ struct EntryDetail: View {
             }
         }
         .interactiveDismissDisabled(session.saving)
+    }
+
+    private func displayTime(_ date: Date) -> String {
+        date.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened, locale: locale))
     }
 
     private func reverse() {

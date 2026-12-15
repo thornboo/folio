@@ -17,19 +17,21 @@ final class LedgerSession {
     private var store: LedgerStore?
     private var generation = UUID()
     private let file: URL
+    let preferences: UserDefaults
 
     init() {
         #if DEBUG
             let environment = ProcessInfo.processInfo.environment
-            if let value = environment["FOLIO_TEST_LEDGER"], let id = UUID(uuidString: value) {
+            let fixtureID = environment["FOLIO_TEST_LEDGER"].flatMap(UUID.init(uuidString:))
+            let testHost = environment["XCTestConfigurationFilePath"] != nil
+            if let id = fixtureID ?? (testHost ? UUID() : nil) {
                 file = URL.temporaryDirectory.appending(path: "folio-tests/\(id.uuidString)/ledger.sqlite")
-                return
-            }
-            if environment["XCTestConfigurationFilePath"] != nil {
-                file = URL.temporaryDirectory.appending(path: "folio-tests/\(UUID().uuidString)/ledger.sqlite")
+                // Relaunches keep a fixture's mask setting without touching the app's standard defaults.
+                preferences = UserDefaults(suiteName: "folio.tests.\(id.uuidString)") ?? .standard
                 return
             }
         #endif
+        preferences = .standard
         file = URL.applicationSupportDirectory.appending(path: "folio/ledger.sqlite")
     }
 

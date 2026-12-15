@@ -27,6 +27,7 @@ struct FolioApp: App {
                 }
             }
             .environment(session)
+            .defaultAppStorage(session.preferences)
             .environment(\.locale, Locale(identifier: "zh_CN"))
             .task { await session.load() }
             .onChange(of: phase) {
