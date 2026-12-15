@@ -1,0 +1,235 @@
+import Foundation
+
+enum StatementReader {
+    static func read(_ url: URL, preferredSource: StatementSource?, alias: String) async throws -> StatementDocument {
+        guard url.isFileURL else { throw ImportError.access }
+        let access = url.startAccessingSecurityScopedResource()
+        defer { if access { url.stopAccessingSecurityScopedResource() } }
+
+        let maximum = 16 * 1024 * 1024
+        var data = Data()
+        var error: NSError?
+        var readError: ImportError?
+        NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &error) { file in
+            do {
+                guard try file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
+                    readError = .access
+                    return
+                }
+                let handle = try FileHandle(forReadingFrom: file)
+                defer { try? handle.close() }
+                while let block = try handle.read(upToCount: 128 * 1024), !block.isEmpty {
+                    guard data.count + block.count <= maximum else {
+                        readError = .size
+                        return
+                    }
+                    data.append(block)
+                }
+            } catch { readError = .access }
+        }
+        if let readError { throw readError }
+        guard error == nil else { throw ImportError.access }
+        try Task.checkCancellation()
+        return try decode(data, format: url.pathExtension, preferredSource: preferredSource, alias: alias)
+    }
+
+    static func decode(
+        _ data: Data, format: String, preferredSource: StatementSource? = nil, alias: String = ""
+    ) throws -> StatementDocument {
+        let rows: [[String]]
+        let excel = format.lowercased() == "xlsx"
+        switch format.lowercased() {
+        case "csv", "tsv": rows = try DelimitedReader.rows(data)
+        case "xlsx": rows = try XLSXReader.rows(data)
+        default: throw ImportError.unsupported
+        }
+        let header = try StatementHeader(rows, preferredSource: preferredSource)
+        let scope = StatementValues.digest([cleaned(alias) ?? ""])
+        let file = StatementValues.hash(data)
+        var lines: [StatementLine] = []
+        var skipped: [StatementDocument.Skipped] = []
+        for index in rows.indices where index > header.offset {
+            try Task.checkCancellation()
+            let cells = rows[index].map { cleaned($0) ?? "" }
+            guard cells.contains(where: { !$0.isEmpty }) else { continue }
+            if let value = cells.first, value.hasPrefix("---") || value.hasPrefix("共计") || value.hasPrefix("合计") {
+                continue
+            }
+            guard lines.count + skipped.count < 10_000 else { throw ImportError.size }
+            let row = StatementRow(header: header, cells: cells)
+            do {
+                lines.append(try row.parse(number: index + 1, scope: scope, file: file, excel: excel))
+            } catch let problem as InvalidLine {
+                skipped.append(.init(row: index + 1, reason: problem.rawValue))
+            }
+        }
+        guard !lines.isEmpty || !skipped.isEmpty else { throw ImportError.empty }
+        return StatementDocument(source: header.source, scope: scope, lines: lines, skipped: skipped)
+    }
+}
+
+private enum InvalidLine: String, Error {
+    case date = "交易时间无效"
+    case amount = "金额或收支方向无效"
+    case failed = "交易未成功"
+    case layout = "列数与表头不符"
+}
+
+private struct StatementHeader {
+    let offset: Int
+    let source: StatementSource
+    let width: Int
+    let columns: [String: Int]
+
+    static let dates = ["交易时间", "交易日期", "交易创建时间", "付款时间", "日期", "入账日期", "记账日期"]
+    static let amounts = ["金额", "金额(元)", "交易金额", "交易金额(元)", "发生额", "交易金额(人民币)"]
+    static let deposits = ["交易金额(收入)", "收入金额", "收入", "贷方发生额", "贷方金额", "收入金额(元)"]
+    static let withdrawals = ["交易金额(支出)", "支出金额", "支出", "借方发生额", "借方金额", "支出金额(元)"]
+    static let merchants = ["交易对方", "商户名称", "商户", "对方户名", "交易场所", "对方名称", "交易摘要", "摘要", "交易描述", "商品名称"]
+
+    init(_ rows: [[String]], preferredSource: StatementSource?) throws {
+        for (index, row) in rows.prefix(100).enumerated() {
+            let names = row.map {
+                ($0 as NSString).precomposedStringWithCompatibilityMapping
+                    .filter { !$0.isWhitespace && $0 != "\u{feff}" }
+            }
+            let labels = Set(names)
+            guard !labels.isDisjoint(with: Self.dates), !labels.isDisjoint(with: Self.merchants),
+                !labels.isDisjoint(with: Self.amounts)
+                    || (!labels.isDisjoint(with: Self.deposits) && !labels.isDisjoint(with: Self.withdrawals))
+            else { continue }
+
+            let inferred: StatementSource?
+            if labels.contains("交易订单号") || labels.contains("收/付款方式") || labels.contains("交易创建时间") {
+                inferred = .alipay
+            } else if labels.contains("交易单号") && (labels.contains("当前状态") || labels.contains("商户单号")) {
+                inferred = .wechat
+            } else if rows.prefix(index).contains(where: { $0.first?.contains("云闪付") == true }) {
+                inferred = .unionPay
+            } else {
+                inferred = nil
+            }
+            if let preferredSource, let inferred, preferredSource != inferred { throw ImportError.source }
+            guard
+                let provider = preferredSource ?? inferred
+                    ?? (labels.contains("流水号") || !labels.isDisjoint(with: Self.deposits) ? .bank : nil)
+            else { throw ImportError.source }
+            var columns: [String: Int] = [:]
+            for (i, name) in names.enumerated() where !name.isEmpty {
+                guard columns.updateValue(i, forKey: name) == nil else { throw ImportError.header }
+            }
+            self.offset = index
+            self.source = provider
+            self.width = names.count
+            self.columns = columns
+            return
+        }
+        throw ImportError.header
+    }
+}
+
+private struct StatementRow {
+    let header: StatementHeader
+    let cells: [String]
+
+    func value(_ names: [String]) -> String {
+        for name in names {
+            if let i = header.columns[name], cells.indices.contains(i),
+                !["", "/", "-", "--"].contains(cells[i])
+            {
+                return cells[i]
+            }
+        }
+        return ""
+    }
+
+    func parse(number: Int, scope: String, file: String, excel: Bool) throws -> StatementLine {
+        guard !cells.dropFirst(header.width).contains(where: { !$0.isEmpty }) else { throw InvalidLine.layout }
+        let status = value(["交易状态", "当前状态", "状态", "交易结果"])
+        guard !["支付失败", "交易失败", "付款失败", "已取消", "已作废", "失败", "未支付"].contains(status)
+        else { throw InvalidLine.failed }
+        var label = value(StatementHeader.dates)
+        let day = value(["交易日期", "日期"])
+        if !day.isEmpty, label.contains(":"), label.count <= 8 {
+            label = day + " " + label
+        } else {
+            let time = value(["交易时刻", "时间"])
+            if !label.contains(":"), time.contains(":") { label += " " + time }
+        }
+        guard let stamp = StatementValues.date(label, excel: excel) else { throw InvalidLine.date }
+        let (fen, direction) = try money()
+        let trade = value(["交易分类", "交易类型", "业务类型", "交易摘要", "摘要"])
+        let party = value(StatementHeader.merchants)
+        let item = value(["商品说明", "商品", "商品名称", "交易描述", "附言"])
+        let merchant = StatementValues.display(party.isEmpty ? item : party)
+        let payment = value(["收/付款方式", "付款方式", "支付方式", "收款方式", "支付渠道", "资金渠道", "交易账户"])
+        let method = StatementValues.display(payment)
+        let identifier = value(["交易订单号", "交易单号", "交易号", "交易流水号", "流水号", "银行流水号", "交易序号"])
+        let external = StatementValues.externalID(identifier)
+        let (kind, reason) = classify(trade: trade, party: party, item: item, status: status, flow: direction)
+        let fields = [
+            header.source.rawValue, scope, kind.rawValue, external ?? file + "#" + String(number),
+            direction?.rawValue ?? "", String(fen), String(Int64(stamp.time.timeIntervalSince1970)),
+            String(stamp.dayOnly),
+            merchant, method, reason?.rawValue ?? "",
+        ]
+        let category = StatementValues.suggestedCategory(for: kind, text: trade + " " + merchant + " " + item)
+        return StatementLine(
+            id: StatementValues.digest(fields), row: number, kind: kind, direction: direction, amountFen: fen,
+            date: stamp.time, dateOnly: stamp.dayOnly, merchant: merchant.isEmpty ? header.source.name : merchant,
+            method: method.isEmpty ? "未注明方式" : method, category: category, externalID: external, reason: reason)
+    }
+
+    private func money() throws -> (Int64, StatementLine.Direction?) {
+        let income = value(StatementHeader.deposits)
+        let outgo = value(StatementHeader.withdrawals)
+        if !income.isEmpty || !outgo.isEmpty {
+            guard let a = StatementValues.amount(income.isEmpty ? "0" : income),
+                let b = StatementValues.amount(outgo.isEmpty ? "0" : outgo),
+                a.sign != .outgoing, (a.fen > 0) != (b.fen > 0)
+            else { throw InvalidLine.amount }
+            return a.fen > 0 ? (a.fen, .incoming) : (b.fen, .outgoing)
+        }
+        guard let amount = StatementValues.amount(value(StatementHeader.amounts)), amount.fen > 0 else {
+            throw InvalidLine.amount
+        }
+        let code = value(["收/支", "收支", "收支类型", "收支方向", "借贷标志", "借贷方向", "方向"])
+        let direction: StatementLine.Direction?
+        switch code {
+        case "支出", "支", "出", "借", "借方", "付款", "转出": direction = .outgoing
+        case "收入", "收", "入", "贷", "贷方", "收款", "转入": direction = .incoming
+        case "": direction = amount.sign
+        default: direction = nil
+        }
+        if let sign = amount.sign, let direction, sign != direction { throw InvalidLine.amount }
+        return (amount.fen, direction)
+    }
+
+    private func classify(
+        trade: String, party: String, item: String, status: String, flow: StatementLine.Direction?
+    ) -> (EvidenceKind, ImportReason?) {
+        let text = trade + " " + party + " " + item
+        if trade.contains("退款") || trade.contains("退货") || (flow == .incoming && text.contains("退款"))
+            || (flow != .outgoing && status.contains("退款"))
+        {
+            return (.refund, .refund)
+        }
+        if text.contains("还款") || text.contains("还信用卡") || text.contains("还花呗") { return (.repayment, .repayment) }
+        let salary = flow == .incoming && (party.contains("工资代发") || trade.contains("工资薪金"))
+        if (!salary && text.contains("理财"))
+            || ["转账", "充值", "提现", "转入", "转出", "红包", "余额宝", "零钱通"].contains(where: { text.contains($0) })
+        {
+            return (.transfer, .transfer)
+        }
+        guard let flow else { return (.other, .unclearFlow) }
+        let kind: EvidenceKind = flow == .incoming ? .credit : (header.source == .bank ? .debit : .payment)
+        if status.contains("退款") || status.contains("退回") || status.contains("已退") { return (kind, .refundNotice) }
+        let completed = [
+            "成功", "交易成功", "支付成功", "付款成功", "已支付", "已付款", "已完成", "交易完成", "收款成功", "已收款", "已到账", "已入账", "已存入零钱", "已转账",
+        ]
+        if !completed.contains(status) && !(header.source == .bank && status.isEmpty) {
+            return (kind, .unclearStatus)
+        }
+        return (kind, nil)
+    }
+}

@@ -1,0 +1,110 @@
+import Foundation
+
+enum StatementSource: String, CaseIterable, Sendable {
+    case alipay, wechat, unionPay, bank
+
+    var name: String {
+        switch self {
+        case .alipay: "支付宝"
+        case .wechat: "微信支付"
+        case .unionPay: "云闪付"
+        case .bank: "银行"
+        }
+    }
+}
+
+enum EvidenceKind: String, Sendable {
+    case payment, debit, credit, transfer, refund, repayment, other
+
+    var ordinary: EntryKind? {
+        switch self {
+        case .payment, .debit: .expense
+        case .credit: .income
+        default: nil
+        }
+    }
+}
+
+enum ImportReason: String, Sendable {
+    case missingAccount, beforeOpening, future, uncertainDate, unclearStatus, missingID, conflict
+    case candidate, transfer, repayment, refund, refundNotice, unclearFlow, overLimit, bill, manual, reversed
+
+    var title: String {
+        switch self {
+        case .missingAccount: "确认收付款账户"
+        case .beforeOpening: "早于账户开账日"
+        case .future: "交易时间在未来"
+        case .uncertainDate: "只有日期，缺少时间"
+        case .unclearStatus: "核实是否已到账"
+        case .missingID: "缺少可靠流水号"
+        case .conflict: "同一流水号内容不同"
+        case .candidate: "可能已记账"
+        case .transfer: "核对转入和转出账户"
+        case .repayment: "核对还款账单"
+        case .refund: "核对原消费"
+        case .refundNotice: "原交易有退款标记"
+        case .unclearFlow: "核对收支类型"
+        case .overLimit: "超出可用额度"
+        case .bill: "有同额待付"
+        case .manual: "已留待核对"
+        case .reversed: "原关联已解除"
+        }
+    }
+}
+
+struct StatementLine: Identifiable, Equatable, Sendable {
+    enum Direction: String, Sendable {
+        case incoming = "in"
+        case outgoing = "out"
+    }
+
+    let id: String
+    let row: Int
+    let kind: EvidenceKind
+    let direction: Direction?
+    let amountFen: Int64
+    let date: Date
+    let dateOnly: Bool
+    let merchant: String
+    let method: String
+    let category: String?
+    /// Hash of a platform transaction number. Merchant order numbers do not establish identity.
+    let externalID: String?
+    let reason: ImportReason?
+
+    var day: String { BusinessDay.local(date) }
+    var seconds: Int64 { Int64(date.timeIntervalSince1970) }
+}
+
+struct StatementDocument: Sendable {
+    struct Skipped: Identifiable, Sendable {
+        let row: Int
+        let reason: String
+        var id: Int { row }
+    }
+
+    let source: StatementSource
+    let scope: String
+    let lines: [StatementLine]
+    let skipped: [Skipped]
+    var methods: [String] { Set(lines.map(\.method)).sorted() }
+}
+
+enum ImportError: LocalizedError, Equatable {
+    case unsupported, size, access, header, source, empty, stale, noChanges, invalidChoice, conflict, invalidAmount
+    var errorDescription: String? {
+        switch self {
+        case .unsupported: "请选择 CSV、TSV 或 XLSX 账单。压缩包请先解压。"
+        case .size: "请按较短的时间段导出，每份不超过 16 MB、10,000 笔。"
+        case .access: "无法读取所选文件，请检查文件是否已下载并重新选择。"
+        case .header: "没有识别到账单表头，请检查交易时间、金额、收支和商户列。"
+        case .source: "文件与所选来源不符，请重新选择账单来源。"
+        case .empty: "没有找到交易明细，请检查导出日期范围。"
+        case .stale: "账本已有变化，请返回重新核对后再试。"
+        case .noChanges: "没有需要新增或核对的记录。"
+        case .invalidChoice: "请核对交易类型、账户、金额及关联的账单。"
+        case .conflict: "原始流水有冲突，请核对原账单，不能直接重复入账。"
+        case .invalidAmount: "金额合计超出可处理范围，请缩短导出时间范围。"
+        }
+    }
+}
