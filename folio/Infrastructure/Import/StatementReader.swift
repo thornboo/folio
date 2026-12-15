@@ -131,6 +131,7 @@ private struct StatementHeader {
 private struct StatementRow {
     let header: StatementHeader
     let cells: [String]
+    private let directions = ["收/支", "收支", "收支类型", "收支方向", "借贷标志", "借贷方向", "方向"]
 
     func value(_ names: [String]) -> String {
         for name in names {
@@ -158,7 +159,8 @@ private struct StatementRow {
         }
         guard let stamp = StatementValues.date(label, excel: excel) else { throw InvalidLine.date }
         let (fen, direction) = try money()
-        let trade = value(["交易分类", "交易类型", "业务类型", "交易摘要", "摘要"])
+        let trade = (["交易分类", "交易类型", "业务类型", "交易摘要", "摘要"] + directions)
+            .map { value([$0]) }.joined(separator: " ")
         let party = value(StatementHeader.merchants)
         let item = value(["商品说明", "商品", "商品名称", "交易描述", "附言"])
         let merchant = StatementValues.display(party.isEmpty ? item : party)
@@ -193,12 +195,12 @@ private struct StatementRow {
         guard let amount = StatementValues.amount(value(StatementHeader.amounts)), amount.fen > 0 else {
             throw InvalidLine.amount
         }
-        let code = value(["收/支", "收支", "收支类型", "收支方向", "借贷标志", "借贷方向", "方向"])
+        let code = value(directions)
         let direction: StatementLine.Direction?
         switch code {
         case "支出", "支", "出", "借", "借方", "付款", "转出": direction = .outgoing
         case "收入", "收", "入", "贷", "贷方", "收款", "转入": direction = .incoming
-        case "": direction = amount.sign
+        case "": direction = directions.contains { header.columns[$0] != nil } ? nil : amount.sign
         default: direction = nil
         }
         if let sign = amount.sign, let direction, sign != direction { throw InvalidLine.amount }

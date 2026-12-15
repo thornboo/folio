@@ -19,6 +19,10 @@ struct ImportPlanner {
         }
 
         let active = Set(known.filter { !$0.undone }.map(\.id))
+        let otherScopes = Set(
+            evidence.filter {
+                $0.source == document.source && $0.scope != document.scope && !$0.undone
+            }.compactMap { $0.line.identity })
         var first: [String: String] = [:]
         for record in known where record.conflictsWith == nil {
             if let key = record.line.identity { first[key] = record.id }
@@ -56,7 +60,9 @@ struct ImportPlanner {
                     conflictsWith: original)
             } else {
                 if let key = line.identity { first[key] = line.id }
-                if let key = line.identity, collision.contains(key) {
+                if let key = line.identity, otherScopes.contains(key) {
+                    proposal.decision = .review(.candidate)
+                } else if let key = line.identity, collision.contains(key) {
                     proposal.decision = .review(.conflict)
                 } else {
                     proposal.decision = Self.decide(
@@ -87,7 +93,8 @@ struct ImportPlanner {
         if let reason = line.reason { return .review(reason) }
         guard let kind = line.kind.ordinary else { return .review(.unclearFlow) }
         guard line.date <= now else { return .review(.future) }
-        guard let account, !account.kind.isCredit || kind == .expense else { return .review(.missingAccount) }
+        guard let account, !line.method.contains("••••"), !account.kind.isCredit || kind == .expense
+        else { return .review(.missingAccount) }
         guard line.day >= account.openingDay else { return .review(.beforeOpening) }
         guard line.externalID != nil else { return .review(.missingID) }
         guard !line.dateOnly else { return .review(.uncertainDate) }
@@ -159,16 +166,27 @@ private struct Matcher {
 
     func check(_ line: StatementLine, accountID: String) -> ImportProposal.Decision? {
         let key = Key(day: line.day, amount: line.amountFen)
-        let possible = (byAmount[key] ?? []).filter { entry in
+        var candidates = byAmount[key] ?? []
+        for offset in [-120.0, 120.0] {
+            let day = BusinessDay.local(line.date.addingTimeInterval(offset))
+            if day != key.day {
+                candidates += (byAmount[Key(day: day, amount: line.amountFen)] ?? []).filter {
+                    abs($0.occurredAt.timeIntervalSince(line.date)) <= 120
+                }
+            }
+        }
+        let possible = candidates.filter { entry in
             guard entry.kind == line.kind.ordinary || entry.kind == .transfer || entry.kind == .repayment else {
                 return false
             }
             // Distinct reliable order IDs from this provider are independent purchases.
-            return !(links[entry.id] ?? []).contains { $0.source == source && $0.line.externalID != nil }
+            return !(links[entry.id] ?? []).contains {
+                $0.source == source && $0.line.externalID != nil && $0.line.externalID != line.externalID
+            }
         }
         guard !possible.isEmpty else { return nil }
         guard possible.count == 1, counts[key] == 1, let entry = possible.first,
-            entry.draft.accountID == accountID, entry.kind == line.kind.ordinary,
+            entry.businessDay == key.day, entry.draft.accountID == accountID, entry.kind == line.kind.ordinary,
             abs(entry.occurredAt.timeIntervalSince(line.date)) <= 120,
             let sources = links[entry.id], sources.count == 1, let other = sources.first,
             (source == .bank) != (other.source == .bank), other.line.externalID != nil, !other.line.dateOnly,

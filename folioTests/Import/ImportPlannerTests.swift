@@ -4,6 +4,23 @@ import Testing
 @testable import folio
 
 struct ImportPlannerTests {
+    @Test func neverAutoPostsNeutralDirectionsMaskedMethodsOrSecondaryRepaymentColumns() throws {
+        let text = """
+            交易时间,商户,收支,金额,支付方式,交易状态,流水号,交易分类,交易类型
+            2025-01-01 09:00:00,付款,/,−20,工资卡,成功,A01,其他,
+            2025-01-01 09:00:00,银行,支出,500,工资卡,成功,A02,其他,信用卡还款
+            2025-01-01 09:00:00,店铺,转出,70,工资卡,成功,A03,其他,
+            2025-01-01 09:00:00,店铺,支出,20,卡 6222000011112222,成功,A04,其他,
+            """
+        let document = try StatementReader.decode(Data(text.utf8), format: "csv", preferredSource: .bank)
+        let result = try ImportPlanner(document: document, accounts: [account], entries: [], bills: [], evidence: [])
+            .preview(options: .init(accounts: ["卡 ••••": account.id]))
+        #expect(
+            result.items.map(\.decision) == [
+                .review(.unclearFlow), .review(.repayment), .review(.transfer), .review(.missingAccount),
+            ])
+    }
+
     let account = ImportAccount(id: "bank", name: "工资卡", kind: .bank, openingDay: "2024-01-01", availableCredit: nil)
     let huabei = ImportAccount(
         id: "credit", name: "花呗", kind: .payLater, openingDay: "2024-01-01", availableCredit: 2000)
