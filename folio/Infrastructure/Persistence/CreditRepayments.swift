@@ -39,6 +39,7 @@ extension LedgerStore {
             guard left == 0 else { throw LedgerError.inconsistentData }
             try command.insertLine(db, account: accountID, amount: -amountFen)
             try command.post(db)
+            try command.consumeDebtReserves(db)
             let updated = try CreditQueries.account(card.id, in: db)
             guard updated.outstandingFen == card.outstandingFen - amountFen,
                 updated.statements.first(where: { $0.id == statementID })?.remainingFen == statement.remainingFen
@@ -46,5 +47,30 @@ extension LedgerStore {
             else { throw LedgerError.inconsistentData }
             return command.id
         }
+    }
+}
+
+extension LedgerCommand {
+    /// Ordinary policy reserves are computed. Only actual earmarks need a compensating event.
+    fileprivate func consumeDebtReserves(_ db: Database) throws {
+        try db.execute(
+            sql: """
+                INSERT INTO reserve_events(id,operation_id,purpose,plan_id,amount_minor,transaction_id)
+                SELECT ? || ':' || i.plan_id, ?, 'debt', i.plan_id, -min(sum(p.amount_minor),r.reserved_minor), ?
+                FROM postings p JOIN installments i ON p.installment_id=i.id
+                JOIN v_reserves r ON r.plan_id=i.plan_id
+                WHERE p.transaction_id=? AND r.reserved_minor>0
+                GROUP BY i.plan_id
+                """, arguments: [id, id, id, id])
+    }
+
+    func restoreDebtReserves(_ db: Database, repayment: String) throws {
+        try db.execute(
+            sql: """
+                INSERT INTO reserve_events(id,operation_id,purpose,plan_id,amount_minor,transaction_id)
+                SELECT ? || ':' || plan_id, ?, 'debt', plan_id, -amount_minor, ?
+                FROM reserve_events
+                WHERE operation_id=? AND transaction_id=? AND purpose='debt' AND amount_minor<0
+                """, arguments: [id, id, id, repayment, repayment])
     }
 }

@@ -125,6 +125,9 @@ extension LedgerStore {
                     FROM postings WHERE transaction_id = ?
                     """, arguments: [command.id, command.id, original.id])
             try command.post(db)
+            if original.kind == .repayment {
+                try command.restoreDebtReserves(db, repayment: original.id)
+            }
             if original.kind == .expense || original.kind == .repayment {
                 _ = try CreditQueries.accounts(db)
             }

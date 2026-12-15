@@ -249,4 +249,40 @@ struct LedgerMigrationTests {
             }
         }
     }
+
+    @Test func repaymentConsumesOnlyExistingEarmarksAndUndoRestoresExactlyThoseAmounts() async throws {
+        try await withFile { file in
+            let store = try await LedgerStore.open(at: file)
+            let bank = try await store.addAccount(name: "银行", kind: .bank, openingFen: 50_000)
+            let card = try await store.addCreditAccount(name: "花呗", kind: .payLater, statementDay: 1, paymentDay: 8)
+            let first = try await store.record(.init(kind: .expense, amountFen: 4_000, accountID: card))
+            let second = try await store.record(.init(kind: .expense, amountFen: 6_000, accountID: card))
+            let bill = try await store.closeStatement(accountID: card, closesOn: Date(), dueOn: Date())
+            _ = try run(
+                "INSERT INTO operations(id,actor,action,created_at) VALUES ('fund','user','reserve',1)", in: file)
+            _ = try run(
+                """
+                INSERT INTO reserve_events(id,operation_id,purpose,plan_id,amount_minor)
+                VALUES ('a','fund','debt','\(first)',3000), ('b','fund','debt','\(second)',5000)
+                """, in: file)
+            let total = "SELECT sum(reserved_minor) FROM v_reserves WHERE purpose='debt'"
+            let before = try await store.snapshot()
+            #expect(before.plan.projection?.discretionaryFen == 40_000)
+            let key = UUID()
+            let tx = try await store.repay(statementID: bill, from: bank, amountFen: 6_000, requestID: key)
+            try await store.repay(statementID: bill, from: bank, amountFen: 6_000, requestID: key)
+            let after = try await store.snapshot()
+            #expect(try run(total, in: file) == 3_000)
+            #expect(after.plan.projection?.discretionaryFen == 40_000)
+            try await store.reverse(transactionID: tx)
+            let restored = try await store.snapshot()
+            #expect(try run(total, in: file) == 8_000)
+            #expect(restored.plan.projection?.discretionaryFen == 40_000)
+            try await store.repay(statementID: bill, from: bank, amountFen: 10_000)
+            #expect(try run(total, in: file) == 0)
+            let paid = try await store.snapshot()
+            #expect(paid.plan.projection?.discretionaryFen == 40_000 && paid.plan.payments.isEmpty)
+            try await store.close()
+        }
+    }
 }
