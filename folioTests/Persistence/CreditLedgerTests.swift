@@ -308,4 +308,48 @@ struct CreditLedgerTests {
             try await store.close()
         }
     }
+
+    @Test func sameDayBillsAndPaymentsStayWithTheirOwnCards() async throws {
+        try await withLedger { store, url in
+            let first = try await store.addAccount(name: "工资卡", kind: .bank, openingFen: 10_000, date: day(1))
+            let second = try await store.addAccount(name: "储蓄卡", kind: .bank, openingFen: 20_000, date: day(1))
+            let huabei = try await store.addCreditAccount(
+                name: "花呗", kind: .payLater, statementDay: 10, paymentDay: 20, payFromID: first, date: day(1))
+            let card = try await store.addCreditAccount(
+                name: "信用卡", kind: .creditCard, statementDay: 10, paymentDay: 20, payFromID: second, date: day(1))
+            let one = try await store.record(
+                .init(kind: .expense, amountFen: 1680, accountID: huabei, channel: "支付宝"), date: day(8))
+            let two = try await store.record(
+                .init(kind: .expense, amountFen: 1680, accountID: card, channel: "云闪付"), date: day(8))
+            await #expect(throws: CreditError.staleSelection) {
+                try await store.closeStatement(
+                    accountID: huabei, closesOn: day(10), dueOn: day(20), includedIDs: [two])
+            }
+            let h = try await store.closeStatement(
+                accountID: huabei, closesOn: day(10), dueOn: day(20), includedIDs: [one])
+            let c = try await store.closeStatement(
+                accountID: card, closesOn: day(10), dueOn: day(20), includedIDs: [two])
+            let request = UUID()
+            let payment = try await store.repay(
+                statementID: h, from: first, amountFen: 1680, requestID: request, date: day(11))
+            await #expect(throws: LedgerError.mismatchedRetry) {
+                try await store.repay(statementID: c, from: first, amountFen: 1680, requestID: request, date: day(11))
+            }
+            try await store.repay(statementID: c, from: second, amountFen: 680, date: day(11))
+            let result = try await store.snapshot(on: day(8))
+            #expect(result.creditDebtFen == 1000 && result.todayExpenseFen == 3360)
+            #expect(result.creditAccounts.map(\.billedFen) == [0, 1000])
+            #expect(result.accounts.map(\.balanceFen) == [8320, 19320])
+            #expect(result.cashFen == 27_640)
+            try await store.reverse(transactionID: payment)
+            try await store.close()
+            let next = try await LedgerStore.open(at: url)
+            let restored = try await next.snapshot(on: day(8))
+            #expect(restored.creditAccounts.map(\.billedFen) == [1680, 1000])
+            #expect(restored.accounts.map(\.balanceFen) == [10_000, 19_320])
+            #expect(restored.creditDebtFen == 2680 && restored.cashFen == 29_320)
+            #expect(restored.todayExpenseFen == 3360)
+            try await next.close()
+        }
+    }
 }
