@@ -26,6 +26,11 @@ struct EntryDraft: Equatable, Sendable {
 }
 
 struct LedgerEntry: Identifiable, Sendable {
+    struct WishLink: Sendable {
+        let id: String
+        let name: String
+    }
+
     struct BillLink: Sendable {
         let id: String
         let name: String
@@ -44,6 +49,7 @@ struct LedgerEntry: Identifiable, Sendable {
     let originalExpenseID: String?
     let refundedFen: Int64
     let historical: Bool
+    var linkedWish: WishLink?
 
     var kind: EntryKind { draft.kind }
     var amountFen: Int64 { draft.amountFen }
@@ -51,6 +57,11 @@ struct LedgerEntry: Identifiable, Sendable {
     var channel: String? { draft.channel }
     var category: String? { draft.category }
     var isReversed: Bool { reversedAt != nil }
+
+    func canCompleteWish(priceFen: Int64) -> Bool {
+        kind == .expense && amountFen == priceFen && !isReversed && !historical && refundedFen == 0
+            && linkedBill == nil && linkedWish == nil
+    }
 }
 
 struct LedgerSnapshot: Sendable {

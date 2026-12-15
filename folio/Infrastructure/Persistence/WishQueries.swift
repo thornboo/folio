@@ -24,7 +24,8 @@ enum WishQueries {
         let rows = try Row.fetchAll(
             db,
             sql: """
-                SELECT g.*, coalesce(r.reserved_minor,0) AS reserved, w.transaction_id, coalesce(w.converted_minor,0) AS converted
+                SELECT g.*, coalesce(r.reserved_minor,0) AS reserved, w.transaction_id,
+                       coalesce(w.released_minor,0) AS released, coalesce(w.converted_minor,0) AS converted
                 FROM goals g LEFT JOIN v_reserves r ON r.goal_id=g.id
                 LEFT JOIN goal_purchases w ON w.goal_id=g.id AND w.unlinked_by IS NULL
                 WHERE ? IS NULL OR g.id=? ORDER BY g.rowid DESC
@@ -44,7 +45,8 @@ enum WishQueries {
                 coolingUntil: until.map { Date(timeIntervalSince1970: TimeInterval($0)) })
             return Wish(
                 id: id, draft: draft, status: status, reservedFen: reserved, revision: row["revision"],
-                purchaseID: row["transaction_id"], convertedFen: row["converted"], changes: changes[id] ?? [])
+                purchaseID: row["transaction_id"], releasedFen: row["released"],
+                convertedFen: row["converted"], changes: changes[id] ?? [])
         }.sorted(by: Wish.ordered)
     }
 

@@ -55,6 +55,33 @@ struct BackupSafetyTests {
         }
     }
 
+    @Test func aClosedWishLinkRequiresItsCompensatingSavingsMovement() async throws {
+        try await withFolder { folder in
+            let file = folder.appending(path: "ledger.sqlite")
+            let store = try await LedgerStore.open(at: file)
+            let bank = try await store.addAccount(name: "工资卡", kind: .bank, openingFen: 10_000)
+            try await store.addWish(.init(name: "图书", targetFen: 1000))
+            let watching = try #require(try await store.snapshot().wishes.first)
+            try await store.adjustWish(watching, by: 500)
+            let wish = try #require(try await store.snapshot().wishes.first)
+            try await store.recordWishPurchase(wish, from: bank, amountFen: 1000)
+            let encrypted = try await LedgerBackup.export(store, password: password)
+            try await store.close()
+            let staging = folder.appending(path: "staging.sqlite")
+            try BackupCipher.open(encrypted, password: password).dropFirst(8).write(to: staging)
+            try execute(
+                """
+                INSERT INTO operations(id,actor,action,created_at) VALUES ('detached','user','plan',1);
+                UPDATE goal_purchases SET unlinked_by='detached';
+                UPDATE goals SET status='saving',revision=revision+1;
+                """, in: staging)
+            let tampered = try encryptDatabase(staging)
+            await #expect(throws: BackupError.invalid) {
+                try await LedgerBackup.preview(tampered, password: password)
+            }
+        }
+    }
+
     @Test func authenticatedInvalidLedgersCannotReplaceAnyData() async throws {
         try await withFolder { folder in
             let file = folder.appending(path: "ledger.sqlite")
@@ -75,6 +102,14 @@ struct BackupSafetyTests {
                     .invalid
                 ),
                 ("CREATE TABLE foreign_data(id TEXT)", .invalid),
+                (
+                    "INSERT INTO goals(id,name,target_minor,status,revision) VALUES ('orphan','耳机',100,'achieved',1)",
+                    .invalid
+                ),
+                (
+                    "INSERT INTO goals(id,name,target_minor,cooling_until) VALUES ('bad','耳机',100,9223372036854775807)",
+                    .invalid
+                ),
                 (
                     """
                     INSERT INTO operations(id,actor,action,created_at) VALUES ('batch','user','import',1);

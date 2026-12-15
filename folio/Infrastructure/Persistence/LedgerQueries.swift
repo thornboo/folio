@@ -76,6 +76,7 @@ enum ManualJournal {
                    dst.id AS destination_id, dst.name AS destination_name,
                    c.name AS category, undo.occurred_at AS reversed_at, item.statement_id,
                    bill.id AS bill_id, bill.name AS bill_name, bill.due_on AS bill_due,
+                   g.id AS wish_id, g.name AS wish_name,
                    t.related_id, \(returnedAmount) AS refunded_minor, t.business_day < src.known_from AS historical
             FROM transactions t
             JOIN operations o ON o.id = t.operation_id AND o.actor = 'user' AND o.action = 'record'
@@ -89,6 +90,8 @@ enum ManualJournal {
                                                           WHEN t.kind = 'expense' THEN t.id END
             LEFT JOIN posting_details d ON d.posting_id = CASE WHEN t.kind = 'income' THEN credit.id ELSE debit.id END
             LEFT JOIN categories c ON c.id = d.category_id
+            LEFT JOIN goal_purchases w ON w.transaction_id=t.id AND w.unlinked_by IS NULL
+            LEFT JOIN goals g ON g.id=w.goal_id
             LEFT JOIN cash_commitments bill ON bill.id = (
                 SELECT min(id) FROM cash_commitments WHERE settled_by=t.id AND direction='out'
             )
@@ -119,7 +122,8 @@ enum ManualJournal {
                 linkedBill: (row["bill_id"] as String?).map {
                     .init(id: $0, name: row["bill_name"], dueOn: row["bill_due"])
                 }, originalExpenseID: row["related_id"], refundedFen: row["refunded_minor"],
-                historical: row["historical"] ?? false)
+                historical: row["historical"] ?? false,
+                linkedWish: (row["wish_id"] as String?).map { .init(id: $0, name: row["wish_name"]) })
         }
     }
 }

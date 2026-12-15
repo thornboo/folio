@@ -108,6 +108,13 @@ extension LedgerCommand {
                 DELETE FROM installments WHERE id=? AND plan_id=? AND statement_id IS NULL
                 """, arguments: [original.id, original.id])
         guard db.changesCount == 1 else { throw CreditError.billedPurchase }
+        // An empty plan with a settled reserve still owns immutable movement history.
+        if let held = try Int64.fetchOne(
+            db, sql: "SELECT reserved_minor FROM v_reserves WHERE plan_id=?", arguments: [original.id])
+        {
+            guard held == 0 else { throw LedgerError.inconsistentData }
+            return
+        }
         try db.execute(sql: "DELETE FROM debt_plans WHERE id=? AND origin_id=?", arguments: [original.id, original.id])
         guard db.changesCount == 1 else { throw LedgerError.inconsistentData }
     }

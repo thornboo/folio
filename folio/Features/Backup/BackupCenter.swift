@@ -51,7 +51,7 @@ struct BackupCenter: View {
                 Text(
                     snapshot == nil
                         ? "将从备份创建可用的账本。无法打开的原文件会留在本机。"
-                        : "备份包含账户、交易、信用账单、资金计划和导入记录。金额隐藏和小额消费阈值沿用本机设置。")
+                        : "备份包含账户、交易、信用账单、资金计划、心愿单和导入记录。金额隐藏和小额消费阈值沿用本机设置。")
             }
             if !copies.isEmpty { localRecovery }
             Section {

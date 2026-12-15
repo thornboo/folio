@@ -38,7 +38,7 @@ struct FolioApp: App {
             .alert("账本已恢复", isPresented: $restored) {
                 Button("好", role: .cancel) {}
             } message: {
-                Text("已重新载入账户、交易和资金计划。")
+                Text("已重新载入账户、交易、资金计划和心愿单。")
             }
             .environment(session)
             .defaultAppStorage(session.preferences)

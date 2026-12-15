@@ -49,6 +49,7 @@ extension LedgerStore {
             guard let entry = try ManualJournal.entries(db, id: entryID).first, !entry.isReversed,
                 entry.kind == .expense, entry.amountFen == bill.amountFen
             else { throw PlanningError.unmatchedExpense }
+            guard entry.linkedWish == nil else { throw WishError.linked }
             try command.settleBill(db, billID: bill.id, entryID: entryID)
         }
     }

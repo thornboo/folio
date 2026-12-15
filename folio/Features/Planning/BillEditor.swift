@@ -65,6 +65,7 @@ struct BillSettlement: View {
         self.snapshot = snapshot
         matches = snapshot.entries.filter {
             $0.kind == .expense && $0.amountFen == bill.amountFen && !$0.isReversed && $0.linkedBill == nil
+                && $0.linkedWish == nil
         }
         _linking = State(initialValue: !matches.isEmpty)
         let preferred = snapshot.accounts.first { $0.id == bill.accountID }

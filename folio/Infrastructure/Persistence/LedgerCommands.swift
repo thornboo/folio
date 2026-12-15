@@ -61,7 +61,9 @@ extension LedgerStore {
                         SELECT entity_id FROM change_log WHERE operation_id=? AND entity='cash_commitments'
                         AND field='settled_by' AND new_value=?
                         """, arguments: [command.id, command.id])
-                guard originalBill == bill?.id,
+                let wishPurchase = try String.fetchOne(
+                    db, sql: "SELECT goal_id FROM goal_purchases WHERE operation_id=?", arguments: [command.id])
+                guard originalBill == bill?.id, wishPurchase == nil,
                     let existing = try ManualJournal.entries(db, id: command.id).first, existing.draft == input,
                     date == nil || Int64(existing.occurredAt.timeIntervalSince1970) == command.seconds
                 else {
@@ -165,6 +167,10 @@ extension LedgerStore {
         try command.start(db, action: "undo", undoOf: original.id)
         try command.reopenSources(db, transactionID: original.id)
         if original.kind == .expense {
+            guard original.statementID == nil else { throw CreditError.billedPurchase }
+            if let wish = original.linkedWish {
+                try command.reopenWish(db, goal: wish.id, purchase: original.id)
+            }
             try command.cancelUnbilledIfNeeded(db, original: original)
             try command.reopenBill(db, entryID: original.id)
         }

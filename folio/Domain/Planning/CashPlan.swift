@@ -94,10 +94,18 @@ struct CashPlan: Sendable {
         let payerGap: FundingGap?
     }
 
-    func simulate(amountFen: Int64, credit: CreditAccount? = nil) throws -> Trial {
-        guard amountFen > 0 else { throw PlanningError.invalidAmount }
+    func simulate(
+        amountFen: Int64, credit: CreditAccount? = nil, applyingWishFen: Int64 = 0, cashAccountID: String? = nil
+    ) throws -> Trial {
+        guard amountFen > 0, applyingWishFen >= 0, applyingWishFen <= inputs.wishesFen else {
+            throw PlanningError.invalidAmount
+        }
         guard projection != nil, let cash = inputs.cashFen else { throw PlanningError.unavailable }
+        guard credit == nil || cashAccountID == nil else { throw LedgerError.invalidAccount }
         var simulation = inputs
+        var insufficient = credit == nil && amountFen > cash
+        // The whole earmark leaves the wish, even if the actual purchase costs less.
+        simulation.wishesFen -= applyingWishFen
         var due: String?
         var payerGap: FundingGap?
         if let credit {
@@ -119,16 +127,31 @@ struct CashPlan: Sendable {
             simulation.debts.append(
                 .init(
                     id: "trial.\(credit.id)", policy: settings.reserveFutureCredit ? .fullPrincipal : .currentPeriod,
-                    installments: [.init(sequence: 1, dueInWindow: window.includes(day), principalFen: amountFen)]))
+                    installments: [.init(sequence: 1, dueInWindow: window.includes(day), principalFen: amountFen)],
+                    earmarkedFen: min(amountFen, applyingWishFen)))
         } else {
             let (after, overflow) = cash.subtractingReportingOverflow(amountFen)
             guard !overflow else { throw SpendingPlan.Failure.amountOverflow }
             simulation.cashFen = after
+            if let cashAccountID {
+                guard let payer = accounts.first(where: { $0.id == cashAccountID }) else {
+                    throw LedgerError.invalidAccount
+                }
+                insufficient = amountFen > payer.availableToPayFen
+                if !insufficient {
+                    let remaining = LedgerAccount(
+                        id: payer.id, name: payer.name, kind: payer.kind, balanceFen: payer.balanceFen - amountFen,
+                        heldFen: payer.heldFen, openingDay: payer.openingDay)
+                    payerGap = try Self.fundingGaps(
+                        accounts: [remaining], bills: dueBills, payments: payments.filter { window.includes($0.dueOn) }
+                    ).first
+                }
+            }
         }
         let result = try simulation.project()
         return Trial(
             projection: result, dailyFen: max(0, result.discretionaryFen) / Int64(window.days), dueOn: due,
-            insufficientCash: credit == nil && amountFen > cash,
+            insufficientCash: insufficient,
             exceedsLimit: credit?.availableFen.map { amountFen > $0 } ?? false, payerGap: payerGap)
     }
 }

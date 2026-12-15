@@ -70,6 +70,7 @@ struct Wish: Identifiable, Equatable, Sendable {
     let reservedFen: Int64
     let revision: Int64
     let purchaseID: String?
+    let releasedFen: Int64
     let convertedFen: Int64
     let changes: [Change]
 
@@ -99,4 +100,5 @@ struct Wish: Identifiable, Equatable, Sendable {
 enum WishError: Error, Equatable {
     case invalidName, invalidAmount, invalidDate, invalidLink, longNote, stale, closed, paused
     case overTarget, overReserved, insufficientRoom, noProjection, cooling, invalidPurchase, linked, allocationChanged
+    case repaymentUsed
 }
