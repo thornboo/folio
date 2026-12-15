@@ -126,6 +126,16 @@ private struct WishRow: View {
     let hidden: Bool
     private var saving: Bool { wish.status == .saving || wish.status == .paused }
 
+    @ViewBuilder private var status: some View {
+        if wish.status == .watching {
+            Text("优先级 · \(wish.draft.priority.title)")
+        } else if saving && !hidden && wish.status != .paused && !wish.funded {
+            Text("已攒 \(Yuan.format(wish.reservedFen))")
+        } else {
+            Text(wish.label(hidden: hidden))
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
             HStack {
@@ -144,14 +154,16 @@ private struct WishRow: View {
                     .accessibilityLabel("攒钱进度")
             }
             HStack(spacing: 6) {
-                if wish.cooling(at: Date()) {
-                    Label("冷静期", systemImage: "hourglass")
-                } else if wish.status == .watching {
-                    Text("优先级 · \(wish.draft.priority.title)")
-                } else if saving && !hidden && wish.status != .paused && !wish.funded {
-                    Text("已攒 \(Yuan.format(wish.reservedFen))")
+                if wish.status.isOpen, let end = wish.draft.coolingUntil {
+                    TimelineView(.explicit([Date(), end].sorted())) { context in
+                        if wish.cooling(at: context.date) {
+                            Label("冷静期", systemImage: "hourglass")
+                        } else {
+                            status
+                        }
+                    }
                 } else {
-                    Text(wish.label(hidden: hidden))
+                    status
                 }
                 if let day = wish.draft.targetDay, wish.status.isOpen { Text("· \(day)") }
                 Spacer()

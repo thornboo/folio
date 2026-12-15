@@ -220,7 +220,7 @@ struct EntryDetail: View {
                     Section {
                         Button("撤销这笔账单", role: .destructive) { confirming = true }
                             .accessibilityIdentifier("detail.undo")
-                            .disabled(session.saving)
+                            .disabled(session.saving || hidden)
                             .confirmationDialog("撤销这笔账单？", isPresented: $confirming, titleVisibility: .visible) {
                                 Button("确认撤销", role: .destructive) { reverse() }
                                 Button("取消", role: .cancel) {}
