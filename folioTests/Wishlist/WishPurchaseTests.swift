@@ -195,4 +195,53 @@ struct WishPurchaseTests {
             try await reopened.close()
         }
     }
+
+    @Test func laterWalletAndBankEvidenceAndRefundPreserveOneWishPurchase() async throws {
+        try await withWish { store, bank, wish, file in
+            func document(_ row: String, source: StatementSource = .alipay) throws -> StatementDocument {
+                let csv = "交易时间,商户,收支,金额,支付方式,交易状态,流水号\n" + row
+                return try StatementReader.decode(Data(csv.utf8), format: "csv", preferredSource: source)
+            }
+            let wallet = try document("2025-01-02 09:00:00,耳机店,支出,1200.00,工资卡,成功,SALE-01")
+            let day = try #require(wallet.lines.first?.date)
+            let id = try await store.recordWishPurchase(
+                wish, from: bank, amountFen: 120_000, channel: "支付宝", date: day)
+            let review = try await store.previewImport(wallet)
+            #expect(review.reviewCount == 1 && review.newCount == 0)
+            try await store.commitImport(review)
+            let evidence = try #require(try await store.snapshot().imports.pending.first)
+            try await store.resolveImport(evidence, as: .match(id))
+            let bankFile = try document("2025-01-02 09:00:20,耳机店,支出,1200.00,工资卡,成功,BANK-01", source: .bank)
+            let support = try await store.previewImport(bankFile)
+            #expect(support.matchedCount == 1 && support.newCount == 0)
+            try await store.commitImport(support)
+            let linked = try await store.snapshot(on: day)
+            #expect(linked.entries.map(\.id) == [id] && linked.imports.linked[id]?.count == 2)
+            #expect(linked.todayExpenseFen == 120_000 && linked.cashFen == 380_000)
+            let refund = try document("2025-01-03 09:00:00,耳机店退款,收入,200.00,工资卡,退款成功,REFUND-01")
+            let batch = try await store.commitImport(store.previewImport(refund))
+            let pending = try #require(try await store.snapshot().imports.pending.first)
+            try await store.resolveImport(pending, as: .refund(expense: id))
+            let returned = try await store.snapshot(on: day)
+            #expect(returned.todayExpenseFen == 100_000 && returned.cashFen == 400_000)
+            #expect(returned.entries.first { $0.id == id }?.refundedFen == 20_000)
+            #expect(returned.wishes.first?.status == .achieved && returned.plan.wishesFen == 0)
+            await #expect(throws: LedgerError.dependentRefund) { try await store.reverse(transactionID: id) }
+            let password = UUID().uuidString
+            let backup = try await LedgerBackup.export(store, password: password)
+            try await store.undoImport(batch)
+            try await store.reverse(transactionID: id)
+            #expect(try await store.snapshot().plan.wishesFen == 60_000)
+            try await LedgerBackup.restore(
+                backup, password: password, to: store, recovery: RecoveryVault(ledgerFile: file))
+            let restored = try await store.snapshot(on: day)
+            #expect(restored.imports.linked[id]?.count == 2 && restored.todayExpenseFen == 100_000)
+            let bought = try #require(restored.wishes.first)
+            try await store.unlinkWish(bought)
+            let reopened = try await store.snapshot(on: day)
+            #expect(reopened.cashFen == 400_000 && reopened.todayExpenseFen == 100_000)
+            #expect(reopened.wishes.first?.reservedFen == 60_000 && reopened.entries.count == 2)
+            #expect(try await store.previewImport(wallet).duplicates == 1)
+        }
+    }
 }
