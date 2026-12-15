@@ -366,6 +366,13 @@ final class FolioUITests: XCTestCase {
         XCTAssertTrue(app.buttons["home.plan"].waitForExistence(timeout: 5))
     }
 
+    private func tapDetailAction(_ identifier: String, in app: XCUIApplication) {
+        XCTAssertTrue(app.navigationBars["账单详情"].waitForExistence(timeout: 5))
+        let action = app.buttons[identifier]
+        if !action.exists || !action.isHittable { app.swipeUp() }
+        tap(action)
+    }
+
     func testPlanTrialAndRecurringBill() throws {
         let app = launch()
         addAccount(app, name: "工资卡", balance: "10000")
@@ -378,6 +385,9 @@ final class FolioUITests: XCTestCase {
         let payday = try XCTUnwrap(calendar.date(byAdding: .day, value: 25, to: Date()))
         input(String(calendar.component(.day, from: payday)), in: app.textFields["plan.day"])
         input("3000", in: app.textFields["plan.emergency"])
+        finishEditing(app)
+        tap(app.buttons["按天"])
+        input("70", in: app.textFields["plan.living"])
         finishEditing(app)
         capture(app, "23-PlanSettings")
         save(app)
@@ -398,6 +408,7 @@ final class FolioUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["trial.daily"].label.contains("¥60.00"))
         let keyboard = app.buttons["trial.keyboard"]
         if keyboard.exists && keyboard.isHittable { tap(keyboard) }
+        XCTAssertTrue(app.staticTexts["基本生活费还差 ¥250.00。"].waitForExistence(timeout: 5))
         tap(app.buttons["trial.method"])
         tap(app.buttons["花呗"])
         expectText("¥1,500.00", for: app.staticTexts["trial.left"])
@@ -429,7 +440,7 @@ final class FolioUITests: XCTestCase {
         expectText("¥5,000.00", for: app.staticTexts["home.cash"])
         expectText("¥2,000.00", for: free)
         tap(app.buttons["entry.active"])
-        tap(app.buttons["detail.undo"])
+        tapDetailAction("detail.undo", in: app)
         tap(app.buttons["确认撤销"])
         expectText("¥10,000.00", for: app.staticTexts["home.cash"])
         expectText("¥2,000.00", for: free)
@@ -461,7 +472,7 @@ final class FolioUITests: XCTestCase {
         expectText("¥5,000.00", for: app.staticTexts["home.spent"])
         XCTAssertEqual(app.buttons.matching(identifier: "entry.active").count, 1)
         tap(app.buttons["entry.active"])
-        tap(app.buttons["detail.unlink"])
+        tapDetailAction("detail.unlink", in: app)
         tap(app.buttons["确认解除"])
         expectText("−¥1,000.00", for: app.staticTexts["home.discretionary"])
         expectText("¥4,000.00", for: app.staticTexts["home.cash"])

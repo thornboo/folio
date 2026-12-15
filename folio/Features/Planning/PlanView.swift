@@ -29,9 +29,6 @@ struct PlanView: View {
                     }
                 }
             }
-            if let projection = plan.projection {
-                breakdown(projection)
-            }
             Section {
                 Button {
                     present(.addBill)
@@ -48,6 +45,9 @@ struct PlanView: View {
                     Text("未出账的还款日按账户设置估算，确认出账后按实际账单更新。")
                 }
             }
+            if let projection = plan.projection {
+                breakdown(projection)
+            }
             if !later.isEmpty {
                 Section {
                     ForEach(later) { item in row(item) }
@@ -61,6 +61,10 @@ struct PlanView: View {
                 Section {
                     line("剩余基本生活费", amount: cost)
                     line("还可额外安排", amount: available, emphasis: true)
+                    if !hidden, let gap = plan.projection?.livingShortfallFen, gap > 0 {
+                        Label("基本生活费还差 \(Yuan.format(gap))。", systemImage: "exclamationmark.triangle")
+                            .font(.subheadline).foregroundStyle(Color.planWarning)
+                    }
                 } header: {
                     Text("额外安排")
                 } footer: {

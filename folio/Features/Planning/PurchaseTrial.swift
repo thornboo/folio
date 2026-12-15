@@ -74,6 +74,12 @@ struct PurchaseTrial: View {
             }.padding(.vertical, 5)
             if trial.insufficientCash { warning("这笔金额超过当前可用现金。") }
             if trial.exceedsLimit { warning("这笔金额超过该账户记录的可用额度。") }
+            if let gap = trial.payerGap {
+                warning("买后本期还款账户「\(gap.name)」还差 \(Yuan.format(gap.amountFen))。")
+            }
+            if let gap = after.livingShortfallFen, gap > 0 {
+                warning("基本生活费还差 \(Yuan.format(gap))。")
+            }
             if let due = trial.dueOn {
                 LabeledContent("预计还款日", value: due)
                 if !plan.window.includes(due) && !plan.settings.reserveFutureCredit {

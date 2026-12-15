@@ -8,6 +8,7 @@ struct CashPlan: Sendable {
     let projection: SpendingPlan.Projection?
     let issue: PlanningError?
     private let inputs: SpendingPlan
+    private let accounts: [LedgerAccount]
 
     var fixedPaymentsFen: Int64 { inputs.fixedPaymentsFen }
     var wishesFen: Int64 { inputs.wishesFen }
@@ -24,6 +25,7 @@ struct CashPlan: Sendable {
     ) {
         self.window = window
         self.settings = settings
+        self.accounts = accounts
         self.bills = bills
         self.payments = payments
         var input = SpendingPlan(
@@ -89,6 +91,7 @@ struct CashPlan: Sendable {
         let dueOn: String?
         let insufficientCash: Bool
         let exceedsLimit: Bool
+        let payerGap: FundingGap?
     }
 
     func simulate(amountFen: Int64, credit: CreditAccount? = nil) throws -> Trial {
@@ -96,6 +99,7 @@ struct CashPlan: Sendable {
         guard projection != nil, let cash = inputs.cashFen else { throw PlanningError.unavailable }
         var simulation = inputs
         var due: String?
+        var payerGap: FundingGap?
         if let credit {
             guard
                 let close = CreditCycle.closingDay(
@@ -103,6 +107,15 @@ struct CashPlan: Sendable {
                 let day = CreditCycle.dueDay(for: close, paymentDay: credit.paymentDay)
             else { throw PlanningError.invalidDate }
             due = day
+            if let payer = credit.payFromID, window.includes(day) {
+                let purchase = CreditDue(
+                    id: "trial.\(credit.id)", name: credit.name, dueOn: day, payerID: payer, amountFen: amountFen,
+                    estimated: true, creditID: credit.id, statementID: nil)
+                payerGap = try Self.fundingGaps(
+                    accounts: accounts, bills: dueBills,
+                    payments: payments.filter { window.includes($0.dueOn) } + [purchase]
+                ).first { $0.id == payer }
+            }
             simulation.debts.append(
                 .init(
                     id: "trial.\(credit.id)", policy: settings.reserveFutureCredit ? .fullPrincipal : .currentPeriod,
@@ -116,6 +129,6 @@ struct CashPlan: Sendable {
         return Trial(
             projection: result, dailyFen: max(0, result.discretionaryFen) / Int64(window.days), dueOn: due,
             insufficientCash: credit == nil && amountFen > cash,
-            exceedsLimit: credit?.availableFen.map { amountFen > $0 } ?? false)
+            exceedsLimit: credit?.availableFen.map { amountFen > $0 } ?? false, payerGap: payerGap)
     }
 }

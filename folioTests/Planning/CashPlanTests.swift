@@ -75,4 +75,30 @@ struct CashPlanTests {
         #expect(result.gaps.first?.amountFen == 8_000)
         #expect(result.projection?.discretionaryFen == 92_000)
     }
+
+    @Test func trialDistinguishesExactlyEnoughFromShortAndChecksThePaymentCard() throws {
+        let period = try window()
+        let bank = LedgerAccount(
+            id: "bank", name: "日用卡", kind: .bank, balanceFen: 1000, heldFen: 0, openingDay: period.today)
+        let cash = LedgerAccount(
+            id: "cash", name: "钱包", kind: .wallet, balanceFen: 100_000, heldFen: 0, openingDay: period.today)
+        let card = CreditAccount(
+            id: "card", name: "信用卡", kind: .creditCard, openingDay: period.today, limitFen: nil,
+            statementDay: 8, paymentDay: 17, payFromID: bank.id, outstandingFen: 0, unbilledFen: 0, unbilled: [],
+            statements: [])
+        let plan = CashPlan(
+            window: period, settings: .init(dailyFloorFen: 4000), cashFen: 101_000, accounts: [bank, cash])
+        let exact = try plan.simulate(amountFen: 1000, credit: card)
+        #expect(exact.payerGap == nil && exact.projection.livingShortfallFen == 0)
+        #expect(exact.projection.availableToAllocateFen == 0)
+        let short = try plan.simulate(amountFen: 5000, credit: card)
+        #expect(short.projection.discretionaryFen == 96_000)
+        #expect(short.projection.livingShortfallFen == 4000)
+        #expect(short.payerGap?.amountFen == 4000 && short.payerGap?.firstShortDay == "2025-01-17")
+        #expect(plan.gaps.isEmpty && plan.projection?.discretionaryFen == 101_000)
+        let deferred = CashPlan(
+            window: try window(until: "2025-01-17"), settings: .init(), cashFen: 101_000, accounts: [bank, cash])
+        #expect(try deferred.simulate(amountFen: 5000, credit: card).payerGap == nil)
+        #expect(deferred.projection?.livingShortfallFen == nil)
+    }
 }

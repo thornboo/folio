@@ -34,6 +34,8 @@ struct SpendingPlan: Sendable {
         let discretionaryFen: Int64
         /// Nil when there is no confirmed living-cost floor. Never auto-allocate in that case.
         let availableToAllocateFen: Int64?
+        /// Uncovered living costs only. Any deficit on bills is shown separately.
+        let livingShortfallFen: Int64?
     }
 
     enum Failure: Error, Equatable {
@@ -75,7 +77,8 @@ struct SpendingPlan: Sendable {
             extraDebtReserveFen: extra,
             projectedCashFen: cashFen - commitments,
             discretionaryFen: discretionary,
-            availableToAllocateFen: remainingLivingCostFen.map { discretionary > $0 ? discretionary - $0 : 0 }
+            availableToAllocateFen: remainingLivingCostFen.map { discretionary > $0 ? discretionary - $0 : 0 },
+            livingShortfallFen: remainingLivingCostFen.map { max(0, $0 - max(0, discretionary)) }
         )
     }
 }
