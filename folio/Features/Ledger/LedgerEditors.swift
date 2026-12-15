@@ -5,6 +5,9 @@ struct EntryEditor: View {
     @FocusState private var focused: Field?
     let accounts: [LedgerAccount]
     let credits: [CreditAccount]
+    private let bills: [PlannedBill]
+    @AppStorage("maskAmounts") private var hidden = false
+    @State private var selectedBill: PlannedBill?
     @State private var kind: EntryKind = .expense
     @State private var amount = ""
     @State private var accountID: String
@@ -18,6 +21,7 @@ struct EntryEditor: View {
     init(snapshot: LedgerSnapshot, initialID: String? = nil) {
         accounts = snapshot.accounts
         credits = snapshot.creditAccounts
+        bills = snapshot.plan.bills
         let source = initialID ?? snapshot.accounts.first?.id ?? snapshot.creditAccounts.first?.id ?? ""
         _accountID = State(initialValue: source)
         _destination = State(initialValue: snapshot.accounts.first(where: { $0.id != source })?.id ?? "")
@@ -27,6 +31,11 @@ struct EntryEditor: View {
 
     private var card: CreditAccount? {
         credits.first(where: { $0.id == accountID })
+    }
+
+    private var matches: [PlannedBill] {
+        guard !hidden, kind == .expense, let fen = Yuan.parse(amount), fen > 0 else { return [] }
+        return bills.filter { $0.amountFen == fen }
     }
 
     private var valid: Bool {
@@ -46,6 +55,7 @@ struct EntryEditor: View {
                     .pickerStyle(.segmented)
                     .onChange(of: kind) {
                         focused = nil
+                        selectedBill = nil
                         category = ""
                         if kind != .expense, card != nil { accountID = accounts.first?.id ?? "" }
                     }
@@ -54,11 +64,44 @@ struct EntryEditor: View {
                 }
                 AmountInput(text: $amount, id: "entry.amount")
                     .focused($focused, equals: .amount)
+                    .onChange(of: amount) { selectedBill = nil }
                 TextField("商户或备注（选填）", text: $memo)
                     .focused($focused, equals: .memo)
                     .submitLabel(.done)
                     .onSubmit { focused = nil }
                     .accessibilityIdentifier("entry.memo")
+            }
+            if !matches.isEmpty {
+                Section {
+                    ForEach(matches) { bill in
+                        let active = selectedBill?.id == bill.id
+                        Button {
+                            focused = nil
+                            selectedBill = active ? nil : bill
+                        } label: {
+                            HStack {
+                                Image(systemName: active ? "checkmark.circle.fill" : "circle")
+                                    .foregroundStyle(active ? Color.blue : .secondary)
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text("同时结清「\(bill.name)」")
+                                    Text(
+                                        [bill.dueOn, accounts.first { $0.id == bill.accountID }?.name]
+                                            .compactMap { $0 }.joined(separator: " · ")
+                                    )
+                                    .font(.caption).foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                            }.contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("entry.bill.\(bill.name)")
+                        .accessibilityAddTraits(active ? .isSelected : [])
+                    }
+                } header: {
+                    Text("有同额待付")
+                } footer: {
+                    Text("确认是同一笔再勾选。保存后只记一次支出，使用下方的实际付款账户。")
+                }
             }
             Section {
                 Picker(kind == .transfer ? "转出账户" : "账户", selection: $accountID) {
@@ -121,7 +164,7 @@ struct EntryEditor: View {
                 kind: kind, amountFen: fen, accountID: accountID,
                 destinationID: kind == .transfer ? destination : nil,
                 channel: channel, memo: memo, category: kind == .transfer ? nil : category)
-            try await store.record(draft, requestID: request, date: date)
+            try await store.record(draft, requestID: request, date: date, settling: selectedBill)
         }
     }
 }

@@ -344,4 +344,36 @@ struct LedgerMigrationTests {
             await #expect(throws: LedgerStore.OpenError.self) { try await LedgerStore.open(at: file) }
         }
     }
+
+    @Test func interruptedLinkDoesNotLeaveAnExpenseOrCategoryBehind() async throws {
+        try await withFile { file in
+            let store = try await LedgerStore.open(at: file)
+            let bank = try await store.addAccount(name: "银行卡", kind: .bank, openingFen: 10_000)
+            try await store.addBill(name: "公交卡", amountFen: 2_000, dueOn: BusinessDay.local(Date()))
+            let snapshot = try await store.snapshot()
+            let bill = try #require(snapshot.plan.bills.first)
+            let start = try run("SELECT count(*) FROM operations", in: file)
+            _ = try run(
+                """
+                CREATE TRIGGER interrupt_link BEFORE UPDATE OF settled_by ON cash_commitments
+                WHEN NEW.settled_by IS NOT NULL
+                BEGIN SELECT RAISE(ABORT,'interrupted attachment'); END;
+                """, in: file)
+            let key = UUID()
+            let draft = EntryDraft(kind: .expense, amountFen: 2_000, accountID: bank, category: "交通")
+            await #expect(throws: (any Error).self) {
+                try await store.record(draft, requestID: key, settling: bill)
+            }
+            let after = try await store.snapshot()
+            #expect(after.cashFen == 10_000 && after.entries.isEmpty && after.plan.bills == [bill])
+            #expect(try run("SELECT count(*) FROM categories", in: file) == 0)
+            #expect(try run("SELECT count(*) FROM operations", in: file) == start)
+            _ = try run("DROP TRIGGER interrupt_link", in: file)
+            try await store.record(draft, requestID: key, settling: bill)
+            let retry = try await store.snapshot()
+            #expect(retry.plan.bills.isEmpty && retry.entries.count == 1 && retry.cashFen == 8_000)
+            #expect(retry.plan.projection?.discretionaryFen == 8_000)
+            try await store.close()
+        }
+    }
 }

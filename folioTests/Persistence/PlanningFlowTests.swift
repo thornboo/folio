@@ -313,4 +313,48 @@ struct PlanningFlowTests {
             try await store.close()
         }
     }
+
+    @Test func manualPaymentCanConfirmOneMatchingBillWithoutLosingTagsOrReusingAnOldConfirmation() async throws {
+        try await withLedger { store, url in
+            let start = try day(1)
+            let bank = try await store.addAccount(name: "银行", kind: .bank, openingFen: 500_000, date: start)
+            let rentID = try await store.addBill(name: "房租", amountFen: 70_000, dueOn: "2025-01-02", accountID: bank)
+            try await store.addBill(name: "车位", amountFen: 70_000, dueOn: "2025-01-02")
+            let before = try await store.snapshot(on: start)
+            let rent = try #require(before.plan.bills.first { $0.id == rentID })
+            let parking = try #require(before.plan.bills.first { $0.id != rentID })
+            let draft = EntryDraft(
+                kind: .expense, amountFen: 70_000, accountID: bank, channel: "支付宝", memo: "一月房租", category: "居住")
+            let key = UUID()
+            var bad = draft
+            bad.amountFen = 68_000
+            let wrong = bad
+            await #expect(throws: PlanningError.unmatchedExpense) {
+                try await store.record(wrong, requestID: key, date: start, settling: rent)
+            }
+            let tx = try await store.record(draft, requestID: key, date: start, settling: rent)
+            let paid = try await store.snapshot(on: start)
+            #expect(paid.plan.bills == [parking] && paid.entries.count == 1)
+            #expect(paid.cashFen == 430_000 && paid.entries.first?.draft == draft)
+            #expect(paid.plan.projection?.discretionaryFen == before.plan.projection?.discretionaryFen)
+            await #expect(throws: PlanningError.staleBill) {
+                try await store.record(draft, date: start, settling: rent)
+            }
+            try await store.close()
+            let reopened = try await LedgerStore.open(at: url)
+            try await reopened.unlinkBill(id: rent.id, from: tx)
+            let retry = try await reopened.record(draft, requestID: key, date: start, settling: rent)
+            #expect(retry == tx)
+            await #expect(throws: LedgerError.mismatchedRetry) {
+                try await reopened.record(draft, requestID: key, date: start, settling: parking)
+            }
+            await #expect(throws: LedgerError.mismatchedRetry) {
+                try await reopened.record(draft, requestID: key, date: start)
+            }
+            let unlinked = try await reopened.snapshot(on: start)
+            #expect(unlinked.entries.count == 1 && unlinked.entries.first?.linkedBill == nil)
+            #expect(unlinked.plan.bills.count == 2 && unlinked.cashFen == 430_000)
+            try await reopened.close()
+        }
+    }
 }

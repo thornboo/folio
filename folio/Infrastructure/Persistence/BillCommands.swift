@@ -34,27 +34,9 @@ extension LedgerStore {
     func payBill(_ bill: PlannedBill, from accountID: String, requestID: UUID = UUID(), date: Date? = nil) async throws
         -> String
     {
-        let command = try LedgerCommand(requestID, date: date ?? Date())
-        return try await queue.write { db in
-            let fields = bill.requestFields + [accountID, date == nil ? nil : String(command.seconds)]
-            guard try command.beginPlanChange(db, field: "payBill", values: fields, journal: true)
-            else { return command.id }
-            try command.prepareBill(db, bill: bill)
-            let kind = try command.checkAccount(accountID, in: db, allowCredit: true)
-            if !kind.isCredit {
-                guard let account = try Self.cashAccounts(db, matching: accountID).first,
-                    account.availableToPayFen >= bill.amountFen
-                else { throw PlanningError.insufficientBalance }
-            }
-            try command.beginJournal(db, kind: "expense", memo: bill.name)
-            try command.insertLine(db, account: accountID, amount: -bill.amountFen)
-            try command.insertLine(db, account: counterpart(db, kind: .expense), amount: bill.amountFen)
-            if kind.isCredit { try command.scheduleCredit(db, accountID: accountID, amount: bill.amountFen) }
-            try command.post(db)
-            if kind.isCredit { _ = try CreditQueries.account(accountID, in: db) }
-            try command.settleBill(db, billID: bill.id, entryID: command.id)
-            return command.id
-        }
+        try await record(
+            .init(kind: .expense, amountFen: bill.amountFen, accountID: accountID, memo: bill.name),
+            requestID: requestID, date: date, settling: bill)
     }
 
     func linkBill(_ bill: PlannedBill, to entryID: String, requestID: UUID = UUID()) async throws {
@@ -112,7 +94,7 @@ extension PlannedBill {
 
 extension LedgerCommand {
     /// Re-read the selected occurrence under the write lock. A stale sheet cannot pay a bill twice.
-    fileprivate func prepareBill(_ db: Database, bill: PlannedBill, materialize: Bool = true) throws {
+    func prepareBill(_ db: Database, bill: PlannedBill, materialize: Bool = true) throws {
         guard CreditCycle.date(bill.dueOn, timeZone: .gmt) != nil,
             try PlanningQueries.outstandingBills(db, before: bill.dueOn).contains(bill)
         else { throw PlanningError.staleBill }
@@ -125,7 +107,7 @@ extension LedgerCommand {
                 """, arguments: [bill.id, bill.name, bill.amountFen, bill.dueOn, bill.accountID, root])
     }
 
-    fileprivate func settleBill(_ db: Database, billID: String, entryID: String) throws {
+    func settleBill(_ db: Database, billID: String, entryID: String) throws {
         guard try Self.linkedBill(db, entryID: entryID) == nil else { throw PlanningError.linkedExpense }
         try db.execute(
             sql: """

@@ -512,4 +512,32 @@ final class FolioUITests: XCTestCase {
         expectText("¥9,300.00", for: app.staticTexts["home.discretionary"])
         XCTAssertFalse(warning.exists || app.buttons["home.next"].exists)
     }
+
+    func testConfirmMatchingBillFromNormalEntry() {
+        let app = launch()
+        addAccount(app, name: "记账卡", balance: "8000")
+        tap(app.buttons["home.plan"])
+        addRent(app)
+        returnHome(app)
+        expectText("¥3,000.00", for: app.staticTexts["home.discretionary"])
+        tap(app.buttons["home.newEntry"])
+        input("5000", in: app.textFields["entry.amount"])
+        finishEditing(app)
+        let match = app.buttons["entry.bill.房租"]
+        XCTAssertTrue(match.waitForExistence(timeout: 5))
+        XCTAssertFalse(match.isSelected)
+        tap(match)
+        XCTAssertTrue(match.isSelected)
+        capture(app, "32-ConfirmMatch")
+        input("本月租金", in: app.textFields["entry.memo"])
+        save(app)
+        expectText("¥3,000.00", for: app.staticTexts["home.cash"])
+        expectText("¥3,000.00", for: app.staticTexts["home.discretionary"])
+        expectText("¥5,000.00", for: app.staticTexts["home.spent"])
+        XCTAssertFalse(app.buttons["home.next"].exists)
+        XCTAssertEqual(app.buttons.matching(identifier: "entry.active").count, 1)
+        tap(app.buttons["entry.active"])
+        expectField("已关联待付", "房租", in: app)
+        expectField("备注", "本月租金", in: app)
+    }
 }

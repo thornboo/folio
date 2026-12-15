@@ -39,9 +39,14 @@ extension LedgerStore {
     }
 
     @discardableResult
-    func record(_ draft: EntryDraft, requestID: UUID = UUID(), date: Date? = nil) async throws -> String {
+    func record(_ draft: EntryDraft, requestID: UUID = UUID(), date: Date? = nil, settling bill: PlannedBill? = nil)
+        async throws -> String
+    {
         guard draft.kind != .repayment else { throw CreditError.invalidRepayment }
         guard draft.amountFen > 0 else { throw LedgerError.invalidAmount }
+        if let bill, draft.kind != .expense || draft.amountFen != bill.amountFen {
+            throw PlanningError.unmatchedExpense
+        }
         let command = try LedgerCommand(requestID, date: date ?? Date())
         let input = EntryDraft(
             kind: draft.kind, amountFen: draft.amountFen, accountID: draft.accountID,
@@ -49,7 +54,15 @@ extension LedgerStore {
             memo: cleaned(draft.memo), category: cleaned(draft.category))
         return try await queue.write { db in
             if try command.alreadyApplied(db) {
-                guard let existing = try ManualJournal.entries(db, id: command.id).first, existing.draft == input,
+                // Use the link made by this request, even if it has since been removed or reassigned.
+                let originalBill = try String.fetchOne(
+                    db,
+                    sql: """
+                        SELECT entity_id FROM change_log WHERE operation_id=? AND entity='cash_commitments'
+                        AND field='settled_by' AND new_value=?
+                        """, arguments: [command.id, command.id])
+                guard originalBill == bill?.id,
+                    let existing = try ManualJournal.entries(db, id: command.id).first, existing.draft == input,
                     date == nil || Int64(existing.occurredAt.timeIntervalSince1970) == command.seconds
                 else {
                     throw LedgerError.mismatchedRetry
@@ -57,6 +70,14 @@ extension LedgerStore {
                 return command.id
             }
             let funding = try command.checkAccount(input.accountID, in: db, allowCredit: input.kind == .expense)
+            if let bill {
+                try command.prepareBill(db, bill: bill)
+                if !funding.isCredit {
+                    guard let payer = try Self.cashAccounts(db, matching: input.accountID).first,
+                        payer.availableToPayFen >= input.amountFen
+                    else { throw PlanningError.insufficientBalance }
+                }
+            }
             try command.start(db, action: "record")
             try command.beginJournal(db, kind: input.kind.rawValue, channel: input.channel, memo: input.memo)
             switch input.kind {
@@ -86,6 +107,7 @@ extension LedgerStore {
             }
             try command.post(db)
             if funding.isCredit { _ = try CreditQueries.account(input.accountID, in: db) }
+            if let bill { try command.settleBill(db, billID: bill.id, entryID: command.id) }
             return command.id
         }
     }
