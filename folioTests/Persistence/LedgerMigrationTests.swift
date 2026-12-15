@@ -165,4 +165,37 @@ struct LedgerMigrationTests {
             try await store.close()
         }
     }
+
+    @Test func repaymentsExcludeOnlyActiveHoldsOnTheSelectedBank() async throws {
+        try await withFile { file in
+            let store = try await LedgerStore.open(at: file)
+            let bank = try await store.addAccount(name: "还款账户", kind: .bank, openingFen: 10_000)
+            try await store.addAccount(name: "备用金", kind: .cash, openingFen: 50_000)
+            let card = try await store.addCreditAccount(
+                name: "花呗", kind: .payLater, statementDay: 1, paymentDay: 10, openingDebtFen: 10_000)
+            let bill = try await store.closeStatement(accountID: card, closesOn: Date(), dueOn: Date())
+            _ = try run(
+                """
+                INSERT INTO holds(id,account_id,amount_minor,started_at,ended_at) VALUES
+                  ('active','\(bank)',2400,1,NULL),('ended','\(bank)',3000,1,2)
+                """, in: file)
+            let snapshot = try await store.snapshot()
+            #expect(snapshot.accounts.first?.balanceFen == 10_000)
+            #expect(snapshot.accounts.first?.availableToPayFen == 7600)
+            #expect(snapshot.cashFen == 57_600)
+            await #expect(throws: CreditError.insufficientFunds) {
+                try await store.repay(statementID: bill, from: bank, amountFen: 7601)
+            }
+            try await store.repay(statementID: bill, from: bank, amountFen: 7600)
+            let partial = try await store.snapshot()
+            #expect(partial.accounts.first?.availableToPayFen == 0)
+            #expect(partial.creditDebtFen == 2400 && partial.cashFen == 50_000)
+            _ = try run("UPDATE holds SET ended_at=3 WHERE id='active'", in: file)
+            try await store.repay(statementID: bill, from: bank, amountFen: 2400)
+            let paid = try await store.snapshot()
+            #expect(paid.creditDebtFen == 0 && paid.cashFen == 50_000)
+            #expect(paid.todayExpenseFen == 0)
+            try await store.close()
+        }
+    }
 }

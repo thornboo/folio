@@ -21,20 +21,11 @@ extension LedgerStore {
             let (card, statement) = try CreditQueries.statement(statementID, in: db)
             guard command.day >= statement.closesOn else { throw CreditError.invalidStatementDates }
             guard amountFen <= statement.remainingFen else { throw CreditError.invalidRepayment }
-            try command.checkAccount(accountID, in: db)
-            guard
-                let source = try Row.fetchOne(
-                    db,
-                    sql: """
-                        SELECT balance_minor, (SELECT COALESCE(sum(amount_minor),0) FROM holds
-                          WHERE account_id=b.account_id AND ended_at IS NULL) AS held
-                        FROM v_account_balances b WHERE account_id=? AND is_spendable=1
-                        """, arguments: [accountID]), let balance: Int64 = source["balance_minor"]
-            else {
+            guard let source = try Self.cashAccounts(db, matching: accountID).first else {
                 throw CreditError.invalidPayer
             }
-            let held: Int64 = source["held"]
-            guard balance >= held, balance - held >= amountFen else { throw CreditError.insufficientFunds }
+            guard command.day >= source.openingDay else { throw LedgerError.beforeOpening }
+            guard amountFen <= source.availableToPayFen else { throw CreditError.insufficientFunds }
 
             try command.start(db, action: "record")
             try command.beginJournal(db, kind: "repayment")

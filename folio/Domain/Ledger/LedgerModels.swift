@@ -5,7 +5,10 @@ struct LedgerAccount: Identifiable, Sendable {
     let name: String
     let kind: AccountKind
     let balanceFen: Int64
+    let heldFen: Int64
     let openingDay: String
+
+    var availableToPayFen: Int64 { balanceFen > heldFen ? balanceFen - heldFen : 0 }
 }
 
 enum EntryKind: String, Sendable, CaseIterable {

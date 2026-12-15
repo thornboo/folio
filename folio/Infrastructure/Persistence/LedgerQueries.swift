@@ -6,28 +6,35 @@ extension LedgerStore {
     func snapshot(on date: Date = Date()) async throws -> LedgerSnapshot {
         let today = BusinessDay.local(date)
         return try await queue.read { db in
-            let accounts = try Row.fetchAll(
-                db,
-                sql: """
-                    SELECT a.id, a.name, a.kind, a.known_from, b.balance_minor
-                    FROM accounts a JOIN v_account_balances b ON b.account_id = a.id
-                    WHERE a.archived_at IS NULL AND a.is_spendable = 1
-                    ORDER BY a.rowid
-                    """
-            ).map { row -> LedgerAccount in
-                guard let kind = AccountKind(rawValue: row["kind"]),
-                    let balance: Int64 = row["balance_minor"], let day: String = row["known_from"]
-                else {
-                    throw LedgerError.inconsistentData
-                }
-                return LedgerAccount(id: row["id"], name: row["name"], kind: kind, balanceFen: balance, openingDay: day)
-            }
+            let accounts = try Self.cashAccounts(db)
             let cash = try Int64.fetchOne(db, sql: "SELECT cash_minor FROM v_available_cash")
             let entries = try ManualJournal.entries(db)
             let expenses = try ManualJournal.spending(db, on: today)
             return LedgerSnapshot(
                 accounts: accounts, creditAccounts: try CreditQueries.accounts(db), entries: entries, cashFen: cash,
                 todayExpenseFen: expenses)
+        }
+    }
+
+    /// The payment form and the write transaction must agree on funds held by this account.
+    static func cashAccounts(_ db: Database, matching id: String? = nil) throws -> [LedgerAccount] {
+        try Row.fetchAll(
+            db,
+            sql: """
+                SELECT a.id, a.name, a.kind, a.known_from, b.balance_minor,
+                       (SELECT COALESCE(sum(amount_minor),0) FROM holds
+                        WHERE account_id=a.id AND ended_at IS NULL) AS held
+                FROM accounts a JOIN v_account_balances b ON b.account_id = a.id
+                WHERE a.archived_at IS NULL AND a.is_spendable=1 AND (? IS NULL OR a.id=?)
+                ORDER BY a.rowid
+                """, arguments: [id, id]
+        ).map { row in
+            guard let kind = AccountKind(rawValue: row["kind"]),
+                let balance: Int64 = row["balance_minor"], let day: String = row["known_from"]
+            else { throw LedgerError.inconsistentData }
+            return LedgerAccount(
+                id: row["id"], name: row["name"], kind: kind, balanceFen: balance, heldFen: row["held"], openingDay: day
+            )
         }
     }
 }

@@ -129,7 +129,7 @@ struct RepaymentEditor: View {
     private var amount: Int64 { Yuan.parse(value) ?? 0 }
     private var valid: Bool {
         guard let payer else { return false }
-        return amount > 0 && amount <= bill.remainingFen && amount <= payer.balanceFen
+        return amount > 0 && amount <= bill.remainingFen && amount <= payer.availableToPayFen
             && BusinessDay.local(date) >= max(bill.closesOn, payer.openingDay)
     }
 
@@ -145,8 +145,9 @@ struct RepaymentEditor: View {
             } footer: {
                 if amount > bill.remainingFen {
                     Text("金额超过本期剩余应还。").foregroundStyle(.red)
-                } else if amount > 0 {
+                } else if valid {
                     Text("登记后本期剩余应还 \(Yuan.format(bill.remainingFen - amount))")
+                        .accessibilityIdentifier("payment.preview")
                 }
             }
             Section {
@@ -156,7 +157,12 @@ struct RepaymentEditor: View {
                 }.accessibilityIdentifier("payment.payer")
                 if let payer {
                     LabeledContent("账户余额", value: Yuan.format(payer.balanceFen))
-                    if amount > payer.balanceFen { Text("还款账户余额不足。").font(.footnote).foregroundStyle(.red) }
+                    if payer.heldFen > 0 {
+                        LabeledContent("扣除冻结款后可还", value: Yuan.format(payer.availableToPayFen))
+                    }
+                    if amount > payer.availableToPayFen {
+                        Text("还款账户余额不足。").font(.footnote).foregroundStyle(.red)
+                    }
                 }
                 DatePicker("还款时间", selection: $date, in: ...Date()).accessibilityIdentifier("payment.date")
             } footer: {
