@@ -99,6 +99,7 @@
 		D980BBA8558E520DD47EC790 /* CashPlan.swift in Sources */ = {isa = PBXBuildFile; fileRef = ABD74A6625B7388F1488E537 /* CashPlan.swift */; };
 		D9D2AA89D8D38EB8E2FF672B /* SpendingPlan.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A4A00A94930A752CF21CF75 /* SpendingPlan.swift */; };
 		DAA6BBF8DDF3FB5E24953CB5 /* BillCommands.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3439E924309907E85802C61 /* BillCommands.swift */; };
+		DCD34914AEEE58CB37C8CEB7 /* 005_wishlist.sql in Resources */ = {isa = PBXBuildFile; fileRef = DF647FD73A6161AA9AF32131 /* 005_wishlist.sql */; };
 		DCE32F6E17A99C9908B92474 /* AccountEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = D59E57973B94D1FE7C4C923C /* AccountEditor.swift */; };
 		DDEC7368D73F8F9F637AFC95 /* ImportPreviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 825EC76A4ACFD5A71A4E585B /* ImportPreviewView.swift */; };
 		E3155D718E284F545E368DD2 /* BackupExportView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 208A04B9CC31B8A5A1E94216 /* BackupExportView.swift */; };
@@ -234,6 +235,7 @@
 		DCF1E91DD85859D793F9409E /* 04-unionpay.csv */ = {isa = PBXFileReference; path = "04-unionpay.csv"; sourceTree = "<group>"; };
 		DD3703976B0F5B3B6D6C5F95 /* PlanningModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlanningModels.swift; sourceTree = "<group>"; };
 		DE16C4442FA2C3B724D17F47 /* imports.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = imports.md; sourceTree = "<group>"; };
+		DF647FD73A6161AA9AF32131 /* 005_wishlist.sql */ = {isa = PBXFileReference; path = 005_wishlist.sql; sourceTree = "<group>"; };
 		DFCCB73B5B7DE36780992FA9 /* HistoryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryView.swift; sourceTree = "<group>"; };
 		E1DFEEC8D6CB83CA4707DAAD /* AmountTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AmountTests.swift; sourceTree = "<group>"; };
 		E7D0A53F4F792530D19A7C28 /* ImportAndReserveTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImportAndReserveTests.swift; sourceTree = "<group>"; };
@@ -583,6 +585,7 @@
 				6F6AC049CFEB05779760C22A /* 002_planning.sql */,
 				EB9A9CFCC1C1257CFD1F7AED /* 003_imports.sql */,
 				CEA90734B482464AB50AC60F /* 004_order_revisions.sql */,
+				DF647FD73A6161AA9AF32131 /* 005_wishlist.sql */,
 			);
 			path = Migrations;
 			sourceTree = "<group>";
@@ -705,6 +708,7 @@
 				16225EEF00F93E52EBC6D135 /* 002_planning.sql in Resources */,
 				E6BEE2E11193B426D4F9EA9E /* 003_imports.sql in Resources */,
 				53D59462CFA0C84C320EC1D9 /* 004_order_revisions.sql in Resources */,
+				DCD34914AEEE58CB37C8CEB7 /* 005_wishlist.sql in Resources */,
 				744C5431F2C6E7178ADE3E41 /* Assets.xcassets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

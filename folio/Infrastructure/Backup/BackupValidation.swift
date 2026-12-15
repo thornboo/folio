@@ -30,6 +30,7 @@ enum BackupValidation {
             try checkBalances(db)
             if version >= 2 { try checkScheduleSize(db) }
             if version >= 3 { try checkImportLinks(db) }
+            if version >= 5 { try checkWishLinks(db) }
             return version
         }
     }
@@ -65,6 +66,30 @@ enum BackupValidation {
         guard actual == reference,
             try migrator.appliedIdentifiers(db) == Set(LedgerStore.migrations.prefix(version))
         else { throw BackupError.invalid }
+    }
+
+    private static func checkWishLinks(_ db: Database) throws {
+        let invalid = try Row.fetchOne(
+            db,
+            sql: """
+                SELECT 1 FROM goal_purchases w JOIN goals g ON g.id=w.goal_id
+                JOIN transactions t ON t.id=w.transaction_id
+                JOIN operations o ON o.id=w.operation_id
+                WHERE t.kind<>'expense' OR o.actor<>'user'
+                   OR (w.unlinked_by IS NULL AND (g.status<>'achieved'
+                       OR EXISTS (SELECT 1 FROM cash_commitments b WHERE b.direction='out' AND b.settled_by=t.id)
+                       OR EXISTS (SELECT 1 FROM transactions r WHERE r.kind='reversal' AND r.related_id=t.id)))
+                   OR w.released_minor IS NOT coalesce((
+                        SELECT -r.amount_minor FROM reserve_events r
+                        WHERE r.operation_id=w.operation_id AND r.goal_id=g.id AND r.transaction_id=t.id
+                   ),0)
+                   OR w.converted_minor IS NOT coalesce((
+                        SELECT r.amount_minor FROM reserve_events r
+                        WHERE r.operation_id=w.operation_id AND r.plan_id=t.id AND r.transaction_id=t.id
+                   ),0)
+                LIMIT 1
+                """)
+        guard invalid == nil else { throw BackupError.invalid }
     }
 
     // Undo only owns expenses originally posted by that import. A detached observation may

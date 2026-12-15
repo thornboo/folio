@@ -2,6 +2,8 @@ import Foundation
 import SQLite3
 import Testing
 
+@testable import folio
+
 /// One private database per test, populated from the app's actual migration.
 final class TestDatabase {
     struct Failure: Error {
@@ -21,7 +23,7 @@ final class TestDatabase {
         }
         db = handle
         try execute("PRAGMA foreign_keys=ON; PRAGMA recursive_triggers=ON; BEGIN IMMEDIATE;")
-        for name in ["001_initial", "002_planning", "003_imports", "004_order_revisions"] {
+        for name in LedgerStore.migrations {
             let url = try #require(Bundle.main.url(forResource: name, withExtension: "sql"))
             try execute(String(contentsOf: url, encoding: .utf8))
         }

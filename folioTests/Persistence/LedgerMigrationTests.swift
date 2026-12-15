@@ -29,13 +29,13 @@ struct LedgerMigrationTests {
         try await withFile { file in
             let store = try await LedgerStore.open(at: file)
             try await store.close()
-            #expect(try run("PRAGMA user_version", in: file) == 4)
+            #expect(try run("PRAGMA user_version", in: file) == 5)
             #expect(try run("SELECT count(*) FROM accounts", in: file) == 0)
             _ = try run("INSERT INTO accounts(id,name,kind) VALUES ('a','A','wallet')", in: file)
             let next = try await LedgerStore.open(at: file)
             try await next.close()
             #expect(try run("SELECT count(*) FROM accounts WHERE id='a'", in: file) == 1)
-            #expect(try run("SELECT count(*) FROM grdb_migrations", in: file) == 4)
+            #expect(try run("SELECT count(*) FROM grdb_migrations", in: file) == 5)
             #expect(try run("SELECT count(*) FROM pragma_foreign_key_check", in: file) == 0)
         }
     }
@@ -53,7 +53,7 @@ struct LedgerMigrationTests {
             try await store.close()
             _ = try run("INSERT INTO grdb_migrations VALUES ('future')", in: file)
             await #expect(throws: LedgerStore.OpenError.self) { try await LedgerStore.open(at: file) }
-            #expect(try run("SELECT count(*) FROM grdb_migrations", in: file) == 5)
+            #expect(try run("SELECT count(*) FROM grdb_migrations", in: file) == 6)
         }
     }
 
@@ -237,7 +237,7 @@ struct LedgerMigrationTests {
             for _ in 0..<2 {
                 let store = try await LedgerStore.open(at: file)
                 try await store.close()
-                #expect(try run("PRAGMA user_version", in: file) == 4)
+                #expect(try run("PRAGMA user_version", in: file) == 5)
                 #expect(try run("SELECT amount_minor FROM source_events WHERE import_id IS NULL", in: file) == 1680)
                 #expect(try run("SELECT count(*) FROM pragma_foreign_key_check", in: file) == 0)
             }
@@ -252,8 +252,8 @@ struct LedgerMigrationTests {
             try createVersionOne(at: file)
             let store = try await LedgerStore.open(at: file)
             try await store.close()
-            #expect(try run("PRAGMA user_version", in: file) == 4)
-            #expect(try run("SELECT count(*) FROM grdb_migrations", in: file) == 4)
+            #expect(try run("PRAGMA user_version", in: file) == 5)
+            #expect(try run("SELECT count(*) FROM grdb_migrations", in: file) == 5)
             let check = """
                 SELECT monthly_floor_minor FROM planning_preferences
                 WHERE next_payday='2026-02-10' AND reserve_future_credit=1 AND payday_day IS NULL
@@ -266,7 +266,7 @@ struct LedgerMigrationTests {
     }
 
     @Test func refusesToUpgradeADamagedOrMislabeledLedger() async throws {
-        for problem in ["DROP TRIGGER reserve_guard", "DELETE FROM grdb_migrations", "PRAGMA user_version=5"] {
+        for problem in ["DROP TRIGGER reserve_guard", "DELETE FROM grdb_migrations", "PRAGMA user_version=6"] {
             try await withFile { file in
                 try createVersionOne(at: file)
                 _ = try run(problem, in: file)
@@ -407,6 +407,38 @@ struct LedgerMigrationTests {
 }
 
 extension LedgerMigrationTests {
+    @Test func upgradingVersionFourRetainsExistingGoalsAndTheirEarmarks() async throws {
+        try await withFile { file in
+            try createVersionOne(at: file)
+            var handle: OpaquePointer?
+            try #require(sqlite3_open(file.path, &handle) == SQLITE_OK)
+            for name in ["002_planning", "003_imports", "004_order_revisions"] {
+                let sql = try #require(Bundle.main.url(forResource: name, withExtension: "sql"))
+                let migration =
+                    try String(contentsOf: sql, encoding: .utf8) + "\nINSERT INTO grdb_migrations VALUES ('\(name)');"
+                try #require(sqlite3_exec(handle, migration, nil, nil, nil) == SQLITE_OK)
+            }
+            sqlite3_close(handle)
+            _ = try run("INSERT INTO goals(id,name,target_minor,status) VALUES ('book','图书',8000,'saving')", in: file)
+            _ = try run(
+                "INSERT INTO reserve_events(id,operation_id,purpose,goal_id,amount_minor) VALUES ('g','user','goal','book',2000)",
+                in: file)
+            for _ in 0..<2 {
+                let store = try await LedgerStore.open(at: file)
+                try await store.close()
+                #expect(try run("PRAGMA user_version", in: file) == 5)
+                #expect(
+                    try run(
+                        "SELECT count(*) FROM goals WHERE revision=0 AND target_minor=8000 AND note IS NULL", in: file)
+                        == 1)
+                #expect(try run("SELECT reserved_minor FROM v_reserves WHERE goal_id='book'", in: file) == 2000)
+                #expect(try run("SELECT count(*) FROM goal_purchases", in: file) == 0)
+            }
+            _ = try run("DROP INDEX one_wish_per_expense", in: file)
+            await #expect(throws: LedgerStore.OpenError.self) { try await LedgerStore.open(at: file) }
+        }
+    }
+
     @Test func importedConflictsRemainTraceableWhenUpgradingFromVersionThree() async throws {
         try await withFile { file in
             try createVersionOne(at: file)
@@ -436,7 +468,7 @@ extension LedgerMigrationTests {
             try await store.close()
             #expect(try run("SELECT amount_minor FROM source_events WHERE id='original'", in: file) == 10000)
             #expect(try run("SELECT count(*) FROM pragma_foreign_key_check", in: file) == 0)
-            #expect(try run("SELECT count(*) FROM grdb_migrations", in: file) == 4)
+            #expect(try run("SELECT count(*) FROM grdb_migrations", in: file) == 5)
         }
     }
 }
