@@ -285,4 +285,63 @@ struct LedgerMigrationTests {
             try await store.close()
         }
     }
+
+    @Test func oldCombinedSettlementsKeepOneExpenseAndReopenTogetherOnUndo() async throws {
+        try await withFile { file in
+            try createVersionOne(at: file)
+            for sql in [
+                "INSERT INTO accounts(id,name,kind,known_from,is_spendable) VALUES ('cash','现金','cash','2025-01-01',1)",
+                "INSERT INTO accounts(id,name,kind) VALUES ('cost','支出','expense')",
+                "INSERT INTO operations(id,actor,action,created_at) VALUES ('combined','user','record',42)",
+                "INSERT INTO transactions(id,operation_id,kind,business_day,occurred_at) VALUES ('combined','combined','expense','2025-01-01',42)",
+                "INSERT INTO postings(id,transaction_id,account_id,amount_minor) VALUES ('a','combined','cash',-300), ('b','combined','cost',300)",
+                "UPDATE transactions SET status='posted' WHERE id='combined'",
+                """
+                INSERT INTO cash_commitments(id,name,direction,due_on,amount_minor,settled_by)
+                VALUES ('one','水','out','2025-01-01',100,'combined'), ('two','电','out','2025-01-01',200,'combined')
+                """,
+            ] { _ = try run(sql, in: file) }
+            let store = try await LedgerStore.open(at: file)
+            let state = try await store.snapshot()
+            #expect(state.entries.map(\.id) == ["combined"])
+            #expect(state.plan.bills.map(\.id) == ["rent"])
+            #expect(try run("SELECT count(*) FROM cash_commitments WHERE settled_by='combined'", in: file) == 2)
+            try await store.reverse(transactionID: "combined")
+            let after = try await store.snapshot()
+            #expect(after.plan.bills.count == 3 && after.cashFen == 0)
+            #expect(try run("SELECT count(*) FROM pragma_foreign_key_check", in: file) == 0)
+            try await store.close()
+        }
+    }
+
+    @Test func malformedLegacyPaydayDoesNotHideTheLedger() async throws {
+        try await withFile { file in
+            try createVersionOne(at: file)
+            _ = try run("UPDATE planning_preferences SET next_payday='0000-01-01'", in: file)
+            let store = try await LedgerStore.open(at: file)
+            try await store.addAccount(name: "钱包", kind: .wallet, openingFen: 120_000)
+            let snapshot = try await store.snapshot()
+            #expect(snapshot.cashFen == 120_000)
+            #expect(snapshot.plan.projection == nil && snapshot.plan.issue == .invalidDate)
+            try await store.savePlanning(.init(emergencyFen: 30_000))
+            let repaired = try await store.snapshot()
+            #expect(repaired.plan.projection?.discretionaryFen == 20_000)
+            try await store.close()
+        }
+    }
+
+    @Test func earlyV2UniqueGuardStillOpensButMissingBothGuardsFails() async throws {
+        try await withFile { file in
+            let store = try await LedgerStore.open(at: file)
+            try await store.close()
+            for sql in [
+                "DROP TRIGGER bill_link_insert", "DROP TRIGGER bill_link_update", "DROP INDEX bills_by_expense",
+                "CREATE UNIQUE INDEX one_expense_per_bill ON cash_commitments(settled_by) WHERE direction='out' AND settled_by IS NOT NULL",
+            ] { _ = try run(sql, in: file) }
+            let next = try await LedgerStore.open(at: file)
+            try await next.close()
+            _ = try run("DROP INDEX one_expense_per_bill", in: file)
+            await #expect(throws: LedgerStore.OpenError.self) { try await LedgerStore.open(at: file) }
+        }
+    }
 }

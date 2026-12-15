@@ -64,4 +64,15 @@ struct CashPlanTests {
         let floor = CashPlan(window: period, settings: .init(dailyFloorFen: .max), cashFen: 100)
         #expect(floor.projection == nil && floor.issue == .unavailable)
     }
+
+    @Test func payerShortfallIncludesNegativeBalancesAndHoldsExactlyOnce() throws {
+        let payer = LedgerAccount(
+            id: "a", name: "卡", kind: .bank, balanceFen: -5_000, heldFen: 1_000, openingDay: "2025-01-01")
+        let bill = PlannedBill(
+            id: "b", name: "物业", amountFen: 2_000, dueOn: "2025-01-10", accountID: "a", monthlyDay: nil, seriesID: nil)
+        let result = CashPlan(
+            window: try window(), settings: .init(), cashFen: 94_000, accounts: [payer], bills: [bill])
+        #expect(result.gaps.first?.amountFen == 8_000)
+        #expect(result.projection?.discretionaryFen == 92_000)
+    }
 }

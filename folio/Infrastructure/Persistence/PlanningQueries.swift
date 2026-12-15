@@ -5,12 +5,19 @@ extension PlanningQueries {
     static func plan(
         _ db: Database, today: String, cash: Int64?, accounts: [LedgerAccount], entries: [LedgerEntry]
     ) throws -> CashPlan {
-        let preferences = try settings(db)
-        guard let window = PlanningWindow(today: today, cadence: preferences.cadence) else {
-            throw PlanningError.invalidDate
-        }
-        let bills = try outstandingBills(db, before: window.endExclusive)
+        guard var window = PlanningWindow(today: today, cadence: .rolling) else { throw PlanningError.invalidDate }
+        var preferences = PlanningSettings()
+        var bills: [PlannedBill] = []
         do {
+            preferences = try settings(db)
+            guard let configured = PlanningWindow(today: today, cadence: preferences.cadence) else {
+                throw PlanningError.invalidDate
+            }
+            window = configured
+            bills = try outstandingBills(db, before: window.endExclusive)
+            if bills.contains(where: { CreditCycle.date($0.dueOn, timeZone: .gmt) == nil }) {
+                throw PlanningError.invalidDate
+            }
             let spent = try entries.lazy.filter {
                 $0.kind == .expense && !$0.isReversed && $0.businessDay == today
                     && ($0.category == "餐饮" || $0.category == "交通") && $0.linkedBill == nil

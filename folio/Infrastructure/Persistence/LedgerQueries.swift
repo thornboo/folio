@@ -77,7 +77,9 @@ enum ManualJournal {
                                                           WHEN t.kind = 'expense' THEN t.id END
             LEFT JOIN posting_details d ON d.posting_id = CASE WHEN t.kind = 'income' THEN credit.id ELSE debit.id END
             LEFT JOIN categories c ON c.id = d.category_id
-            LEFT JOIN cash_commitments bill ON bill.settled_by=t.id AND bill.direction='out'
+            LEFT JOIN cash_commitments bill ON bill.id = (
+                SELECT min(id) FROM cash_commitments WHERE settled_by=t.id AND direction='out'
+            )
             LEFT JOIN transactions undo ON undo.related_id = t.id AND undo.kind = 'reversal' AND undo.status = 'posted'
             WHERE t.status = 'posted' AND t.kind IN ('expense','income','transfer','repayment') AND t.id = o.id
             """

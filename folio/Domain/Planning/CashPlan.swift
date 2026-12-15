@@ -63,17 +63,21 @@ struct CashPlan: Sendable {
         var result: [FundingGap] = []
         for account in accounts {
             guard let assigned = dates[account.id] else { continue }
+            let (usable, underflow) = account.balanceFen.subtractingReportingOverflow(account.heldFen)
+            guard !underflow else { throw SpendingPlan.Failure.amountOverflow }
             var required: Int64 = 0
             var first: String?
             for (day, amount) in assigned.sorted(by: { $0.0 < $1.0 }) {
                 required = try sumFen(required, amount)
-                if first == nil && required > account.availableToPayFen { first = day }
+                if first == nil && required > usable { first = day }
             }
             if let first {
+                let (shortfall, overflow) = required.subtractingReportingOverflow(usable)
+                guard !overflow else { throw SpendingPlan.Failure.amountOverflow }
                 result.append(
                     FundingGap(
                         id: account.id, name: account.name, firstShortDay: first,
-                        amountFen: required - account.availableToPayFen))
+                        amountFen: shortfall))
             }
         }
         return result.sorted { $0.firstShortDay < $1.firstShortDay }

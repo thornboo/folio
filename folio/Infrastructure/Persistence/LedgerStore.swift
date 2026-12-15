@@ -58,7 +58,17 @@ struct LedgerStore: Sendable {
                     "reserve_guard", "reserve_no_update", "reserve_no_delete",
                 ]
                 if version >= 2 {
-                    required.formUnion(["one_monthly_occurrence", "one_expense_per_bill"])
+                    required.insert("one_monthly_occurrence")
+                    // Earlier v2 builds guarded new links with a unique partial index.
+                    let unique = try Bool.fetchOne(
+                        db,
+                        sql: """
+                            SELECT EXISTS (SELECT 1 FROM pragma_index_list('cash_commitments')
+                                WHERE name='one_expense_per_bill' AND "unique"=1)
+                            """)
+                    if unique != true {
+                        required.formUnion(["bills_by_expense", "bill_link_insert", "bill_link_update"])
+                    }
                     _ = try db.makeStatement(sql: "SELECT payday_day,reserve_future_credit FROM planning_preferences")
                     _ = try db.makeStatement(sql: "SELECT monthly_day,series_id,stop_before FROM cash_commitments")
                 }

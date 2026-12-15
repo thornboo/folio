@@ -75,7 +75,7 @@ extension LedgerStore {
         let command = try LedgerCommand(requestID, date: Date())
         try await queue.write { db in
             guard try command.beginPlanChange(db, field: "unlinkBill", values: [id, entryID]) else { return }
-            guard try command.reopenBill(db, entryID: entryID) == id else { throw PlanningError.staleBill }
+            try command.reopenBill(db, entryID: entryID, matching: id)
         }
     }
 
@@ -140,11 +140,16 @@ extension LedgerCommand {
             db, sql: "SELECT id FROM cash_commitments WHERE direction='out' AND settled_by=?", arguments: [entryID])
     }
 
-    @discardableResult
-    func reopenBill(_ db: Database, entryID: String) throws -> String? {
-        guard let bill = try Self.linkedBill(db, entryID: entryID) else { return nil }
-        try db.execute(sql: "UPDATE cash_commitments SET settled_by=NULL WHERE id=?", arguments: [bill])
-        try log(db, entity: "cash_commitments", key: bill, field: "settled_by", old: entryID, new: nil)
-        return bill
+    func reopenBill(_ db: Database, entryID: String, matching target: String? = nil) throws {
+        let ids = try String.fetchAll(
+            db,
+            sql: """
+                SELECT id FROM cash_commitments WHERE settled_by=? AND direction='out' AND (? IS NULL OR id=?)
+                """, arguments: [entryID, target, target])
+        if target != nil && ids.isEmpty { throw PlanningError.staleBill }
+        for bill in ids {
+            try db.execute(sql: "UPDATE cash_commitments SET settled_by=NULL WHERE id=?", arguments: [bill])
+            try log(db, entity: "cash_commitments", key: bill, field: "settled_by", old: entryID, new: nil)
+        }
     }
 }
