@@ -12,7 +12,8 @@ extension LedgerStore {
             let expenses = try ManualJournal.spending(db, on: today)
             return LedgerSnapshot(
                 accounts: accounts, creditAccounts: try CreditQueries.accounts(db), entries: entries, cashFen: cash,
-                todayExpenseFen: expenses)
+                todayExpenseFen: expenses,
+                plan: try PlanningQueries.plan(db, today: today, cash: cash, accounts: accounts, entries: entries))
         }
     }
 

@@ -1,0 +1,105 @@
+import Foundation
+import GRDB
+
+extension PlanningQueries {
+    static func plan(
+        _ db: Database, today: String, cash: Int64?, accounts: [LedgerAccount], entries: [LedgerEntry]
+    ) throws -> CashPlan {
+        let preferences = try settings(db)
+        guard let window = PlanningWindow(today: today, cadence: preferences.cadence) else {
+            throw PlanningError.invalidDate
+        }
+        let bills = try outstandingBills(db, before: window.endExclusive)
+        let linked = try String.fetchSet(
+            db,
+            sql: """
+                SELECT settled_by FROM cash_commitments WHERE direction='out' AND settled_by IS NOT NULL
+                """)
+        do {
+            let spent = try entries.lazy.filter {
+                $0.kind == .expense && !$0.isReversed && $0.businessDay == today
+                    && ($0.category == "餐饮" || $0.category == "交通") && !linked.contains($0.id)
+            }.reduce(0) { try sumFen($0, $1.amountFen) }
+            let wishes = try Int64.fetchAll(db, sql: "SELECT reserved_minor FROM v_reserves WHERE purpose='goal'")
+                .reduce(0) { try sumFen($0, $1) }
+            let schedule = try obligations(db, window: window, protectCredit: preferences.reserveFutureCredit)
+            return CashPlan(
+                window: window, settings: preferences, cashFen: cash, accounts: accounts,
+                bills: bills, payments: schedule.payments, debts: schedule.debts, wishesFen: wishes, spentToday: spent,
+                linkedEntryIDs: linked)
+        } catch {
+            return CashPlan(
+                window: window, settings: preferences, cashFen: cash, accounts: accounts, bills: bills,
+                linkedEntryIDs: linked, issue: error as? PlanningError ?? .unavailable)
+        }
+    }
+
+    /// Only remaining installments affect cash. Statements group them for display.
+    private static func obligations(_ db: Database, window: PlanningWindow, protectCredit: Bool) throws
+        -> (debts: [SpendingPlan.Debt], payments: [CreditDue])
+    {
+        if try Bool.fetchOne(
+            db,
+            sql: """
+                SELECT EXISTS (SELECT 1 FROM v_debt_coverage WHERE kind <> 'receivable' AND difference_minor IS NOT 0)
+                """) == true
+        {
+            throw PlanningError.inconsistentDebt
+        }
+        let rows = try Row.fetchAll(
+            db,
+            sql: """
+                SELECT i.*, a.name AS card_name, d.name AS plan_name, d.reserve_mode, d.reserve_periods,
+                       d.pay_from_id, p.pay_from_id AS card_payer, COALESCE(r.reserved_minor,0) AS reserved,
+                       (p.account_id IS NOT NULL AND d.id IS d.origin_id AND d.id=i.installment_id) AS ordinary
+                FROM v_installment_balances i
+                JOIN debt_plans d ON d.id=i.plan_id
+                JOIN accounts a ON a.id=i.account_id
+                LEFT JOIN credit_profiles p ON p.account_id=i.account_id
+                LEFT JOIN v_reserves r ON r.plan_id=i.plan_id
+                WHERE i.direction='out'
+                ORDER BY i.plan_id, i.sequence
+                """)
+        var debts: [SpendingPlan.Debt] = []
+        var grouped: [String: CreditDue] = [:]
+        for row in rows {
+            let planID: String = row["plan_id"]
+            let accountID: String = row["account_id"]
+            let ordinary: Bool = row["ordinary"]
+            if debts.last?.id != planID {
+                let policy: SpendingPlan.ReservePolicy
+                switch row["reserve_mode"] as String {
+                case "current_period": policy = ordinary && protectCredit ? .fullPrincipal : .currentPeriod
+                case "full_principal": policy = .fullPrincipal
+                case "next_periods": policy = .nextPeriods(row["reserve_periods"])
+                default: throw PlanningError.inconsistentDebt
+                }
+                debts.append(.init(id: planID, policy: policy, installments: [], earmarkedFen: row["reserved"]))
+            }
+            let principal: Int64 = row["principal_minor"]
+            let interest: Int64 = row["interest_minor"]
+            let fee: Int64 = row["fee_minor"]
+            let amount = try sumFen(principal, interest, fee)
+            guard amount > 0 else { continue }
+            guard let due: String = row["due_on"], CreditCycle.date(due, timeZone: .gmt) != nil else {
+                throw PlanningError.missingSchedule
+            }
+            debts[debts.count - 1].installments.append(
+                .init(
+                    sequence: row["sequence"], dueInWindow: window.includes(due),
+                    principalFen: principal, interestFen: interest, feeFen: fee))
+            let statement: String? = row["statement_id"]
+            let key = statement.map { "statement.\($0)" } ?? "\(ordinary ? accountID : planID).\(due)"
+            var dueItem =
+                grouped[key]
+                ?? CreditDue(
+                    id: key, name: ordinary ? row["card_name"] : row["plan_name"], dueOn: due,
+                    payerID: ordinary ? row["card_payer"] : row["pay_from_id"], amountFen: 0,
+                    estimated: ordinary && statement == nil, creditID: accountID, statementID: statement)
+            guard dueItem.dueOn == due else { throw PlanningError.inconsistentDebt }
+            dueItem.amountFen = try sumFen(dueItem.amountFen, amount)
+            grouped[key] = dueItem
+        }
+        return (debts, grouped.values.sorted { ($0.dueOn, $0.name, $0.id) < ($1.dueOn, $1.name, $1.id) })
+    }
+}

@@ -49,6 +49,7 @@ struct LedgerSnapshot: Sendable {
     let entries: [LedgerEntry]
     let cashFen: Int64?
     let todayExpenseFen: Int64
+    let plan: CashPlan
 
     var isEmpty: Bool { accounts.isEmpty && creditAccounts.isEmpty }
 
