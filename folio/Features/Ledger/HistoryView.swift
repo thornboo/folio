@@ -119,6 +119,7 @@ struct EntryDetail: View {
     let entry: LedgerEntry
     let hidden: Bool
     @State private var confirming = false
+    @State private var unlinking = false
     @State private var issue: String?
     @State private var request = UUID()
 
@@ -161,6 +162,21 @@ struct EntryDetail: View {
                         LabeledContent("撤销时间", value: displayTime(time))
                     }
                 }
+                if let link = entry.linkedBill {
+                    Section {
+                        LabeledContent("已关联待付", value: link.name)
+                        LabeledContent("计划付款日", value: link.dueOn)
+                        Button("解除关联") { unlinking = true }
+                            .accessibilityIdentifier("detail.unlink")
+                            .disabled(session.saving || hidden)
+                            .confirmationDialog("解除与待付的关联？", isPresented: $unlinking, titleVisibility: .visible) {
+                                Button("确认解除") { unlink(link.id) }
+                                Button("取消", role: .cancel) {}
+                            } message: {
+                                Text("保留这笔支出和账户余额，恢复计划中的待付款项。")
+                            }
+                    }
+                }
                 if entry.kind == .expense && entry.statementID != nil {
                     Section {
                         Text("此笔消费已出账。请在对应的信用账单中核对，符合条件时可先撤回出账。")
@@ -187,7 +203,7 @@ struct EntryDetail: View {
                     Button("完成") { dismiss() }.disabled(session.saving)
                 }
             }
-            .alert("未能撤销", isPresented: Binding(get: { issue != nil }, set: { if !$0 { issue = nil } })) {
+            .alert("未能更新账单", isPresented: Binding(get: { issue != nil }, set: { if !$0 { issue = nil } })) {
                 Button("好", role: .cancel) {}
             } message: {
                 Text(issue ?? "")
@@ -198,6 +214,17 @@ struct EntryDetail: View {
 
     private func displayTime(_ date: Date) -> String {
         date.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened, locale: locale))
+    }
+
+    private func unlink(_ billID: String) {
+        Task {
+            do {
+                try await session.save { store in
+                    try await store.unlinkBill(id: billID, from: entry.id, requestID: request)
+                }
+                dismiss()
+            } catch { issue = messageForLedgerError(error) }
+        }
     }
 
     private func reverse() {

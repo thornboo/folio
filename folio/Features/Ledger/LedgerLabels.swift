@@ -127,7 +127,26 @@ extension CreditError: LocalizedError {
     }
 }
 
+extension PlanningError: LocalizedError {
+    var errorDescription: String? {
+        switch self {
+        case .invalidDate: "请检查计划日期，单次发薪日需要晚于今天。"
+        case .invalidAmount: "请检查金额，最多可填写两位小数。"
+        case .invalidBill: "请检查待付名称、金额和重复日期。"
+        case .staleBill: "这笔待付已有变化，请返回资金计划重新核对。"
+        case .unmatchedExpense: "请选择一笔金额相同、尚未撤销的支出。"
+        case .linkedExpense: "这笔支出已关联其他待付，请先解除关联。"
+        case .insufficientBalance: "所选账户可用余额不足，请核对付款账户。"
+        case .missingSchedule: "有未还款项缺少还款日期，暂时无法计算。"
+        case .inconsistentDebt: "欠款余额与还款计划不一致，请核对账单。"
+        case .unavailable: "暂时无法计算，请核对账户、待付和预留金额。"
+        }
+    }
+}
+
 func messageForLedgerError(_ error: Error) -> String {
-    (error as? CreditError)?.errorDescription ?? (error as? LedgerError)?.errorDescription
+    if error is SpendingPlan.Failure { return "金额超出可计算范围，请核对计划设置。" }
+    return (error as? PlanningError)?.errorDescription ?? (error as? CreditError)?.errorDescription
+        ?? (error as? LedgerError)?.errorDescription
         ?? "请检查设备是否已解锁、存储空间是否充足，然后重试。"
 }

@@ -1,12 +1,17 @@
 import SwiftUI
 
 enum LedgerDestination: Hashable {
+    case plan
     case history(HistoryScope)
     case credit(String)
     case statement(String, String)
 }
 
 enum LedgerSheet: Identifiable {
+    case planningSettings
+    case addBill
+    case bill(PlannedBill)
+    case trial
     case account(AccountKind)
     case settings(String)
     case record(String?)
@@ -15,6 +20,10 @@ enum LedgerSheet: Identifiable {
     case detail(LedgerEntry)
     var id: String {
         switch self {
+        case .planningSettings: "planning.settings"
+        case .addBill: "planning.add"
+        case .bill(let bill): "planning.\(bill.id)"
+        case .trial: "planning.trial"
         case .account(let kind): "account.\(kind.rawValue)"
         case .settings(let id): "settings.\(id)"
         case .record(let id): "record.\(id ?? "")"
@@ -39,8 +48,14 @@ struct ContentView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 26) {
                     header.padding(.horizontal, 5)
-                    BalanceCard(snapshot: snapshot, hidden: hidden) {
-                        if empty { route = .account(.bank) } else { path.append(.history(.all)) }
+                    BalanceCard(snapshot: snapshot, hidden: hidden, showPlan: { path.append(.plan) }) {
+                        if snapshot.accounts.isEmpty {
+                            route = .account(.bank)
+                        } else if hidden || snapshot.plan.projection == nil {
+                            path.append(.plan)
+                        } else {
+                            route = .trial
+                        }
                     }
                     VStack(alignment: .leading, spacing: 24) {
                         if empty {
@@ -69,6 +84,8 @@ struct ContentView: View {
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: LedgerDestination.self) { destination in
                 switch destination {
+                case .plan:
+                    PlanView(snapshot: snapshot, hidden: $hidden) { route = $0 }
                 case .history(let scope):
                     HistoryView(scope: scope, snapshot: snapshot, hidden: hidden) { route = .detail($0) }
                         .toolbar {
@@ -91,6 +108,10 @@ struct ContentView: View {
         }
         .sheet(item: $route) { selection in
             switch selection {
+            case .planningSettings: PlanningEditor(plan: snapshot.plan)
+            case .addBill: BillEditor(accounts: snapshot.accounts)
+            case .bill(let bill): BillSettlement(bill: bill, snapshot: snapshot)
+            case .trial: PurchaseTrial(snapshot: snapshot)
             case .account(let kind): AccountEditor(kind: kind, accounts: snapshot.accounts)
             case .settings(let id):
                 if let card = credit(id) {
@@ -179,6 +200,10 @@ struct ContentView: View {
         return VStack(spacing: 0) {
             HStack {
                 Text("今天").font(.title2.bold())
+                Button("全部账单") { path.append(.history(.all)) }
+                    .font(.subheadline.weight(.medium))
+                    .frame(minHeight: 40)
+                    .accessibilityIdentifier("home.history")
                 Spacer()
                 Text("支出").font(.subheadline).foregroundStyle(.secondary)
                 Text(hidden ? "••••" : Yuan.format(snapshot.todayExpenseFen))
@@ -216,6 +241,12 @@ struct ContentView: View {
         VStack(spacing: 0) {
             HStack {
                 Text(snapshot.creditAccounts.isEmpty ? "我的账户" : "现金账户").font(.title3.bold())
+                Text(
+                    hidden ? "••••••" : (snapshot.accounts.isEmpty ? "未添加" : snapshot.cashFen.map(Yuan.format) ?? "待核对")
+                )
+                .font(.subheadline.weight(.medium)).monospacedDigit()
+                .foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.55)
+                .accessibilityIdentifier("home.cash").privacySensitive()
                 Spacer()
                 Button {
                     route = .account(.bank)
@@ -269,6 +300,10 @@ struct ContentView: View {
         VStack(spacing: 0) {
             HStack {
                 Text("信用账户").font(.title3.bold())
+                Text(hidden ? "••••••" : snapshot.creditDebtFen.map(Yuan.format) ?? "待核对")
+                    .font(.subheadline.weight(.medium)).monospacedDigit()
+                    .foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.55)
+                    .accessibilityIdentifier("home.debt").privacySensitive()
                 Spacer()
                 Button {
                     route = .account(.creditCard)

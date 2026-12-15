@@ -5,6 +5,7 @@ struct BalanceCard: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     let snapshot: LedgerSnapshot
     let hidden: Bool
+    let showPlan: () -> Void
     let action: () -> Void
 
     private var empty: Bool { snapshot.isEmpty }
@@ -12,15 +13,31 @@ struct BalanceCard: View {
     private var amount: String {
         if empty { return "从账户开始" }
         if hidden { return "••••••" }
-        if snapshot.accounts.isEmpty { return "未添加" }
-        return snapshot.cashFen.map(Yuan.format) ?? "待核对"
+        if snapshot.accounts.isEmpty { return "待添加现金账户" }
+        return snapshot.plan.projection.map { Yuan.format($0.discretionaryFen) } ?? "待核对"
+    }
+
+    private var actionTitle: String {
+        if snapshot.accounts.isEmpty { return "添加账户" }
+        if hidden || snapshot.plan.projection == nil { return "资金计划" }
+        return "试算一笔"
     }
 
     var body: some View {
         let dark = colorScheme == .dark
         VStack(alignment: .leading, spacing: 6) {
             if !empty {
-                Text("可用现金").font(.headline.weight(.medium))
+                Button(action: showPlan) {
+                    HStack(spacing: 6) {
+                        Text(snapshot.plan.window.usesPayday ? "发薪前可支配" : "未来 30 天可支配")
+                        Image(systemName: "chevron.right").font(.caption.bold())
+                    }
+                    .font(.headline.weight(.medium))
+                    .padding(.vertical, 6).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("查看资金计划和待付明细")
+                .accessibilityIdentifier("home.plan")
             }
             Text(amount)
                 .font(.system(size: empty ? 32 : 42, weight: .bold, design: .rounded))
@@ -29,20 +46,36 @@ struct BalanceCard: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.trailing, 58)
                 .padding(.top, empty ? 11 : 0)
-                .accessibilityIdentifier("home.cash")
+                .accessibilityIdentifier("home.discretionary")
                 .privacySensitive()
-            if snapshot.creditAccounts.isEmpty {
-                Text(empty ? "记下你现在的余额" : "共 \(snapshot.accounts.count) 个账户")
+            if empty {
+                Text("记下你现在的余额")
                     .font(.subheadline).foregroundStyle(.primary.opacity(0.67))
+            } else if let projection = snapshot.plan.projection, let daily = snapshot.plan.dailyFen {
+                VStack(alignment: .leading, spacing: 5) {
+                    if projection.discretionaryFen < 0 && !hidden {
+                        Label("有资金缺口，请核对待付和预留", systemImage: "exclamationmark.circle")
+                            .foregroundStyle(.orange)
+                    } else {
+                        Text("\(snapshot.plan.window.days) 天  ·  日均 \(hidden ? "••••" : Yuan.format(daily))")
+                            .accessibilityIdentifier("home.daily")
+                    }
+                    HStack(spacing: 5) {
+                        Text("预计现金余量")
+                        Text(hidden ? "••••" : Yuan.format(projection.projectedCashFen))
+                            .accessibilityIdentifier("home.projected")
+                    }.font(.subheadline)
+                }
+                .font(.subheadline.weight(.medium)).foregroundStyle(.primary.opacity(0.76))
+                .monospacedDigit().lineLimit(1).minimumScaleFactor(0.65).padding(.trailing, 85)
+                .privacySensitive()
             } else {
-                Text("信用欠款  \(hidden ? "••••" : (snapshot.creditDebtFen.map(Yuan.format) ?? "待核对"))")
-                    .font(.subheadline.weight(.medium)).monospacedDigit().foregroundStyle(.primary.opacity(0.75))
-                    .lineLimit(1).minimumScaleFactor(0.7).padding(.trailing, 72)
-                    .accessibilityIdentifier("home.debt").privacySensitive()
+                Text(snapshot.accounts.isEmpty ? "添加余额后开始计算" : "请在资金计划中核对")
+                    .font(.subheadline).foregroundStyle(.secondary)
             }
             Spacer(minLength: 18)
             Button(action: action) {
-                Label(empty ? "添加账户" : "全部账单", systemImage: "arrow.up.right")
+                Label(actionTitle, systemImage: "arrow.up.right")
                     .labelStyle(TrailingSymbol())
                     .font(.subheadline.weight(.semibold))
                     .padding(.horizontal, 17)
@@ -50,10 +83,11 @@ struct BalanceCard: View {
                     .folioGlass()
             }
             .buttonStyle(.plain)
-            .accessibilityIdentifier(empty ? "home.firstAccount" : "home.history")
+            .accessibilityIdentifier(snapshot.accounts.isEmpty ? "home.firstAccount" : "home.trial")
         }
         .padding(.horizontal, 23)
-        .padding(.vertical, 22)
+        .padding(.top, empty ? 22 : 14)
+        .padding(.bottom, 21)
         .frame(minHeight: 207, alignment: .topLeading)
         .background {
             ZStack {
