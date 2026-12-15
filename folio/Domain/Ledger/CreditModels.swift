@@ -29,6 +29,13 @@ struct CreditStatement: Identifiable, Sendable {
     func isOverdue(on day: String) -> Bool { !isPaid && dueOn < day }
 }
 
+struct CreditTerms: Equatable, Sendable {
+    let limitFen: Int64?
+    let statementDay: Int
+    let paymentDay: Int
+    let payFromID: String?
+}
+
 struct CreditAccount: Identifiable, Sendable {
     let id: String
     let name: String
@@ -43,6 +50,10 @@ struct CreditAccount: Identifiable, Sendable {
     /// Oldest purchases first, newest statements first.
     let unbilled: [CreditItem]
     let statements: [CreditStatement]
+
+    var terms: CreditTerms {
+        CreditTerms(limitFen: limitFen, statementDay: statementDay, paymentDay: paymentDay, payFromID: payFromID)
+    }
 
     var billedFen: Int64 { outstandingFen - unbilledFen }
     var availableFen: Int64? { limitFen.map { max(0, $0 - outstandingFen) } }

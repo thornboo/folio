@@ -46,6 +46,7 @@
 		E79FB2E374C04C6BA7F23ACE /* CreditRepayments.swift in Sources */ = {isa = PBXBuildFile; fileRef = 43C35E5FD414B215642F2BA5 /* CreditRepayments.swift */; };
 		EDABEE0CD4D4749F709C82FF /* DebtTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8097B51950D734155D36B50C /* DebtTests.swift */; };
 		EFABDE7635DE3691259976E7 /* LocalLedgerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B61BE5E61D8A86F190B696FE /* LocalLedgerTests.swift */; };
+		FD9434695E1A55986FC19D46 /* AccountSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 27BFB261597A3ABE0072ADEF /* AccountSettings.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -76,6 +77,7 @@
 		1983C7660F1BF5ECB4C81C0B /* LedgerStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LedgerStore.swift; sourceTree = "<group>"; };
 		1C6E75962C5A21DBE6FBBBF4 /* FolioApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FolioApp.swift; sourceTree = "<group>"; };
 		229DB65618B8762776266596 /* LoanTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoanTests.swift; sourceTree = "<group>"; };
+		27BFB261597A3ABE0072ADEF /* AccountSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountSettings.swift; sourceTree = "<group>"; };
 		27CBB75D00B74E72890421DC /* AccountKind.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountKind.swift; sourceTree = "<group>"; };
 		3639DCF58D42E27DCF1AE353 /* FolioUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FolioUITests.swift; sourceTree = "<group>"; };
 		3B0596D502D3BE4D607FB1C7 /* database.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = database.md; sourceTree = "<group>"; };
@@ -185,6 +187,7 @@
 		5C60603226BBC9B75255EAA7 /* Persistence */ = {
 			isa = PBXGroup;
 			children = (
+				27BFB261597A3ABE0072ADEF /* AccountSettings.swift */,
 				5164DDA93C05D5256AC16286 /* CreditAccounts.swift */,
 				67AAF0A7D0CEDEB9E726DA31 /* CreditQueries.swift */,
 				43C35E5FD414B215642F2BA5 /* CreditRepayments.swift */,
@@ -441,6 +444,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				7B68A14E3720B8C8B55A8029 /* AccountKind.swift in Sources */,
+				FD9434695E1A55986FC19D46 /* AccountSettings.swift in Sources */,
 				9760CDA51BC4E553E068F995 /* BalanceCard.swift in Sources */,
 				88D5AAF9C8FAEE24D70BA397 /* ContentView.swift in Sources */,
 				7B1B7A0E7E74E419DA6C8F7F /* CreditAccounts.swift in Sources */,

@@ -252,4 +252,60 @@ struct CreditLedgerTests {
             try await store.close()
         }
     }
+
+    @Test func updatingCreditTermsPreservesIssuedDatesAndExistingLines() async throws {
+        try await withLedger { store, url in
+            let bank = try await store.addAccount(name: "银行卡", kind: .bank, openingFen: 2000, date: day(1))
+            let card = try await store.addCreditAccount(
+                name: "旧卡", kind: .creditCard, limitFen: 1000,
+                statementDay: 10, paymentDay: 20, openingDebtFen: 600, date: day(1))
+            try await store.closeStatement(accountID: card, closesOn: day(10), dueOn: day(21))
+            try await store.record(.init(kind: .expense, amountFen: 400, accountID: card), date: day(11))
+            let bad = CreditTerms(limitFen: 999, statementDay: 12, paymentDay: 25, payFromID: bank)
+            await #expect(throws: CreditError.invalidLimit) {
+                try await store.updateAccount(accountID: card, name: "新卡", credit: bad)
+            }
+            let original = try await store.snapshot()
+            #expect(original.creditAccounts.first?.name == "旧卡")
+            let terms = CreditTerms(limitFen: 2000, statementDay: 15, paymentDay: 25, payFromID: bank)
+            let edit = UUID()
+            for _ in 0..<2 {
+                try await store.updateAccount(accountID: card, name: "新卡", credit: terms, requestID: edit)
+            }
+            await #expect(throws: LedgerError.self) {
+                try await store.updateAccount(accountID: card, name: "其他", credit: terms, requestID: edit)
+            }
+            try await store.updateAccount(accountID: bank, name: "工资卡")
+            try await store.close()
+            let next = try await LedgerStore.open(at: url)
+            let snapshot = try await next.snapshot()
+            let updated = try #require(snapshot.creditAccounts.first)
+            #expect(updated.terms == terms && updated.name == "新卡")
+            #expect(updated.statements.first?.dueOn == "2025-01-21")
+            #expect(updated.suggestedClosingDay == "2025-01-15")
+            #expect(updated.billedFen == 600 && updated.unbilledFen == 400)
+            #expect(snapshot.accounts.first?.name == "工资卡" && snapshot.cashFen == 2000)
+            #expect(snapshot.entries.first?.accountName == "新卡")
+            try await next.close()
+        }
+    }
+
+    @Test func undoAfterUsingRestoredCreditReportsOverLimitWithoutInventingFunds() async throws {
+        try await withLedger { store, _ in
+            let card = try await store.addCreditAccount(
+                name: "花呗", kind: .payLater, limitFen: 1000,
+                statementDay: 10, paymentDay: 20, openingDebtFen: 1000, date: day(1))
+            let bank = try await store.addAccount(name: "银行", kind: .bank, openingFen: 1000, date: day(1))
+            let bill = try await store.closeStatement(accountID: card, closesOn: day(10), dueOn: day(20))
+            let payment = try await store.repay(statementID: bill, from: bank, amountFen: 800, date: day(12))
+            try await store.record(.init(kind: .expense, amountFen: 700, accountID: card), date: day(14))
+            try await store.reverse(transactionID: payment)
+            let after = try await store.snapshot()
+            #expect(after.cashFen == 1000)
+            #expect(after.creditAccounts.first?.overLimitFen == 700)
+            #expect(after.creditAccounts.first?.availableFen == 0)
+            #expect(after.creditAccounts.first?.outstandingFen == 1700)
+            try await store.close()
+        }
+    }
 }
