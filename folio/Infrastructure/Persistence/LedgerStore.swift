@@ -14,8 +14,23 @@ struct LedgerStore: Sendable {
         try LedgerStore(file: file)
     }
 
+    static let migrations = ["001_initial", "002_planning", "003_imports", "004_order_revisions"]
+
+    static func migrator() throws -> DatabaseMigrator {
+        var migrator = DatabaseMigrator()
+        for name in migrations {
+            guard let url = Bundle.main.url(forResource: name, withExtension: "sql") else {
+                throw OpenError.missingMigration
+            }
+            let sql = try String(contentsOf: url, encoding: .utf8)
+            migrator.registerMigration(name, foreignKeyChecks: .immediate) { db in
+                try db.execute(sql: sql)
+            }
+        }
+        return migrator
+    }
+
     private init(file: URL) throws {
-        let identifiers = ["001_initial", "002_planning", "003_imports", "004_order_revisions"]
         let directory = file.deletingLastPathComponent()
         let protection: [FileAttributeKey: Any] = [.protectionKey: FileProtectionType.complete]
         try FileManager.default.createDirectory(
@@ -27,16 +42,8 @@ struct LedgerStore: Sendable {
             try db.execute(sql: "PRAGMA recursive_triggers = ON")
         }
         let queue = try DatabaseQueue(path: file.path, configuration: config)
-        var migrator = DatabaseMigrator()
-        for name in identifiers {
-            guard let url = Bundle.main.url(forResource: name, withExtension: "sql") else {
-                throw OpenError.missingMigration
-            }
-            let sql = try String(contentsOf: url, encoding: .utf8)
-            migrator.registerMigration(name, foreignKeyChecks: .immediate) { db in
-                try db.execute(sql: sql)
-            }
-        }
+        let migrator = try Self.migrator()
+        let identifiers = Self.migrations
         try queue.read { db in
             let version = try Int.fetchOne(db, sql: "PRAGMA user_version")
             guard let version, (0...identifiers.count).contains(version), try !migrator.hasBeenSuperseded(db) else {

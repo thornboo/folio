@@ -1,0 +1,151 @@
+import Foundation
+import GRDB
+
+/// Authentication proves knowledge of a password, not that the sender supplied a folio database.
+/// No app migrations, views or write triggers run on an unfamiliar schema.
+enum BackupValidation {
+    static func inspect(_ file: URL) throws -> Int {
+        var config = Configuration()
+        config.readonly = true
+        config.prepareDatabase { db in
+            try db.execute(sql: "PRAGMA trusted_schema=OFF; PRAGMA cell_size_check=ON")
+        }
+        let reader = try DatabaseQueue(path: file.path, configuration: config)
+        defer { try? reader.close() }
+        return try reader.read { db in
+            guard let version = try Int.fetchOne(db, sql: "PRAGMA user_version"), version > 0 else {
+                throw BackupError.invalid
+            }
+            guard version <= LedgerStore.migrations.count else { throw BackupError.newerLedger }
+            let fileSize = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize
+            guard let pageCount = try Int.fetchOne(db, sql: "PRAGMA page_count"),
+                let pageSize = try Int.fetchOne(db, sql: "PRAGMA page_size"), pageSize > 0,
+                pageCount > 0, pageCount <= BackupFiles.maximumDatabaseBytes / pageSize,
+                pageCount * pageSize == fileSize
+            else { throw BackupError.invalid }
+            try checkSchema(db, version: version)
+            guard try String.fetchAll(db, sql: "PRAGMA integrity_check(1)") == ["ok"],
+                try Row.fetchOne(db, sql: "PRAGMA foreign_key_check") == nil
+            else { throw BackupError.invalid }
+            try checkBalances(db)
+            if version >= 2 { try checkScheduleSize(db) }
+            if version >= 3 { try checkImportLinks(db) }
+            return version
+        }
+    }
+
+    private static func checkSchema(_ db: Database, version: Int) throws {
+        let migrator = try LedgerStore.migrator()
+        let expected = try DatabaseQueue()
+        defer { try? expected.close() }
+        try migrator.migrate(expected, upTo: LedgerStore.migrations[version - 1])
+        let query = """
+            SELECT type, name, tbl_name, CAST(sql AS BLOB) AS definition
+            FROM main.sqlite_schema ORDER BY type, name
+            """
+        var reference = try expected.read { try Row.fetchAll($0, sql: query) }
+        guard let count = try Int.fetchOne(db, sql: "SELECT count(*) FROM main.sqlite_schema"),
+            count <= reference.count
+        else { throw BackupError.invalid }
+        var actual = try Row.fetchAll(db, sql: query)
+        // Early v2 prevented double allocation with a single partial index. Later migrations kept it.
+        if version >= 2, let index = actual.firstIndex(where: { $0["name"] as String? == "one_expense_per_bill" }) {
+            let row = actual.remove(at: index)
+            let start = "CREATE UNIQUE INDEX one_expense_per_bill ON cash_commitments(settled_by)"
+            let known = [
+                start + "\n    WHERE direction = 'out' AND settled_by IS NOT NULL",
+                start + " WHERE direction='out' AND settled_by IS NOT NULL",
+            ]
+            guard row["type"] as String? == "index", row["tbl_name"] as String? == "cash_commitments",
+                let sql: Data = row["definition"], known.contains(where: { Data($0.utf8) == sql })
+            else { throw BackupError.invalid }
+            let replaced = ["bills_by_expense", "bill_link_insert", "bill_link_update"]
+            reference.removeAll { replaced.contains($0["name"] as String) }
+        }
+        guard actual == reference,
+            try migrator.appliedIdentifiers(db) == Set(LedgerStore.migrations.prefix(version))
+        else { throw BackupError.invalid }
+    }
+
+    // Undo only owns expenses originally posted by that import. A detached observation may
+    // legitimately belong to a later batch, so only active links require a current match.
+    private static func checkImportLinks(_ db: Database) throws {
+        let invalid = try Row.fetchOne(
+            db,
+            sql: """
+                SELECT 1 FROM source_links l JOIN transactions t ON t.id=l.transaction_id
+                JOIN import_batches b ON b.id=l.import_id JOIN source_events e ON e.id=l.event_id
+                WHERE (l.created_entry=1 AND t.operation_id<>l.operation_id)
+                   OR (l.unlinked_by IS NULL AND (e.import_id IS NOT l.import_id OR e.state<>'accepted'
+                       OR b.undone_by IS NOT NULL OR EXISTS (
+                           SELECT 1 FROM transactions r WHERE r.kind='reversal' AND r.related_id=t.id AND r.status='posted'
+                       )))
+                LIMIT 1
+                """)
+        guard invalid == nil else { throw BackupError.invalid }
+    }
+
+    // A few old monthly rows can expand into millions of generated bills in a tiny file.
+    private static func checkScheduleSize(_ db: Database) throws {
+        let budget = try Int.fetchOne(
+            db,
+            sql: """
+                WITH series AS (
+                    SELECT due_on, min(coalesce(stop_before,'9999-12-31'),date('now','+2 months')) AS last_day
+                    FROM cash_commitments WHERE direction='out' AND monthly_day IS NOT NULL
+                )
+                SELECT coalesce(sum(max(1, 1 + (strftime('%Y',last_day)-strftime('%Y',due_on))*12
+                    + strftime('%m',last_day)-strftime('%m',due_on))),0) FROM series
+                """)
+        guard let budget, budget <= 50_000 else { throw BackupError.invalid }
+    }
+
+    // SQL constraints protect new writes. Their trigger conditions don't run again on existing rows.
+    private static func checkBalances(_ db: Database) throws {
+        let issues = """
+            SELECT 1 FROM transactions t LEFT JOIN postings p ON p.transaction_id=t.id
+            GROUP BY t.id HAVING t.status<>'posted' OR count(DISTINCT p.account_id)<2 OR sum(p.amount_minor)<>0
+            UNION ALL
+            SELECT 1 FROM v_debt_coverage WHERE difference_minor IS NOT 0
+            UNION ALL
+            SELECT 1 FROM transactions WHERE occurred_at NOT BETWEEN -62135596800 AND 253402300799
+            UNION ALL
+            SELECT 1 FROM source_events WHERE occurred_at NOT BETWEEN -62135596800 AND 253402300799
+            UNION ALL
+            SELECT 1 FROM operations WHERE created_at NOT BETWEEN -62135596800 AND 253402300799
+            UNION ALL
+            SELECT 1 FROM transactions t JOIN operations o ON o.id=t.operation_id
+            JOIN postings p ON p.transaction_id=t.id
+            WHERE t.id=o.id AND o.actor='user' AND o.action='record'
+              AND t.kind IN ('expense','income','transfer','repayment','refund')
+            GROUP BY t.id HAVING count(*) FILTER (WHERE p.amount_minor<0)<>1
+                OR (t.kind<>'repayment' AND count(*)<>2)
+            UNION ALL
+            SELECT 1 FROM v_installment_balances
+            WHERE principal_minor<0 OR interest_minor<0 OR fee_minor<0
+               OR typeof(principal_minor)<>'integer' OR typeof(interest_minor)<>'integer' OR typeof(fee_minor)<>'integer'
+            UNION ALL
+            SELECT 1 FROM v_reserves r LEFT JOIN goals g ON g.id=r.goal_id
+            WHERE r.reserved_minor<0 OR (r.purpose='goal' AND (r.reserved_minor>g.target_minor OR
+                    (r.reserved_minor>0 AND g.status NOT IN ('saving','paused'))))
+                OR (r.purpose='debt' AND r.reserved_minor>COALESCE((
+                    SELECT sum(principal_minor+interest_minor+fee_minor) FROM v_installment_balances
+                    WHERE plan_id=r.plan_id AND direction='out'),0))
+            UNION ALL
+            SELECT 1 FROM transactions t JOIN transactions original ON original.id=t.related_id
+            WHERE t.kind='reversal' AND (original.kind='reversal' OR
+                (SELECT count(*) FROM postings WHERE transaction_id=t.id)
+                <> (SELECT count(*) FROM postings WHERE transaction_id=original.id))
+            UNION ALL
+            SELECT 1 FROM transactions t JOIN postings p ON t.id=p.transaction_id
+            JOIN transactions original ON original.id=t.related_id JOIN accounts a ON a.id=p.account_id
+            LEFT JOIN postings o ON o.id=p.reverses_id
+            WHERE t.kind='reversal' AND (o.transaction_id IS NOT t.related_id OR p.amount_minor IS NOT -o.amount_minor
+                OR (a.kind NOT IN ('income','expense','equity','suspense') AND
+                    (original.business_day>=a.known_from) IS NOT (t.business_day>=a.known_from))
+                OR p.account_id IS NOT o.account_id OR p.installment_id IS NOT o.installment_id OR p.component IS NOT o.component)
+            LIMIT 1
+            """
+        guard try Row.fetchOne(db, sql: issues) == nil else { throw BackupError.invalid }
+    }
+}
