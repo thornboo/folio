@@ -1,6 +1,6 @@
 # folio · Swift 工程结构
 
-[设计入口](README.md) · [数据库设计](database.md) · [XcodeGen 配置](../../project.yml)
+[设计入口](README.md) · [导入实测](imports.md) · [数据库设计](database.md) · [XcodeGen 配置](../../project.yml)
 
 继续使用一个 SwiftUI App、一个单元测试目标和一个 UI 测试目标。Swift 6 语言模式，最低 iOS 18。先按职责分目录，日常开发只需打开 `folio.xcodeproj` 的 `folio` scheme。根目录的 `project.yml` 是工程配置来源。
 
@@ -13,17 +13,24 @@ folio/
 ├── docs/architecture/
 │   ├── README.md
 │   ├── database.md
+│   ├── imports.md
 │   └── swift.md
 ├── folio/
 │   ├── App/
 │   │   ├── LedgerSession.swift
 │   │   └── FolioApp.swift
 │   ├── Domain/
+│   │   ├── Import/
+│   │   │   ├── EvidenceReview.swift
+│   │   │   ├── ImportModels.swift
+│   │   │   ├── ImportPlanner.swift
+│   │   │   └── StatementDocument.swift
 │   │   ├── Ledger/
 │   │   │   ├── AccountKind.swift
 │   │   │   ├── CreditCycle.swift
 │   │   │   ├── CreditModels.swift
 │   │   │   ├── LedgerModels.swift
+│   │   │   ├── SmallSpending.swift
 │   │   │   └── Yuan.swift
 │   │   └── Planning/
 │   │       ├── CashPlan.swift
@@ -31,6 +38,12 @@ folio/
 │   │       ├── PlanningWindow.swift
 │   │       └── SpendingPlan.swift
 │   ├── Infrastructure/
+│   │   ├── Import/
+│   │   │   ├── DelimitedReader.swift
+│   │   │   ├── StatementReader.swift
+│   │   │   ├── StatementValues.swift
+│   │   │   ├── XLSXArchive.swift
+│   │   │   └── XLSXReader.swift
 │   │   └── Persistence/
 │   │       ├── AccountSettings.swift
 │   │       ├── BillCommands.swift
@@ -39,6 +52,10 @@ folio/
 │   │       ├── CreditQueries.swift
 │   │       ├── CreditRepayments.swift
 │   │       ├── CreditStatements.swift
+│   │       ├── ImportCommands.swift
+│   │       ├── ImportQueries.swift
+│   │       ├── ImportResolution.swift
+│   │       ├── ImportUndo.swift
 │   │       ├── LedgerStore.swift
 │   │       ├── LedgerCommands.swift
 │   │       ├── LedgerQueries.swift
@@ -46,11 +63,19 @@ folio/
 │   │       ├── PlanningSettingsStore.swift
 │   │       └── Migrations/
 │   │           ├── 001_initial.sql
-│   │           └── 002_planning.sql
+│   │           ├── 002_planning.sql
+│   │           ├── 003_imports.sql
+│   │           └── 004_order_revisions.sql
 │   ├── Features/
 │   │   ├── Home/
 │   │   │   ├── BalanceCard.swift
-│   │   │   └── ContentView.swift
+│   │   │   ├── ContentView.swift
+│   │   │   └── SmallSpendingView.swift
+│   │   ├── Import/
+│   │   │   ├── ImportCenter.swift
+│   │   │   ├── ImportLabels.swift
+│   │   │   ├── ImportPreviewView.swift
+│   │   │   └── ImportReviewView.swift
 │   │   ├── Planning/
 │   │   │   ├── BillEditor.swift
 │   │   │   ├── PlanView.swift
@@ -67,6 +92,16 @@ folio/
 │   └── Assets.xcassets/
 ├── folioTests/
 │   ├── FolioTests.swift
+│   ├── SmallSpendingTests.swift
+│   ├── Import/
+│   │   ├── Samples/
+│   │   ├── DelimitedReaderTests.swift
+│   │   ├── ExampleStatementTests.swift
+│   │   ├── ImportPlannerTests.swift
+│   │   ├── ImportRegressionTests.swift
+│   │   ├── ReconciliationTests.swift
+│   │   ├── StatementReaderTests.swift
+│   │   └── XLSXReaderTests.swift
 │   ├── Planning/
 │   │   ├── CashPlanTests.swift
 │   │   ├── PlanningWindowTests.swift
@@ -87,10 +122,11 @@ folio/
 │       ├── LoanTests.swift
 │       └── ImportAndReserveTests.swift
 └── folioUITests/
-    └── FolioUITests.swift
+    ├── FolioUITests.swift
+    └── ImportUITests.swift
 ```
 
-`docs` 通过 [XcodeGen 的 fileGroups](https://github.com/yonaskolb/XcodeGen/blob/master/Docs/ProjectSpec.md#project) 显示在导航栏，不随 App 打包。建表脚本随 App 打包，测试从资源包读取同一份文件。
+`docs` 通过 [XcodeGen 的 fileGroups](https://github.com/yonaskolb/XcodeGen/blob/master/Docs/ProjectSpec.md#project) 显示在导航栏，不随 App 打包。建表脚本随 App 打包，测试从资源包读取同一份文件。四份虚构账单只进入单元测试包，Release App 不包含这些样例。
 
 ## 本地记账流程
 
@@ -114,7 +150,7 @@ folio/
 2. 在花呗详情点「记消费」，输入便利店 ¥68.40。也可从首页「+」选择账户。此时现金仍是 ¥10,000，今日支出 ¥68.40，未出账为 ¥68.40。
 3. 拿到实际账单后，点「确认出账」。按实际日期和明细核对，可填写实际金额比对。留空时使用所选项目的合计。确认后，本期应还 ¥68.40，现金和消费保持原值。
 4. 从这期账单进入「记录还款」。测试中先登记 ¥20，重启后现金 ¥9,980，剩余应还 ¥48.40。再选择「填入全部应还」，确认后现金 ¥9,931.60，信用欠款为零。今日支出仍是 ¥68.40。
-5. 记错还款时，在还款记录点开详情并撤销。出账选错时，在从未记录过还款的最新账单里点「撤回本次出账」，重新选择明细。退款、利息、费用和分期暂未开放录入。
+5. 记错还款时，在还款记录点开详情并撤销。出账选错时，在从未记录过还款的最新账单里点「撤回本次出账」，重新选择明细。信用账户退款、利息、费用和分期暂未开放录入。现金类退款可从导入的待确认记录关联原消费。
 
 [设置修改](../../folio/Infrastructure/Persistence/AccountSettings.swift)只改变名称、额度、账期和默认付款账户。已有账单沿用确认的日期。收支、还款和冲销的具体记账约定见[信用账户过账](database.md#花呗和信用卡的本地过账)。
 
@@ -135,13 +171,23 @@ folio/
 | `Domain/Planning/` | 资金规划和纯计算 | [SpendingPlan](../../folio/Domain/Planning/SpendingPlan.swift) 接收已核对快照，返回未还本金、本期应还、额外预留和两个首页金额 |
 | `Application/` · 按需创建 | 一次用户意图对应一个用例，负责权限、事务范围、读写顺序和重试 | `RecordTransaction`、`SettleDebt`、`BuildHomeSnapshot` |
 | `Infrastructure/Persistence/` | 迁移、数据库连接、参数绑定、查询及快照映射 | 从过账视图读取业务输入，精确处理缺失、冲销和错误 |
-| `Infrastructure/Import/` · 按需创建 | 外部账单解析、来源标识和字段标准化 | 支付宝、微信、云闪付、银行各用一个解析器，输出统一候选事件 |
-| `Features/` | SwiftUI 页面、交互状态和展示格式 | `Home` 显示可支配金额和今天的账单，`Ledger` 负责记账和撤销，`Planning` 负责周期、待付、预留和试算 |
+| `Infrastructure/Import/` | 本地文件解析和字段标准化 | [StatementReader](../../folio/Infrastructure/Import/StatementReader.swift) 将 CSV、TSV 和 XLSX 转为统一的来源事件 |
+| `Domain/Import/` | 只读决策、候选匹配、核对条件 | [ImportPlanner](../../folio/Domain/Import/ImportPlanner.swift) 给出入账、关联、待确认、重复或跳过的建议 |
+| `Features/` | SwiftUI 页面、交互状态和展示格式 | `Home` 显示可支配金额和今天的账单，`Ledger` 负责记账和撤销，`Planning` 负责周期、待付、预留和试算，`Import` 负责文件选择、预览、核对和撤销批次 |
 | `folioTests/` 与 `folioUITests/` | 分开验证领域规则、实际数据库约束和用户操作 | 新增功能时补同名场景测试，优先写一笔正常操作、一笔失败回滚和一次重试 |
 
 只为已有实现创建目录。资金规划计算和账本模型不依赖 SwiftUI、SQLite 或网络。页面只触发业务动作和展示结果，不能自行拼接 SQL 或再算一次余额。工程通过 Swift Package Manager 固定 [GRDB 7.12.1](https://github.com/groue/GRDB.swift/releases/tag/v7.12.1)。同一份账本共用一个 DatabaseQueue，连接创建时启用外键和递归触发器。现有 `TestDatabase` 只用于测试，在内存库执行固定样例，不能作为用户输入的写入接口。
 
-## 后续如何接入分期和来源核对
+## 导入和异常确认
+
+1. [导入中心](../../folio/Features/Import/ImportCenter.swift) 从系统文件选择器接收 URL。读取期间持有访问权限。只读预览通过 [ImportQueries](../../folio/Infrastructure/Persistence/ImportQueries.swift) 获取同一份账本快照。
+2. 再次选择账户、分类、跳过或留待确认时重新计算预览。用户确认后，[ImportCommands](../../folio/Infrastructure/Persistence/ImportCommands.swift) 在同一写事务中复核结果并复用日常过账。部分行失败会回滚整批。
+3. [ImportResolution](../../folio/Infrastructure/Persistence/ImportResolution.swift) 重新校验待确认状态、来源版本和凭证依赖。只有核对通过才关联或过账。[ImportUndo](../../folio/Infrastructure/Persistence/ImportUndo.swift) 负责整批撤销和冲销后的来源恢复。
+4. [小额消费](../../folio/Domain/Ledger/SmallSpending.swift) 从已过账凭证按原价筛选、扣除退款，按商户汇总。只把用户设定的单笔上限存入偏好设置。
+
+[按四份虚构账单逐步复核导入、退款和撤销](imports.md#用四份虚构账单试一次)
+
+## 后续如何接入分期和外部通知
 
 普通消费本金的手动还款已经接入。后续加入外部通知、分期和心愿预留时，按下面的顺序扩展。
 
@@ -152,14 +198,14 @@ folio/
 5. **首页读取**　在同一快照读取可用现金、非债务待付、剩余期次和预留。检查本金覆盖、来源缺口、扣款账户和无日期应付，再调用 `SpendingPlan.project()`。界面展示结果和可追溯明细。
 6. **撤销**　对关联期次做精确冲销，恢复已使用的预留和可恢复的关联。不能删除原始凭证。
 
-后续接入来源匹配、账单批次与异常确认，复用现有的过账和撤销约束。开放 Agent 操作前先实现权限和额度校验。
+外部通知将复用来源匹配、异常确认、过账和撤销规则。开放 Agent 操作前先实现权限和额度校验。
 
 ## 在工程根目录验证
 
-只检查空库时运行下面的命令，预期依次为版本 `2`、完整性 `ok`，外键检查没有返回行。
+只检查空库时运行下面的命令，预期依次为版本 `4`、完整性 `ok`，外键检查没有返回行。
 
 ```sh
-sqlite3 -bail :memory: "PRAGMA foreign_keys=ON; PRAGMA recursive_triggers=ON; BEGIN IMMEDIATE;" ".read folio/Infrastructure/Persistence/Migrations/001_initial.sql" ".read folio/Infrastructure/Persistence/Migrations/002_planning.sql" "COMMIT; PRAGMA user_version; PRAGMA integrity_check; PRAGMA foreign_key_check;"
+sqlite3 -bail :memory: "PRAGMA foreign_keys=ON; PRAGMA recursive_triggers=ON; BEGIN IMMEDIATE;" ".read folio/Infrastructure/Persistence/Migrations/001_initial.sql" ".read folio/Infrastructure/Persistence/Migrations/002_planning.sql" ".read folio/Infrastructure/Persistence/Migrations/003_imports.sql" ".read folio/Infrastructure/Persistence/Migrations/004_order_revisions.sql" "COMMIT; PRAGMA user_version; PRAGMA integrity_check; PRAGMA foreign_key_check;"
 ```
 
 调整文件目录或 `project.yml` 后重新生成工程。只改已有 Swift 内容可直接使用 Xcode 构建。
@@ -176,6 +222,10 @@ xcodebuild -project folio.xcodeproj -scheme folio -destination 'platform=iOS Sim
 
 | 想复核的结果 | 测试文件 |
 | --- | --- |
+| 样例文件、入账、重放、部分退款和整批撤销 | [ExampleStatementTests.swift](../../folioTests/Import/ExampleStatementTests.swift) |
+| 编码、Excel 工作簿、金额、币种和表头 | [文本](../../folioTests/Import/DelimitedReaderTests.swift) · [工作簿](../../folioTests/Import/XLSXReaderTests.swift) · [流水标准化](../../folioTests/Import/StatementReaderTests.swift) |
+| 重复、冲突、跨来源关联、异常确认和失败回滚 | [预览](../../folioTests/Import/ImportPlannerTests.swift) · [核对](../../folioTests/Import/ReconciliationTests.swift) · [回归](../../folioTests/Import/ImportRegressionTests.swift) |
+| 小额消费、历史补录、上限与导入界面 | [小额统计](../../folioTests/SmallSpendingTests.swift) · [导入交互](../../folioUITests/ImportUITests.swift) |
 | 固定与滚动周期、可支配金额、信用试算与缺口 | [周期](../../folioTests/Planning/PlanningWindowTests.swift) · [试算](../../folioTests/Planning/CashPlanTests.swift) |
 | 付款前后金额、重复待付、关联与撤销、重试和预留 | [PlanningFlowTests.swift](../../folioTests/Persistence/PlanningFlowTests.swift) |
 | 初次建库、旧版迁移、再次打开、拒绝不兼容或损坏的账本 | [LedgerMigrationTests.swift](../../folioTests/Persistence/LedgerMigrationTests.swift) |
@@ -191,4 +241,4 @@ xcodebuild -project folio.xcodeproj -scheme folio -destination 'platform=iOS Sim
 | 亲友借入借出、消费贷款、部分收还 | [LoanTests.swift](../../folioTests/Persistence/LoanTests.swift) |
 | 多来源去重、授权、撤销和预留上限 | [ImportAndReserveTests.swift](../../folioTests/Persistence/ImportAndReserveTests.swift) |
 
-测试不访问真实支付账户。Debug 构建的 UI 测试用 `FOLIO_TEST_LEDGER` 传入随机 UUID 选择独立临时库，同一用例重启时复用该文件。Release 构建没有此入口。首次构建需要 Xcode 解析已锁定的 GRDB 依赖。模拟器使用合成账本验证升级。真机锁屏、实际历史账本和外部导入还需单独验证。
+测试不访问真实支付账户。Debug 构建的 UI 测试用 `FOLIO_TEST_LEDGER` 传入随机 UUID 选择独立临时库，同一用例重启时复用该文件。在此前提下，`FOLIO_TEST_STATEMENT` 可传入合成文件，经临时文件走正式解析与记账流程，方便重复运行。Release 构建没有这两个入口。首次构建需要 Xcode 解析已锁定的 GRDB 依赖。模拟器使用合成账本验证升级。真机锁屏、实际历史账本和不同来源的真实脱敏文件兼容性还需单独验证。

@@ -206,6 +206,7 @@
 		D9E6277460E5360A391A1871 /* LedgerLabels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LedgerLabels.swift; sourceTree = "<group>"; };
 		DCF1E91DD85859D793F9409E /* 04-unionpay.csv */ = {isa = PBXFileReference; path = "04-unionpay.csv"; sourceTree = "<group>"; };
 		DD3703976B0F5B3B6D6C5F95 /* PlanningModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlanningModels.swift; sourceTree = "<group>"; };
+		DE16C4442FA2C3B724D17F47 /* imports.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = imports.md; sourceTree = "<group>"; };
 		DFCCB73B5B7DE36780992FA9 /* HistoryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryView.swift; sourceTree = "<group>"; };
 		E1DFEEC8D6CB83CA4707DAAD /* AmountTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AmountTests.swift; sourceTree = "<group>"; };
 		E7D0A53F4F792530D19A7C28 /* ImportAndReserveTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImportAndReserveTests.swift; sourceTree = "<group>"; };
@@ -300,6 +301,7 @@
 			isa = PBXGroup;
 			children = (
 				3B0596D502D3BE4D607FB1C7 /* database.md */,
+				DE16C4442FA2C3B724D17F47 /* imports.md */,
 				04598B36C5AD41CFF432FE2B /* README.md */,
 				A0C4EFE8ACA0A1C7F9C5C9F8 /* swift.md */,
 			);

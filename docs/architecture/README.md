@@ -4,10 +4,12 @@
 
 | 想了解什么 | 对应设计 | 可运行的依据 |
 | --- | --- | --- |
+| 如何导入四份账单，核对异常并撤销 | [导入试用](imports.md#用四份虚构账单试一次) | [文件读取与余额测试](../../folioTests/Import/ExampleStatementTests.swift) · [界面测试](../../folioUITests/ImportUITests.swift) |
+| 每天几笔小额支出，一个月加起来有多少 | [小额消费](imports.md#看清小额消费) | [分组与退款计算](../../folio/Domain/Ledger/SmallSpending.swift) · [统计测试](../../folioTests/SmallSpendingTests.swift) |
 | 发薪前还有多少钱可以用，已买的东西会不会扣两次 | [资金计划实测流程](swift.md#资金计划实测流程) | [可支配金额与试算](../../folio/Domain/Planning/CashPlan.swift) · [跨账户测试](../../folioTests/Persistence/PlanningFlowTests.swift) |
 | 怎样核对花呗或信用卡账单，分次还款和纠错 | [信用账户实测流程](swift.md#信用账户实测流程) | [账期规则](../../folio/Domain/Ledger/CreditCycle.swift) · [账户与账单测试](../../folioTests/Persistence/CreditLedgerTests.swift) |
 | 记了一笔咖啡钱，重启后能否查到和撤销 | [本地记账流程](swift.md#本地记账流程) | [界面测试](../../folioUITests/FolioUITests.swift) · [磁盘读写测试](../../folioTests/Persistence/LocalLedgerTests.swift) |
-| 支付宝和银行卡各提醒了一次，为什么只记一笔 | [账本、来源与核对](database.md#从两个提醒到一笔消费) | [来源关联测试](../../folioTests/Persistence/ImportAndReserveTests.swift) |
+| 支付宝和银行卡各提醒了一次，为什么只记一笔 | [账本、来源与核对](database.md#从两个提醒到一笔消费) | [来源关联与退款测试](../../folioTests/Import/ReconciliationTests.swift) |
 | 一台 ¥15,000 的电脑分 24 期，为什么今天还可以花的钱会变 | [分期和首页双金额](database.md#分期和首页双金额) | [计算规则](../../folio/Domain/Planning/SpendingPlan.swift) · [还款测试](../../folioTests/Persistence/DebtTests.swift) |
 | 新增一个页面、支付来源或数据库版本，代码放哪里 | [Swift 工程结构](swift.md) | [工程配置](../../project.yml) · [SQLite 初始迁移](../../folio/Infrastructure/Persistence/Migrations/001_initial.sql) |
 
@@ -28,8 +30,10 @@
 
 首页主数字是本期可支配金额，预计现金余量列在下方。点卡片标题进入「资金计划」，可以设置发薪日、应急金和基本生活费，管理一次性或按月重复的待付支出。已记过的支出可以直接关联。点「试算一笔」可比较现金、花呗和信用卡，不会产生流水。
 
-账单日和还款日由用户设置，出账和还款均需手动确认。未连接支付平台或银行，应用不会发起真实扣款。分期计息、账单自动导入、联网模型和跨设备同步仍在后续范围。
+点首页「+」左侧的导入图标，从「文件」选择一份本地账单。先在预览中确认实际收付款账户，再决定哪些入账、哪些留待核对。支付宝和银行都记录了一杯咖啡时，可在同一笔账下看到两个来源。首页「小额消费」按近 30 天的净支出展示商户占比。
 
-GRDB 按顺序运行 `001_initial.sql` 和 [002_planning.sql](../../folio/Infrastructure/Persistence/Migrations/002_planning.sql)，支持旧账本原地升级。账本包含 29 张业务表和 6 个视图，迁移记录由 GRDB 单独管理。数据库中为借贷、分期、导入及授权准备的结构和规则有独立测试。界面测试使用虚构数据和隔离的临时库。
+账单日和还款日由用户设置，出账和还款均需确认。应用不会发起真实扣款。分期计息、支付完成后实时获取流水、联网模型和跨设备同步仍在后续范围。
 
-[数据库设计与关系图](database.md) · [工程结构与验证命令](swift.md)
+GRDB 按序执行四份迁移，支持旧账本原地升级。当前文件版本为 4，包含 29 张业务表和 6 个视图，迁移记录由 GRDB 单独管理。界面测试使用虚构数据和隔离的临时库。
+
+[导入与样例](imports.md) · [数据库设计与关系图](database.md) · [工程结构与验证命令](swift.md)
