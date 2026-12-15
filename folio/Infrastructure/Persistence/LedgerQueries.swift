@@ -14,6 +14,7 @@ extension LedgerStore {
                 accounts: accounts, creditAccounts: try CreditQueries.accounts(db), entries: entries, cashFen: cash,
                 todayExpenseFen: expenses,
                 imports: try ImportQueries.inbox(db),
+                wishes: try WishQueries.all(db),
                 plan: try PlanningQueries.plan(db, today: today, cash: cash, accounts: accounts, entries: entries))
         }
     }

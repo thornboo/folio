@@ -51,7 +51,7 @@ extension LedgerStore {
 
 extension LedgerCommand {
     /// Compare the original input, even if a later edit has already changed the live row.
-    func beginPlanChange(_ db: Database, field: String, values: [String?]) throws -> Bool {
+    func beginPlanChange(_ db: Database, field: String, values: [String?], action: String = "plan") throws -> Bool {
         let payload = String(decoding: try JSONEncoder().encode(values), as: UTF8.self)
         if try alreadyApplied(db) {
             let previous = try String.fetchOne(
@@ -62,7 +62,7 @@ extension LedgerCommand {
             guard previous == payload else { throw LedgerError.mismatchedRetry }
             return false
         }
-        try start(db, action: "plan")
+        try start(db, action: action)
         try log(db, entity: "planning", key: id, field: field, new: payload)
         return true
     }

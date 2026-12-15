@@ -7,6 +7,7 @@ struct BackupSummary: Sendable, Equatable {
     let accountCount: Int
     let entryCount: Int
     let importCount: Int
+    let wishCount: Int
     let cashFen: Int64?
     let debtFen: Int64?
 
@@ -16,6 +17,7 @@ struct BackupSummary: Sendable, Equatable {
         accountCount = snapshot.accounts.count + snapshot.creditAccounts.count
         entryCount = snapshot.entries.count
         importCount = snapshot.imports.batches.count
+        wishCount = snapshot.wishes.count
         cashFen = snapshot.cashFen
         debtFen = snapshot.creditDebtFen
     }
@@ -123,6 +125,7 @@ enum LedgerBackup {
         let snapshot = try await store.snapshot()
         let accountIDs = snapshot.accounts.map(\.id) + snapshot.creditAccounts.map(\.id)
         guard Set(accountIDs).count == accountIDs.count,
+            Set(snapshot.wishes.map(\.id)).count == snapshot.wishes.count,
             Set(snapshot.entries.map(\.id)).count == snapshot.entries.count
         else { throw BackupError.invalid }
         return snapshot
