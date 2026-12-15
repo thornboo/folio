@@ -1,0 +1,104 @@
+import SwiftUI
+
+extension AccountKind {
+    static let cashKinds: [Self] = [.bank, .wallet, .cash, .cashFund]
+
+    var title: String {
+        switch self {
+        case .bank: "银行卡"
+        case .wallet: "数字钱包"
+        case .cash: "现金"
+        case .cashFund: "余额类资金"
+        case .storedValue: "储值卡"
+        case .receivable: "应收款"
+        case .creditCard: "信用卡"
+        case .payLater: "先用后付"
+        case .personalPayable: "应付款"
+        case .consumerLoan: "消费贷"
+        case .income: "收入"
+        case .expense: "支出"
+        case .equity: "期初权益"
+        case .suspense: "暂挂"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .bank: "creditcard"
+        case .wallet: "wallet.bifold"
+        case .cash: "banknote"
+        case .cashFund: "building.columns"
+        default: "tray"
+        }
+    }
+}
+
+extension EntryKind {
+    var title: String {
+        switch self {
+        case .expense: "支出"
+        case .income: "收入"
+        case .transfer: "转账"
+        }
+    }
+
+    var categories: [String] {
+        switch self {
+        case .expense: ["餐饮", "交通", "购物", "居住", "娱乐", "医疗", "学习", "其他"]
+        case .income: ["工资", "奖金", "兼职", "其他"]
+        case .transfer: []
+        }
+    }
+}
+
+extension LedgerEntry {
+    var title: String { memo ?? category ?? kind.title }
+
+    var symbol: String {
+        if isReversed { return "arrow.uturn.backward.circle" }
+        if kind == .transfer { return "arrow.left.arrow.right" }
+        if kind == .income { return "arrow.down.left.circle" }
+        switch category {
+        case "餐饮": return "fork.knife"
+        case "交通": return "tram"
+        case "购物": return "bag"
+        case "居住": return "house"
+        case "娱乐": return "gamecontroller"
+        case "医疗": return "cross.case"
+        case "学习": return "book"
+        default: return "receipt"
+        }
+    }
+
+    var subtitle: String {
+        if let destinationName { return "\(accountName) → \(destinationName)" }
+        return [channel, accountName].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    func amount(hidden: Bool) -> String {
+        if hidden { return "••••" }
+        let sign = kind == .expense ? "−" : kind == .income ? "+" : ""
+        return sign + Yuan.format(amountFen)
+    }
+}
+
+extension LedgerError: LocalizedError {
+    var errorDescription: String? {
+        switch self {
+        case .invalidName: "请输入账户名称。"
+        case .invalidAmount: "请检查金额，最多可填写两位小数。"
+        case .duplicateName: "这个账户名称已存在，请换一个名称。"
+        case .invalidAccount: "请选择有效的现金账户。"
+        case .invalidTransfer: "转出和转入需要选择不同账户。"
+        case .beforeOpening: "交易日期不能早于相关账户的开账日期。"
+        case .invalidDate: "请检查时间，暂时无法记录未来的交易。"
+        case .unknownEntry, .alreadyReversed: "这笔账单已撤销或无法撤销，请核对记录。"
+        case .mismatchedRetry: "这次操作已经保存过，记录内容有变化。请返回账单核对。"
+        case .inconsistentData: "无法确认账本状态，请重新打开账本。"
+        }
+    }
+}
+
+func messageForLedgerError(_ error: Error) -> String {
+    (error as? LedgerError)?.errorDescription ?? "请检查设备是否已解锁、存储空间是否充足，然后重试。"
+}
