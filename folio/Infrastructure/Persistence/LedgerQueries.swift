@@ -75,7 +75,7 @@ enum ManualJournal {
                    dst.id AS destination_id, dst.name AS destination_name,
                    c.name AS category, undo.occurred_at AS reversed_at, item.statement_id,
                    bill.id AS bill_id, bill.name AS bill_name, bill.due_on AS bill_due,
-                   t.related_id, \(returnedAmount) AS refunded_minor
+                   t.related_id, \(returnedAmount) AS refunded_minor, t.business_day < src.known_from AS historical
             FROM transactions t
             JOIN operations o ON o.id = t.operation_id AND o.actor = 'user' AND o.action = 'record'
             JOIN postings debit ON debit.rowid = (
@@ -117,7 +117,8 @@ enum ManualJournal {
                 statementID: row["statement_id"],
                 linkedBill: (row["bill_id"] as String?).map {
                     .init(id: $0, name: row["bill_name"], dueOn: row["bill_due"])
-                }, originalExpenseID: row["related_id"], refundedFen: row["refunded_minor"])
+                }, originalExpenseID: row["related_id"], refundedFen: row["refunded_minor"],
+                historical: row["historical"] ?? false)
         }
     }
 }

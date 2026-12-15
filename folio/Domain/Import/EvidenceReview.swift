@@ -53,8 +53,8 @@ extension ImportResolution {
         switch self {
         case .ignore: ["ignore"]
         case .match(let id): ["match", id]
-        case .record(let kind, let account, let category, let bill):
-            ["record", kind.rawValue, account, category ?? "", bill?.id ?? ""]
+        case .record(let kind, let account, let category, let bill, let historical):
+            ["record", kind.rawValue, account, category ?? "", bill?.id ?? "", String(historical)]
         case .transfer(let from, let to): ["transfer", from, to]
         case .repay(let from, let statement): ["repay", from, statement]
         case .refund(let expense): ["refund", expense]

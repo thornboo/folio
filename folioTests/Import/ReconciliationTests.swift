@@ -410,3 +410,52 @@ extension ReconciliationTests {
         }
     }
 }
+
+extension ReconciliationTests {
+    @Test func earlierCashActivityOnlyAddsHistoryWhenExplicitlySelected() async throws {
+        try await ledger { store, bank, _ in
+            let file = try document(
+                """
+                2024-12-30 09:00:00,早安咖啡,支出,16.80,工资卡,成功,A01
+                2024-12-30 10:00:00,工资代发,收入,20,工资卡,成功,A02
+                2024-12-30 11:00:00,早安咖啡,支出,10.00,花呗,成功,A03
+                2025-01-01 12:00:00,地铁,支出,3.00,工资卡,成功,A04
+                """)
+            try await store.addCreditAccount(
+                name: "花呗", kind: .payLater, statementDay: 1, paymentDay: 10,
+                payFromID: bank, date: CreditCycle.date("2025-01-01"))
+            let initial = try await store.previewImport(file)
+            #expect(initial.reviewCount == 3 && initial.historyCount == 0)
+            let preview = try await store.previewImport(file, options: .init(includeHistory: true))
+            #expect(preview.historyCount == 2 && preview.newCount == 3 && preview.reviewCount == 1)
+            let receipt = try await store.commitImport(preview)
+            let day = file.lines[0].date
+            let saved = try await store.snapshot(on: day)
+            #expect(saved.cashFen == 499_700 && saved.creditDebtFen == 0 && saved.todayExpenseFen == 1680)
+            #expect(saved.entries.count { $0.historical } == 2)
+            let oldCredit = try #require(saved.imports.pending.first)
+            let card = try #require(saved.creditAccounts.first?.id)
+            await #expect(throws: LedgerError.invalidAccount) {
+                try await store.resolveImport(
+                    oldCredit, as: .record(.expense, account: card, category: nil, historical: true))
+            }
+            try await store.undoImport(receipt)
+            let undone = try await store.snapshot(on: day)
+            #expect(undone.cashFen == 500_000 && undone.todayExpenseFen == 0)
+        }
+    }
+
+    @Test func onlyExplicitReviewCanBackfillMissingOrderNumbersBeforeOpening() async throws {
+        try await ledger { store, bank, _ in
+            let file = try document("2024-12-31 09:00:00,早餐,支出,5,工资卡,成功,")
+            try await store.commitImport(store.previewImport(file))
+            let item = try #require(try await store.snapshot().imports.pending.first)
+            await #expect(throws: LedgerError.beforeOpening) {
+                try await store.resolveImport(item, as: .record(.expense, account: bank, category: nil))
+            }
+            try await store.resolveImport(item, as: .record(.expense, account: bank, category: "餐饮", historical: true))
+            let snapshot = try await store.snapshot(on: item.line.date)
+            #expect(snapshot.cashFen == 500_000 && snapshot.todayExpenseFen == 500)
+        }
+    }
+}

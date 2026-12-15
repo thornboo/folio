@@ -77,13 +77,22 @@ extension LedgerStore {
     /// Import decisions use the same posting rules inside their enclosing write transaction.
     static func postEntry(
         _ db: Database, command: LedgerCommand, input: EntryDraft, settling bill: PlannedBill? = nil,
-        batch: ImportPostings? = nil
+        batch: ImportPostings? = nil, historical: Bool = false
     ) throws {
         guard input.amountFen > 0 else { throw LedgerError.invalidAmount }
         if let bill, input.kind != .expense || bill.amountFen != input.amountFen {
             throw PlanningError.unmatchedExpense
         }
-        let funding = try command.checkAccount(input.accountID, in: db, allowCredit: input.kind == .expense)
+        if historical {
+            guard bill == nil, input.kind == .expense || input.kind == .income,
+                let opening = try String.fetchOne(
+                    db, sql: "SELECT known_from FROM accounts WHERE id=?", arguments: [input.accountID]),
+                command.day < opening
+            else { throw ImportError.invalidChoice }
+        }
+        let funding = try command.checkAccount(
+            input.accountID, in: db, allowCredit: input.kind == .expense && !historical, allowHistoricalCash: historical
+        )
         if let bill {
             try command.prepareBill(db, bill: bill)
             if !funding.isCredit {
@@ -241,7 +250,9 @@ struct LedgerCommand: Sendable {
     }
 
     @discardableResult
-    func checkAccount(_ account: String, in db: Database, allowCredit: Bool = false) throws -> AccountKind {
+    func checkAccount(_ account: String, in db: Database, allowCredit: Bool = false, allowHistoricalCash: Bool = false)
+        throws -> AccountKind
+    {
         guard
             let row = try Row.fetchOne(
                 db,
@@ -251,7 +262,7 @@ struct LedgerCommand: Sendable {
                     """, arguments: [account, allowCredit]),
             let opening: String = row["known_from"], let kind = AccountKind(rawValue: row["kind"])
         else { throw LedgerError.invalidAccount }
-        guard day >= opening else { throw LedgerError.beforeOpening }
+        guard day >= opening || (allowHistoricalCash && kind.canIncludeInCash) else { throw LedgerError.beforeOpening }
         return kind
     }
 

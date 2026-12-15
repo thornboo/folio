@@ -7,6 +7,7 @@ struct ImportOptions: Equatable, Sendable {
     var deferred: Set<Int> = []
     var excluded: Set<Int> = []
     var reviewAll = false
+    var includeHistory = false
 }
 
 struct ImportProposal: Identifiable, Equatable, Sendable {
@@ -21,6 +22,7 @@ struct ImportProposal: Identifiable, Equatable, Sendable {
     let category: String?
     var decision: Decision
     let conflictsWith: String?
+    var historical = false
     var id: Int { line.row }
 
     var needsReview: Bool {
@@ -42,6 +44,7 @@ struct ImportPreview: Sendable {
     let incomeFen: Int64
 
     var newCount: Int { items.count { $0.decision == .post } }
+    var historyCount: Int { items.count { $0.historical && $0.decision == .post } }
     var matchedCount: Int { items.count { $0.isMatch } }
     var reviewCount: Int { items.count { $0.needsReview } }
     var duplicates: Int { items.count { $0.decision == .duplicate } }
@@ -108,7 +111,7 @@ struct ImportAccount: Identifiable, Sendable {
 enum ImportResolution: Sendable, Equatable {
     case ignore
     case match(String)
-    case record(EntryKind, account: String, category: String?, bill: PlannedBill? = nil)
+    case record(EntryKind, account: String, category: String?, bill: PlannedBill? = nil, historical: Bool = false)
     case transfer(from: String, to: String)
     case repay(from: String, statement: String)
     case refund(expense: String)

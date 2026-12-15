@@ -69,8 +69,12 @@ struct ImportPlanner {
                     proposal.decision = Self.decide(
                         line, account: account, now: now, matcher: matcher,
                         bills: billAmounts, creditLeft: creditLeft,
-                        deferred: options.reviewAll || options.deferred.contains(line.row))
+                        deferred: options.reviewAll || options.deferred.contains(line.row),
+                        includeHistory: options.includeHistory)
                 }
+            }
+            if let account, !account.kind.isCredit && line.day < account.openingDay {
+                proposal.historical = true
             }
             if proposal.decision == .post {
                 if line.kind == .credit {
@@ -89,19 +93,23 @@ struct ImportPlanner {
 
     private static func decide(
         _ line: StatementLine, account: ImportAccount?, now: Date, matcher: Matcher, bills: Set<Int64>,
-        creditLeft: [String: Int64], deferred: Bool
+        creditLeft: [String: Int64], deferred: Bool, includeHistory: Bool
     ) -> ImportProposal.Decision {
         if let reason = line.reason { return .review(reason) }
         guard let kind = line.kind.ordinary else { return .review(.unclearFlow) }
         guard line.date <= now else { return .review(.future) }
         guard let account, !line.method.contains("••••"), !account.kind.isCredit || kind == .expense
         else { return .review(.missingAccount) }
-        guard line.day >= account.openingDay else { return .review(.beforeOpening) }
+        guard line.day >= account.openingDay || (includeHistory && !account.kind.isCredit) else {
+            return .review(.beforeOpening)
+        }
         guard line.externalID != nil else { return .review(.missingID) }
         guard !line.dateOnly else { return .review(.uncertainDate) }
         if deferred { return .review(.manual) }
         if let match = matcher.check(line, accountID: account.id) { return match }
-        if kind == .expense && bills.contains(line.amountFen) { return .review(.bill) }
+        if line.day >= account.openingDay && kind == .expense && bills.contains(line.amountFen) {
+            return .review(.bill)
+        }
         if let left = creditLeft[account.id], left < line.amountFen { return .review(.overLimit) }
         return .post
     }

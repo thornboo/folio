@@ -49,7 +49,8 @@ extension LedgerStore {
                         let draft = EntryDraft(
                             kind: kind, amountFen: line.amountFen, accountID: account,
                             channel: current.document.source.name, memo: line.merchant, category: item.category)
-                        try Self.postEntry(db, command: command, input: draft, batch: postings)
+                        try Self.postEntry(
+                            db, command: command, input: draft, batch: postings, historical: item.historical)
                         try batch.storeEvidence(db, item: item, document: current.document, reason: nil)
                         try command.linkSource(
                             db, eventID: line.id, transactionID: command.id, batch: batch.id, created: true)
@@ -105,7 +106,9 @@ extension ImportPreview {
     fileprivate var fingerprint: String {
         var fields = [document.source.rawValue, document.scope, String(skipped)]
         for item in items {
-            fields.append(contentsOf: [item.line.id, item.accountID ?? "", item.category ?? ""])
+            fields.append(contentsOf: [
+                item.line.id, item.accountID ?? "", item.category ?? "", String(item.historical),
+            ])
             switch item.decision {
             case .post: fields.append("post")
             case .match(let id): fields.append("match:" + id)

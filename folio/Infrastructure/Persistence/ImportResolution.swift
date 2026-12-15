@@ -77,14 +77,14 @@ extension LedgerStore {
     ) throws {
         let line = item.line
         switch resolution {
-        case .record(let kind, let account, let category, let bill):
+        case .record(let kind, let account, let category, let bill, let historical):
             guard item.canRecord,
                 (kind == .expense && line.direction != .incoming) || (kind == .income && line.direction != .outgoing)
             else { throw ImportError.invalidChoice }
             let input = EntryDraft(
                 kind: kind, amountFen: line.amountFen, accountID: account, channel: item.source.name,
                 memo: line.merchant, category: cleaned(category))
-            try postEntry(db, command: command, input: input, settling: bill)
+            try postEntry(db, command: command, input: input, settling: bill, historical: historical)
         case .transfer(let from, let to):
             guard item.canRecord else { throw ImportError.invalidChoice }
             try postEntry(
@@ -104,7 +104,7 @@ extension LedgerStore {
             // Only return cash to the original cash account. A card refund also needs a
             // change to its credit schedule and must not silently become income here.
             let accountID = original.draft.accountID
-            try command.checkAccount(accountID, in: db)
+            try command.checkAccount(accountID, in: db, allowHistoricalCash: true)
             guard try item.potentialReturn(for: original, in: ManualJournal.entries(db)) == nil
             else { throw ImportError.possibleReturn }
             try command.start(db, action: "record")

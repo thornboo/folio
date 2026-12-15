@@ -154,6 +154,10 @@ struct EntryDetail: View {
                         LabeledContent("分类", value: entry.category ?? "未分类")
                     }
                     LabeledContent("交易时间", value: displayTime(entry.occurredAt))
+                    if entry.historical {
+                        Label("开账日前的历史收支，不改变当前余额。", systemImage: "clock.arrow.circlepath")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
                     if entry.refundedFen > 0 {
                         LabeledContent("已退款", value: hidden ? "••••" : Yuan.format(entry.refundedFen))
                         LabeledContent(

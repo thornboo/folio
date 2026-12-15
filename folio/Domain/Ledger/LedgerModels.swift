@@ -43,6 +43,7 @@ struct LedgerEntry: Identifiable, Sendable {
     let linkedBill: BillLink?
     let originalExpenseID: String?
     let refundedFen: Int64
+    let historical: Bool
 
     var kind: EntryKind { draft.kind }
     var amountFen: Int64 { draft.amountFen }
