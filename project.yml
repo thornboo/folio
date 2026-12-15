@@ -1,0 +1,58 @@
+name: folio
+
+fileGroups:
+  - docs
+
+options:
+  bundleIdPrefix: com.thornboo
+  deploymentTarget:
+    iOS: "18.0"
+
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    GENERATE_INFOPLIST_FILE: YES
+
+targets:
+  folio:
+    type: application
+    platform: iOS
+    sources: [folio]
+    settings:
+      base:
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        INFOPLIST_KEY_CFBundleDisplayName: folio
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: >-
+          UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: >-
+          UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown
+          UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+
+  folioTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [folioTests]
+    dependencies:
+      - target: folio
+
+  folioUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [folioUITests]
+    dependencies:
+      - target: folio
+
+schemes:
+  folio:
+    build:
+      targets:
+        folio: all
+    test:
+      targets:
+        - folioTests
+        - folioUITests
