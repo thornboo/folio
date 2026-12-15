@@ -93,6 +93,37 @@ struct StatementReaderTests {
         #expect(card.lines.map(\.amountFen) == [3000, 550])
     }
 
+    @Test func foreignCurrencyIsNeverSilentlyRecordedAsYuan() throws {
+        let bank = try parse(
+            """
+            交易时间,摘要,收支,金额,币种,交易账户,流水号
+            2025-04-02 10:00:00,早餐,支出,12.30,人民币,工资卡,C01
+            2025-04-02 10:01:00,午餐,支出,22.50, cny ,工资卡,C02
+            2025-04-02 10:02:00,海外商户,支出,50.00,USD,工资卡,C03
+            2025-04-02 10:03:00,转入,收入,10.00,港币,工资卡,C04
+            2025-04-02 10:04:00,商户,支出,20.00,,工资卡,C05
+            """, as: .bank)
+        #expect(bank.lines.map(\.amountFen) == [1230, 2250])
+        #expect(bank.skipped.map(\.row) == [4, 5, 6])
+        #expect(bank.skipped.allSatisfy { $0.reason.contains("币种") })
+    }
+
+    @Test func splitAmountsCannotOverrideConflictingTotalsOrDirections() throws {
+        let bank = try parse(
+            """
+            交易时间,摘要,收支,借贷标志,交易金额,借方发生额,贷方发生额,交易账户,流水号
+            2025-04-02 10:00:00,早餐,支出,借,-16.80,16.80,,工资卡,M01
+            2025-04-02 10:01:00,午餐,收入,贷,+20.00,20.00,,工资卡,M02
+            2025-04-02 10:02:00,晚餐,支出,借,28.90,8.90,,工资卡,M03
+            2025-04-02 10:03:00,商店,收入,借,10.00,,,工资卡,M04
+            2025-04-02 10:04:00,奖金,收入,贷,+45.00,,45.00,工资卡,M05
+            2025-04-02 10:05:00,中性,不计收支,,,20.00,,工资卡,M06
+            """, as: .bank)
+        #expect(bank.lines.map(\.amountFen) == [1680, 4500, 2000])
+        #expect(bank.skipped.map(\.row) == [3, 4, 5])
+        #expect(bank.lines.last?.reason == .unclearFlow)
+    }
+
     @Test func inputValidationNeverRoundsOrTruncates() throws {
         let doc = try parse(
             """

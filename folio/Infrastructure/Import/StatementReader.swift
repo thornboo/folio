@@ -71,6 +71,7 @@ enum StatementReader {
 private enum InvalidLine: String, Error {
     case date = "交易时间无效"
     case amount = "金额或收支方向无效"
+    case currency = "仅支持人民币，请核对币种"
     case failed = "交易未成功"
     case layout = "列数与表头不符"
 }
@@ -90,7 +91,7 @@ private struct StatementHeader {
     init(_ rows: [[String]], preferredSource: StatementSource?) throws {
         for (index, row) in rows.prefix(100).enumerated() {
             let names = row.map {
-                ($0 as NSString).precomposedStringWithCompatibilityMapping
+                ($0 as NSString).precomposedStringWithCompatibilityMapping.uppercased()
                     .filter { !$0.isWhitespace && $0 != "\u{feff}" }
             }
             let labels = Set(names)
@@ -183,28 +184,60 @@ private struct StatementRow {
     }
 
     private func money() throws -> (Int64, StatementLine.Direction?) {
-        let income = value(StatementHeader.deposits)
-        let outgo = value(StatementHeader.withdrawals)
-        if !income.isEmpty || !outgo.isEmpty {
-            guard let a = StatementValues.amount(income.isEmpty ? "0" : income),
-                let b = StatementValues.amount(outgo.isEmpty ? "0" : outgo),
-                a.sign != .outgoing, (a.fen > 0) != (b.fen > 0)
-            else { throw InvalidLine.amount }
-            return a.fen > 0 ? (a.fen, .incoming) : (b.fen, .outgoing)
+        for column in ["币种", "币别", "交易币种", "交易币别", "记账币种", "货币", "货币种类", "币种代码", "CURRENCY"]
+        where header.columns[column] != nil {
+            let currency = value([column]).uppercased()
+            if !["人民币", "人民币元", "元", "CNY", "RMB", "156", "¥", "￥"].contains(currency) {
+                throw InvalidLine.currency
+            }
         }
-        guard let amount = StatementValues.amount(value(StatementHeader.amounts)), amount.fen > 0 else {
+
+        // Some bank exports include both signed totals and debit/credit columns.
+        // Require agreement across all populated columns instead of picking the first.
+        var fen: Int64?
+        var flow: StatementLine.Direction?
+        func check(_ direction: StatementLine.Direction) throws {
+            if let flow, flow != direction { throw InvalidLine.amount }
+            flow = direction
+        }
+        func read(_ columns: [String], as direction: StatementLine.Direction? = nil) throws -> Bool {
+            var populated = false
+            for name in columns {
+                let raw = value([name])
+                guard !raw.isEmpty else { continue }
+                guard let amount = StatementValues.amount(raw) else { throw InvalidLine.amount }
+                if direction != nil && amount.fen == 0 { continue }
+                guard amount.fen > 0, fen == nil || fen == amount.fen else { throw InvalidLine.amount }
+                fen = amount.fen
+                if let direction { try check(direction) }
+                if let sign = amount.sign { try check(sign) }
+                populated = true
+            }
+            return populated
+        }
+        _ = try read(StatementHeader.amounts)
+        let deposit = try read(StatementHeader.deposits, as: .incoming)
+        let withdrawal = try read(StatementHeader.withdrawals, as: .outgoing)
+        guard let fen else { throw InvalidLine.amount }
+        if !deposit && !withdrawal
+            && (!value(StatementHeader.deposits).isEmpty || !value(StatementHeader.withdrawals).isEmpty)
+        {
             throw InvalidLine.amount
         }
-        let code = value(directions)
-        let direction: StatementLine.Direction?
-        switch code {
-        case "支出", "支", "出", "借", "借方", "付款", "转出": direction = .outgoing
-        case "收入", "收", "入", "贷", "贷方", "收款", "转入": direction = .incoming
-        case "": direction = directions.contains { header.columns[$0] != nil } ? nil : amount.sign
-        default: direction = nil
+
+        var hasLabel = false
+        var unclear = false
+        for name in directions where header.columns[name] != nil {
+            switch value([name]) {
+            case "支出", "支", "出", "借", "借方", "付款", "转出": try check(.outgoing)
+            case "收入", "收", "入", "贷", "贷方", "收款", "转入": try check(.incoming)
+            case "": continue
+            default: unclear = true
+            }
+            hasLabel = true
         }
-        if let sign = amount.sign, let direction, sign != direction { throw InvalidLine.amount }
-        return (amount.fen, direction)
+        let missing = !hasLabel && directions.contains { header.columns[$0] != nil }
+        return (fen, unclear || missing ? nil : flow)
     }
 
     private func classify(
