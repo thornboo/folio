@@ -21,6 +21,7 @@ struct CreditStatement: Identifiable, Sendable {
     let amountFen: Int64
     let remainingFen: Int64
     let items: [CreditItem]
+    let hasPaymentHistory: Bool
 
     var paidFen: Int64 { amountFen - remainingFen }
     var isPaid: Bool { remainingFen == 0 }
@@ -44,7 +45,8 @@ struct CreditAccount: Identifiable, Sendable {
     let statements: [CreditStatement]
 
     var billedFen: Int64 { outstandingFen - unbilledFen }
-    var availableFen: Int64? { limitFen.map { $0 - outstandingFen } }
+    var availableFen: Int64? { limitFen.map { max(0, $0 - outstandingFen) } }
+    var overLimitFen: Int64 { max(0, outstandingFen - (limitFen ?? outstandingFen)) }
     var nextUnpaid: CreditStatement? {
         statements.filter { !$0.isPaid }.min { $0.dueOn < $1.dueOn }
     }

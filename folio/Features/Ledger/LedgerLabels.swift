@@ -12,7 +12,7 @@ extension AccountKind {
         case .storedValue: "储值卡"
         case .receivable: "应收款"
         case .creditCard: "信用卡"
-        case .payLater: "先用后付"
+        case .payLater: "花呗"
         case .personalPayable: "应付款"
         case .consumerLoan: "消费贷"
         case .income: "收入"
@@ -28,6 +28,8 @@ extension AccountKind {
         case .wallet: "wallet.bifold"
         case .cash: "banknote"
         case .cashFund: "building.columns"
+        case .creditCard: "creditcard.fill"
+        case .payLater: "bag.fill"
         default: "tray"
         }
     }
@@ -39,6 +41,7 @@ extension EntryKind {
         case .expense: "支出"
         case .income: "收入"
         case .transfer: "转账"
+        case .repayment: "还款"
         }
     }
 
@@ -46,7 +49,7 @@ extension EntryKind {
         switch self {
         case .expense: ["餐饮", "交通", "购物", "居住", "娱乐", "医疗", "学习", "其他"]
         case .income: ["工资", "奖金", "兼职", "其他"]
-        case .transfer: []
+        case .transfer, .repayment: []
         }
     }
 }
@@ -57,6 +60,7 @@ extension LedgerEntry {
     var symbol: String {
         if isReversed { return "arrow.uturn.backward.circle" }
         if kind == .transfer { return "arrow.left.arrow.right" }
+        if kind == .repayment { return "creditcard.and.123" }
         if kind == .income { return "arrow.down.left.circle" }
         switch category {
         case "餐饮": return "fork.knife"

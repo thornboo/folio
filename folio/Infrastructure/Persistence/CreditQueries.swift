@@ -51,7 +51,15 @@ enum CreditQueries {
             }
         }
         var statements: [String: [CreditStatement]] = [:]
-        for row in try Row.fetchAll(db, sql: "SELECT * FROM credit_statements ORDER BY closes_on DESC") {
+        for row in try Row.fetchAll(
+            db,
+            sql: """
+                SELECT s.*, EXISTS(
+                    SELECT 1 FROM installments i JOIN v_posted_lines p ON p.installment_id=i.id
+                    WHERE i.statement_id=s.id AND p.transaction_kind='repayment'
+                ) AS has_payment FROM credit_statements s ORDER BY closes_on DESC
+                """)
+        {
             let id: String = row["id"]
             let items = billed[id] ?? []
             let amount: Int64 = row["reported_minor"]
@@ -59,7 +67,8 @@ enum CreditQueries {
             statements[row["account_id"], default: []].append(
                 CreditStatement(
                     id: id, closesOn: row["closes_on"], dueOn: row["due_on"],
-                    amountFen: amount, remainingFen: try items.total(\.remainingFen), items: items))
+                    amountFen: amount, remainingFen: try items.total(\.remainingFen), items: items,
+                    hasPaymentHistory: row["has_payment"]))
         }
         return try profiles.map { row in
             let id: String = row["id"]
@@ -80,5 +89,12 @@ enum CreditQueries {
     static func account(_ id: String, in db: Database) throws -> CreditAccount {
         guard let account = try accounts(db).first(where: { $0.id == id }) else { throw LedgerError.invalidAccount }
         return account
+    }
+
+    static func statement(_ id: String, in db: Database) throws -> (CreditAccount, CreditStatement) {
+        for account in try accounts(db) {
+            if let statement = account.statements.first(where: { $0.id == id }) { return (account, statement) }
+        }
+        throw CreditError.statementUnavailable
     }
 }

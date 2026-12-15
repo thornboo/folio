@@ -40,6 +40,7 @@ extension LedgerStore {
 
     @discardableResult
     func record(_ draft: EntryDraft, requestID: UUID = UUID(), date: Date? = nil) async throws -> String {
+        guard draft.kind != .repayment else { throw CreditError.invalidRepayment }
         guard draft.amountFen > 0 else { throw LedgerError.invalidAmount }
         let command = try LedgerCommand(requestID, date: date ?? Date())
         let input = EntryDraft(
@@ -80,6 +81,8 @@ extension LedgerStore {
                 try command.checkAccount(destination, in: db)
                 try command.insertLine(db, account: input.accountID, amount: -input.amountFen)
                 try command.insertLine(db, account: destination, amount: input.amountFen)
+            case .repayment:
+                throw CreditError.invalidRepayment
             }
             try command.post(db)
             if funding.isCredit { _ = try CreditQueries.account(input.accountID, in: db) }
@@ -121,7 +124,7 @@ extension LedgerStore {
                     FROM postings WHERE transaction_id = ?
                     """, arguments: [command.id, command.id, original.id])
             try command.post(db)
-            if original.kind == .expense {
+            if original.kind == .expense || original.kind == .repayment {
                 _ = try CreditQueries.accounts(db)
             }
             return command.id

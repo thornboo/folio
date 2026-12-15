@@ -67,7 +67,7 @@ struct EntryEditor: View {
         LedgerForm(title: "记一笔", canSave: valid) {
             Section {
                 Picker("交易类型", selection: $kind) {
-                    ForEach(EntryKind.allCases, id: \.self) { Text($0.title).tag($0) }
+                    ForEach([EntryKind.expense, .income, .transfer], id: \.self) { Text($0.title).tag($0) }
                 }
                 .pickerStyle(.segmented)
                 .onChange(of: kind) {

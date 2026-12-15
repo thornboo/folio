@@ -9,7 +9,7 @@ struct LedgerAccount: Identifiable, Sendable {
 }
 
 enum EntryKind: String, Sendable, CaseIterable {
-    case expense, income, transfer
+    case expense, income, transfer, repayment
 }
 
 struct EntryDraft: Equatable, Sendable {
@@ -30,6 +30,7 @@ struct LedgerEntry: Identifiable, Sendable {
     let occurredAt: Date
     let businessDay: String
     let reversedAt: Date?
+    let statementID: String?
 
     var kind: EntryKind { draft.kind }
     var amountFen: Int64 { draft.amountFen }

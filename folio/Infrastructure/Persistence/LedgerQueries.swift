@@ -32,8 +32,8 @@ extension LedgerStore {
     }
 }
 
-/// Only the two-sided manual entries created by LedgerStore are editable here.
-/// One row per original journal. Mirrored reversals are displayed on the original.
+/// A manual journal has a single outgoing line. Repayments may have many incoming
+/// principal lines on the same account. Read the total once from the outgoing line.
 enum ManualJournal {
     static func spending(_ db: Database, on day: String) throws -> Int64 {
         try Int64.fetchOne(
@@ -53,19 +53,23 @@ enum ManualJournal {
     static func entries(_ db: Database, id: String? = nil) throws -> [LedgerEntry] {
         var sql = """
             SELECT t.id, t.kind, t.business_day, t.occurred_at, t.memo, t.channel,
-                   debit.amount_minor AS amount, src.id AS account_id, src.name AS account_name,
+                   -credit.amount_minor AS amount, src.id AS account_id, src.name AS account_name,
                    dst.id AS destination_id, dst.name AS destination_name,
-                   c.name AS category, undo.occurred_at AS reversed_at
+                   c.name AS category, undo.occurred_at AS reversed_at, item.statement_id
             FROM transactions t
             JOIN operations o ON o.id = t.operation_id AND o.actor = 'user' AND o.action = 'record'
-            JOIN postings debit ON debit.transaction_id = t.id AND debit.amount_minor > 0
+            JOIN postings debit ON debit.rowid = (
+                SELECT p.rowid FROM postings p WHERE p.transaction_id = t.id AND p.amount_minor > 0 LIMIT 1
+            )
             JOIN postings credit ON credit.transaction_id = t.id AND credit.amount_minor < 0
             JOIN accounts src ON src.id = CASE WHEN t.kind = 'income' THEN debit.account_id ELSE credit.account_id END
-            LEFT JOIN accounts dst ON dst.id = debit.account_id AND t.kind = 'transfer'
+            LEFT JOIN accounts dst ON dst.id = debit.account_id AND t.kind IN ('transfer','repayment')
+            LEFT JOIN installments item ON item.id = CASE WHEN t.kind = 'repayment' THEN debit.installment_id
+                                                          WHEN t.kind = 'expense' THEN t.id END
             LEFT JOIN posting_details d ON d.posting_id = CASE WHEN t.kind = 'income' THEN credit.id ELSE debit.id END
             LEFT JOIN categories c ON c.id = d.category_id
             LEFT JOIN transactions undo ON undo.related_id = t.id AND undo.kind = 'reversal' AND undo.status = 'posted'
-            WHERE t.status = 'posted' AND t.kind IN ('expense','income','transfer') AND t.id = o.id
+            WHERE t.status = 'posted' AND t.kind IN ('expense','income','transfer','repayment') AND t.id = o.id
             """
         var arguments: StatementArguments = []
         if let id {
@@ -86,7 +90,8 @@ enum ManualJournal {
                 destinationName: row["destination_name"],
                 occurredAt: Date(timeIntervalSince1970: TimeInterval(seconds)),
                 businessDay: row["business_day"],
-                reversedAt: reversed.map { Date(timeIntervalSince1970: TimeInterval($0)) })
+                reversedAt: reversed.map { Date(timeIntervalSince1970: TimeInterval($0)) },
+                statementID: row["statement_id"])
         }
     }
 }
