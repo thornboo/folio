@@ -25,11 +25,12 @@ extension LedgerStore {
                 try db.execute(sql: "UPDATE source_events SET state='ignored' WHERE id=?", arguments: [item.id])
                 return
             }
-            guard item.conflictsWith == nil, item.reason != .conflict else { throw ImportError.conflict }
+            guard item.acceptedVersionFen == nil else { throw ImportError.conflict }
             let transaction: String
             let owner: LedgerCommand
             if case .match(let id) = resolution {
-                guard let entry = try ManualJournal.entries(db, id: id).first, item.canMatch(entry)
+                guard let entry = try ManualJournal.entries(db, id: id).first,
+                    try item.canMatch(entry, supportedBy: ImportQueries.evidence(db, transaction: id))
                 else { throw ImportError.invalidChoice }
                 transaction = id
                 owner = decision
@@ -43,6 +44,31 @@ extension LedgerStore {
             guard db.changesCount == 1 else { throw ImportError.stale }
             try owner.linkSource(
                 db, eventID: item.id, transactionID: transaction, batch: item.batchID, created: owner.id != decision.id)
+        }
+    }
+
+    /// Unlink just this observation. The journal and other supporting sources stay intact.
+    func unlinkImport(_ event: ImportEvidence, requestID: UUID = UUID()) async throws {
+        guard let link = event.linkID, let transaction = event.transactionID else { throw ImportError.stale }
+        let command = try LedgerCommand(requestID, date: Date())
+        try await queue.write { db in
+            if try command.alreadyApplied(db) {
+                guard
+                    try String.fetchOne(db, sql: "SELECT unlinked_by FROM source_links WHERE id=?", arguments: [link])
+                        == command.id
+                else { throw LedgerError.mismatchedRetry }
+                return
+            }
+            try command.start(db, action: "match")
+            try db.execute(
+                sql: """
+                    UPDATE source_links SET unlinked_by=?
+                    WHERE id=? AND event_id=? AND import_id=? AND transaction_id=? AND unlinked_by IS NULL
+                    """, arguments: [command.id, link, event.id, event.batchID, transaction])
+            guard db.changesCount == 1 else { throw ImportError.stale }
+            try db.execute(
+                sql: "UPDATE source_events SET state='pending', review_reason=? WHERE id=?",
+                arguments: [ImportReason.reversed.rawValue, event.id])
         }
     }
 
@@ -79,6 +105,8 @@ extension LedgerStore {
             // change to its credit schedule and must not silently become income here.
             let accountID = original.draft.accountID
             try command.checkAccount(accountID, in: db)
+            guard try item.potentialReturn(for: original, in: ManualJournal.entries(db)) == nil
+            else { throw ImportError.possibleReturn }
             try command.start(db, action: "record")
             try command.beginJournal(
                 db, kind: "refund", channel: item.source.name, memo: line.merchant, related: expense)

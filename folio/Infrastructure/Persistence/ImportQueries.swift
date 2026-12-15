@@ -23,9 +23,15 @@ enum ImportQueries {
         return try planner.preview(options: options)
     }
 
-    static func evidence(_ db: Database, id: String? = nil, includeUndone: Bool = false) throws -> [ImportEvidence] {
+    static func evidence(_ db: Database, id: String? = nil, transaction: String? = nil, includeUndone: Bool = false)
+        throws -> [ImportEvidence]
+    {
         var sql = """
-            SELECT e.*, b.undone_by IS NOT NULL AS undone, l.transaction_id, l.created_entry
+            SELECT e.*, b.undone_by IS NOT NULL AS undone, l.id AS link_id, l.transaction_id, l.created_entry,
+                (SELECT v.amount_minor FROM source_events v
+                 WHERE v.provider=e.provider AND v.source_scope=e.source_scope AND v.external_id=e.external_id
+                   AND (v.event_type='refund')=(e.event_type='refund') AND v.import_id IS NOT NULL
+                   AND v.external_id IS NOT NULL AND v.state='accepted' AND v.id<>e.id) AS accepted_amount
             FROM source_events e JOIN import_batches b ON b.id=e.import_id
             LEFT JOIN source_links l ON l.event_id=e.id AND l.unlinked_by IS NULL
             WHERE b.payload_hash IS NOT NULL
@@ -35,6 +41,9 @@ enum ImportQueries {
         if let id {
             sql += " AND e.id=?"
             arguments = [id]
+        } else if let transaction {
+            sql += " AND l.transaction_id=?"
+            arguments = [transaction]
         }
         sql += " ORDER BY e.received_at DESC, e.rowid DESC"
         return try Row.fetchAll(db, sql: sql, arguments: arguments).map { row in
@@ -51,8 +60,10 @@ enum ImportQueries {
                 category: row["category_hint"], externalID: row["external_id"], reason: reason)
             return ImportEvidence(
                 batchID: row["import_id"], source: provider, scope: row["source_scope"], line: line,
-                accountID: row["account_id"], reason: reason, conflictsWith: row["conflicts_with"],
-                transactionID: row["transaction_id"], createdEntry: row["created_entry"] ?? false, state: row["state"],
+                accountID: row["account_id"], reason: reason, conflictsWith: row["revision_of"],
+                acceptedVersionFen: row["accepted_amount"],
+                linkID: row["link_id"], transactionID: row["transaction_id"],
+                createdEntry: row["created_entry"] ?? false, state: row["state"],
                 undone: row["undone"])
         }
     }

@@ -57,6 +57,8 @@ struct ImportEvidence: Identifiable, Sendable {
     let accountID: String?
     let reason: ImportReason?
     let conflictsWith: String?
+    let acceptedVersionFen: Int64?
+    let linkID: String?
     let transactionID: String?
     let createdEntry: Bool
     let state: String

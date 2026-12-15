@@ -15,7 +15,7 @@ struct LedgerStore: Sendable {
     }
 
     private init(file: URL) throws {
-        let identifiers = ["001_initial", "002_planning", "003_imports"]
+        let identifiers = ["001_initial", "002_planning", "003_imports", "004_order_revisions"]
         let directory = file.deletingLastPathComponent()
         let protection: [FileAttributeKey: Any] = [.protectionKey: FileProtectionType.complete]
         try FileManager.default.createDirectory(
@@ -60,6 +60,10 @@ struct LedgerStore: Sendable {
                     "event_active_link", "link_source", "unlink_source", "protect_source", "retain_source_link",
                     "retain_evidence",
                 ]
+                if version >= 4 {
+                    required.insert("one_accepted_order")
+                    _ = try db.makeStatement(sql: "SELECT revision_of FROM source_events")
+                }
                 if version >= 3 {
                     required.formUnion([
                         "events_by_import", "links_by_import", "one_import_owner", "check_import_link",

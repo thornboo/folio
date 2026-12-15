@@ -2,13 +2,20 @@ import Foundation
 
 extension ImportEvidence {
     var canRecord: Bool {
-        reason != .conflict && conflictsWith == nil && line.kind != .repayment && line.kind != .refund
+        acceptedVersionFen == nil && line.kind != .repayment && line.kind != .refund
     }
 
-    func canMatch(_ entry: LedgerEntry) -> Bool {
-        guard !entry.isReversed, entry.amountFen == line.amountFen, conflictsWith == nil,
+    func canMatch(_ entry: LedgerEntry, supportedBy others: [ImportEvidence]) -> Bool {
+        guard !entry.isReversed, entry.amountFen == line.amountFen, acceptedVersionFen == nil,
             entry.businessDay == line.day || abs(entry.occurredAt.timeIntervalSince(line.date)) <= 3 * 86400
         else { return false }
+        if entry.kind != .transfer && entry.kind != .repayment, let external = line.externalID,
+            others.contains(where: {
+                $0.source == source && $0.scope == scope && $0.line.externalID != nil && $0.line.externalID != external
+            })
+        {
+            return false
+        }
         switch line.kind {
         case .refund: guard entry.kind == .refund else { return false }
         case .repayment: guard entry.kind == .repayment else { return false }
@@ -23,8 +30,21 @@ extension ImportEvidence {
     }
 
     func canRefund(_ entry: LedgerEntry) -> Bool {
-        line.kind == .refund && !entry.isReversed && entry.kind == .expense && entry.businessDay <= line.day
+        acceptedVersionFen == nil && line.kind == .refund && line.direction != .outgoing
+            && !entry.isReversed && entry.kind == .expense && entry.businessDay <= line.day
+            && (line.dateOnly || entry.occurredAt <= line.date)
             && entry.amountFen - entry.refundedFen >= line.amountFen
+    }
+
+    /// A bank credit may arrive first. Resolve that entry before crediting the same cash again.
+    func potentialReturn(for original: LedgerEntry, in entries: [LedgerEntry]) -> LedgerEntry? {
+        entries.first { entry in
+            guard !entry.isReversed, entry.kind == .income || entry.kind == .refund,
+                entry.draft.accountID == original.draft.accountID, entry.amountFen == line.amountFen
+            else { return false }
+            if line.dateOnly { return entry.businessDay == line.day }
+            return abs(entry.occurredAt.timeIntervalSince(line.date)) <= 120
+        }
     }
 }
 

@@ -91,9 +91,11 @@ struct StatementDocument: Sendable {
 }
 
 enum ImportError: LocalizedError, Equatable {
-    case unsupported, size, access, header, source, empty, stale, noChanges, invalidChoice, conflict, invalidAmount
+    case possibleReturn, unsupported, size, access, header, source, empty, stale, noChanges, invalidChoice, conflict,
+        invalidAmount
     var errorDescription: String? {
         switch self {
+        case .possibleReturn: "同一账户已有相近的同额入账。请先核对，若已记成收入，请撤销该笔收入后再登记退款。"
         case .unsupported: "请选择 CSV、TSV 或 XLSX 账单。压缩包请先解压。"
         case .size: "请按较短的时间段导出，每份不超过 16 MB、10,000 笔。"
         case .access: "无法读取所选文件，请检查文件是否已下载并重新选择。"

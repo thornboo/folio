@@ -27,6 +27,7 @@ struct ImportPlanner {
         for record in known where record.conflictsWith == nil {
             if let key = record.line.identity { first[key] = record.id }
         }
+        let revised = Set(known.filter { $0.conflictsWith != nil }.compactMap { $0.line.identity })
         let selected = document.lines.filter { !options.excluded.contains($0.row) }
         let collision = Set(
             Dictionary(grouping: selected.filter { $0.identity != nil }, by: { $0.identity ?? "" })
@@ -62,7 +63,7 @@ struct ImportPlanner {
                 if let key = line.identity { first[key] = line.id }
                 if let key = line.identity, otherScopes.contains(key) {
                     proposal.decision = .review(.candidate)
-                } else if let key = line.identity, collision.contains(key) {
+                } else if let key = line.identity, collision.contains(key) || revised.contains(key) {
                     proposal.decision = .review(.conflict)
                 } else {
                     proposal.decision = Self.decide(
@@ -176,7 +177,10 @@ private struct Matcher {
             }
         }
         let possible = candidates.filter { entry in
-            guard entry.kind == line.kind.ordinary || entry.kind == .transfer || entry.kind == .repayment else {
+            guard
+                entry.kind == line.kind.ordinary || entry.kind == .transfer || entry.kind == .repayment
+                    || (line.kind == .credit && entry.kind == .refund)
+            else {
                 return false
             }
             // Distinct reliable order IDs from this provider are independent purchases.

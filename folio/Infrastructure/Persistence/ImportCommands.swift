@@ -68,13 +68,13 @@ extension LedgerCommand {
         _ db: Database, item: ImportProposal, document: StatementDocument, reason: ImportReason?
     ) throws {
         let line = item.line
-        let state = reason == nil ? "accepted" : (item.conflictsWith == nil ? "pending" : "conflict")
+        let state = reason == nil ? "accepted" : "pending"
         // An explicitly undone observation may be adopted by a later batch. Prior links and
         // batch dispositions remain in the audit trail. Never replace the original observation.
         try db.execute(
             sql: """
                 INSERT INTO source_events(id,provider,source_scope,event_type,external_id,received_at,occurred_at,
-                    amount_minor,direction,account_id,merchant_hint,state,conflicts_with,import_id,method_hint,category_hint,
+                    amount_minor,direction,account_id,merchant_hint,state,revision_of,import_id,method_hint,category_hint,
                     review_reason,date_only)
                 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                 ON CONFLICT(id) DO UPDATE SET
