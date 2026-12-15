@@ -25,38 +25,40 @@ extension LedgerStore {
                 arguments: [
                     batch.id, batch.id, current.document.source.rawValue, payload, current.duplicates, current.skipped,
                 ])
-            var seen: Set<String> = []
-            for item in current.items where item.decision != .excluded {
-                let line = item.line
-                guard seen.insert(line.id).inserted else { continue }
-                let disposition: String
-                switch item.decision {
-                case .excluded: continue
-                case .duplicate: disposition = "duplicate"
-                case .review(let reason):
-                    try batch.storeEvidence(db, item: item, document: current.document, reason: reason)
-                    disposition = reason == .conflict ? "conflict" : "added"
-                case .match(let id):
-                    try batch.storeEvidence(db, item: item, document: current.document, reason: nil)
-                    try batch.linkSource(db, eventID: line.id, transactionID: id, batch: batch.id, created: false)
-                    disposition = "matched"
-                case .post:
-                    guard let kind = line.kind.ordinary, let account = item.accountID else {
-                        throw ImportError.invalidChoice
+            try ImportPostings.validate(db) { postings in
+                var seen: Set<String> = []
+                for item in current.items where item.decision != .excluded {
+                    let line = item.line
+                    guard seen.insert(line.id).inserted else { continue }
+                    let disposition: String
+                    switch item.decision {
+                    case .excluded: continue
+                    case .duplicate: disposition = "duplicate"
+                    case .review(let reason):
+                        try batch.storeEvidence(db, item: item, document: current.document, reason: reason)
+                        disposition = reason == .conflict ? "conflict" : "added"
+                    case .match(let id):
+                        try batch.storeEvidence(db, item: item, document: current.document, reason: nil)
+                        try batch.linkSource(db, eventID: line.id, transactionID: id, batch: batch.id, created: false)
+                        disposition = "matched"
+                    case .post:
+                        guard let kind = line.kind.ordinary, let account = item.accountID else {
+                            throw ImportError.invalidChoice
+                        }
+                        let command = try LedgerCommand(UUID(), date: line.date)
+                        let draft = EntryDraft(
+                            kind: kind, amountFen: line.amountFen, accountID: account,
+                            channel: current.document.source.name, memo: line.merchant, category: item.category)
+                        try Self.postEntry(db, command: command, input: draft, batch: postings)
+                        try batch.storeEvidence(db, item: item, document: current.document, reason: nil)
+                        try command.linkSource(
+                            db, eventID: line.id, transactionID: command.id, batch: batch.id, created: true)
+                        disposition = "added"
                     }
-                    let command = try LedgerCommand(UUID(), date: line.date)
-                    let draft = EntryDraft(
-                        kind: kind, amountFen: line.amountFen, accountID: account,
-                        channel: current.document.source.name, memo: line.merchant, category: item.category)
-                    try Self.postEntry(db, command: command, input: draft)
-                    try batch.storeEvidence(db, item: item, document: current.document, reason: nil)
-                    try command.linkSource(
-                        db, eventID: line.id, transactionID: command.id, batch: batch.id, created: true)
-                    disposition = "added"
+                    try db.execute(
+                        sql: "INSERT INTO batch_events(batch_id,event_id,disposition) VALUES (?,?,?)",
+                        arguments: [batch.id, line.id, disposition])
                 }
-                try db.execute(
-                    sql: "INSERT INTO batch_events(batch_id,event_id,disposition) VALUES (?,?,?)",
-                    arguments: [batch.id, line.id, disposition])
             }
             return batch.id
         }
@@ -113,5 +115,40 @@ extension ImportPreview {
             }
         }
         return StatementValues.digest(fields)
+    }
+}
+
+/// The writer already serializes the entire batch. Check cross-entry totals once, before GRDB
+/// can commit. Individual journals still pass the same SQL constraints and credit checks.
+final class ImportPostings {
+    private var cards: [String: CreditAccount]?
+    private var used: [String: Int64] = [:]
+    private var days: Set<String> = []
+
+    private init() {}
+
+    static func validate(_ db: Database, _ body: (ImportPostings) throws -> Void) throws {
+        let batch = ImportPostings()
+        try body(batch)
+        guard !batch.days.isEmpty else { return }
+        _ = try Int64.fetchOne(db, sql: "SELECT cash_minor FROM v_available_cash")
+        for day in batch.days { _ = try ManualJournal.spending(db, on: day) }
+        _ = try CreditQueries.accounts(db)
+    }
+
+    func include(day: String) {
+        days.insert(day)
+    }
+
+    func charge(_ db: Database, accountID: String, amount: Int64) throws -> CreditAccount {
+        if cards == nil {
+            cards = try Dictionary(uniqueKeysWithValues: CreditQueries.accounts(db).map { ($0.id, $0) })
+        }
+        guard let card = cards?[accountID] else { throw LedgerError.invalidAccount }
+        let total = try sumFen(used[accountID] ?? 0, amount)
+        if let available = card.availableFen, total > available { throw CreditError.overLimit }
+        _ = try sumFen(card.outstandingFen, total)
+        used[accountID] = total
+        return card
     }
 }

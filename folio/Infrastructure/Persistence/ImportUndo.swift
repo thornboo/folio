@@ -30,16 +30,18 @@ extension LedgerStore {
                 arguments: [undo.id, batchID])
             try db.execute(sql: "UPDATE source_events SET state='ignored' WHERE import_id=?", arguments: [batchID])
             var retained = Set<String>()
-            for row in entries {
-                let id: String = row["transaction_id"]
-                let owns: Bool = row["created_entry"]
-                guard owns else { continue }
-                if try ImportQueries.shouldRetain(db, entryID: id) {
-                    retained.insert(id)
-                    continue
+            try ImportPostings.validate(db) { postings in
+                for row in entries {
+                    let id: String = row["transaction_id"]
+                    let owns: Bool = row["created_entry"]
+                    guard owns else { continue }
+                    if try ImportQueries.shouldRetain(db, entryID: id) {
+                        retained.insert(id)
+                        continue
+                    }
+                    let reverse = try LedgerCommand(UUID(), date: Date())
+                    try Self.reverseEntry(db, command: reverse, transactionID: id, batch: postings)
                 }
-                let reverse = try LedgerCommand(UUID(), date: Date())
-                try Self.reverseEntry(db, command: reverse, transactionID: id)
             }
             try db.execute(
                 sql: "UPDATE import_batches SET undone_by=?, retained_count=? WHERE id=? AND undone_by IS NULL",

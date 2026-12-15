@@ -392,3 +392,21 @@ extension ReconciliationTests {
         }
     }
 }
+
+extension ReconciliationTests {
+    @Test func batchTotalOverflowAlsoRollsBackEarlierSafeRows() async throws {
+        try await ledger { store, _, _ in
+            try await store.addAccount(name: "现金", kind: .cash, openingFen: Int64.max - 500_000)
+            let file = try document(
+                """
+                2025-01-02 09:00:00,早安咖啡,支出,1.00,工资卡,成功,A01
+                2025-01-02 11:00:00,工资代发,收入,2.00,工资卡,成功,A02
+                """)
+            let batch = try await store.previewImport(file)
+            try #require(batch.newCount == 2)
+            await #expect(throws: (any Error).self) { _ = try await store.commitImport(batch) }
+            let after = try await store.snapshot()
+            #expect(after.cashFen == Int64.max && after.entries.isEmpty && after.imports.batches.isEmpty)
+        }
+    }
+}

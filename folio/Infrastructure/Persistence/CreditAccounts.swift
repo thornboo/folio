@@ -74,8 +74,9 @@ extension LedgerCommand {
     }
 
     /// One ordinary purchase creates one principal item. Issuing a statement only groups those items.
-    func scheduleCredit(_ db: Database, accountID: String, amount: Int64) throws {
-        let card = try CreditQueries.account(accountID, in: db)
+    func scheduleCredit(_ db: Database, accountID: String, amount: Int64, batch: ImportPostings? = nil) throws {
+        let card =
+            try batch?.charge(db, accountID: accountID, amount: amount) ?? CreditQueries.account(accountID, in: db)
         if let available = card.availableFen, amount > available { throw CreditError.overLimit }
         guard !card.outstandingFen.addingReportingOverflow(amount).overflow else { throw LedgerError.invalidAmount }
         guard

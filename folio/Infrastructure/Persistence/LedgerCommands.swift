@@ -76,7 +76,8 @@ extension LedgerStore {
 
     /// Import decisions use the same posting rules inside their enclosing write transaction.
     static func postEntry(
-        _ db: Database, command: LedgerCommand, input: EntryDraft, settling bill: PlannedBill? = nil
+        _ db: Database, command: LedgerCommand, input: EntryDraft, settling bill: PlannedBill? = nil,
+        batch: ImportPostings? = nil
     ) throws {
         guard input.amountFen > 0 else { throw LedgerError.invalidAmount }
         if let bill, input.kind != .expense || bill.amountFen != input.amountFen {
@@ -105,7 +106,7 @@ extension LedgerStore {
                 try command.classify(db, line: line, name: name, kind: input.kind)
             }
             if funding.isCredit {
-                try command.scheduleCredit(db, accountID: input.accountID, amount: input.amountFen)
+                try command.scheduleCredit(db, accountID: input.accountID, amount: input.amountFen, batch: batch)
             }
         case .transfer:
             guard let destination = input.destinationID, destination != input.accountID, input.category == nil
@@ -118,8 +119,8 @@ extension LedgerStore {
         case .repayment, .refund:
             throw CreditError.invalidRepayment
         }
-        try command.post(db)
-        if funding.isCredit { _ = try CreditQueries.account(input.accountID, in: db) }
+        try command.post(db, batch: batch)
+        if batch == nil, funding.isCredit { _ = try CreditQueries.account(input.accountID, in: db) }
         if let bill { try command.settleBill(db, billID: bill.id, entryID: command.id) }
     }
 
@@ -141,7 +142,9 @@ extension LedgerStore {
         }
     }
 
-    static func reverseEntry(_ db: Database, command: LedgerCommand, transactionID: String) throws {
+    static func reverseEntry(
+        _ db: Database, command: LedgerCommand, transactionID: String, batch: ImportPostings? = nil
+    ) throws {
         guard let original = try ManualJournal.entries(db, id: transactionID).first else {
             throw LedgerError.unknownEntry
         }
@@ -165,11 +168,11 @@ extension LedgerStore {
                 SELECT ? || ':' || id, ?, account_id, -amount_minor, installment_id, component, id
                 FROM postings WHERE transaction_id = ?
                 """, arguments: [command.id, command.id, original.id])
-        try command.post(db)
+        try command.post(db, batch: batch, on: original.businessDay)
         if original.kind == .repayment {
             try command.restoreDebtReserves(db, repayment: original.id)
         }
-        if original.kind == .expense || original.kind == .repayment {
+        if batch == nil, original.kind == .expense || original.kind == .repayment {
             _ = try CreditQueries.accounts(db)
         }
     }
@@ -295,11 +298,15 @@ struct LedgerCommand: Sendable {
                 """, arguments: [line, categoryID, id])
     }
 
-    func post(_ db: Database) throws {
+    func post(_ db: Database, batch: ImportPostings? = nil, on affectedDay: String? = nil) throws {
         try db.execute(sql: "UPDATE transactions SET status='posted' WHERE id=? AND status='draft'", arguments: [id])
         guard db.changesCount == 1 else { throw LedgerError.inconsistentData }
+        if let batch {
+            batch.include(day: affectedDay ?? day)
+            return
+        }
         // Reject totals outside Int64 before committing a ledger the app could not read.
         _ = try Int64.fetchOne(db, sql: "SELECT cash_minor FROM v_available_cash")
-        _ = try ManualJournal.spending(db, on: day)
+        _ = try ManualJournal.spending(db, on: affectedDay ?? day)
     }
 }
