@@ -25,10 +25,16 @@ folio/
 │   │   │   ├── CreditModels.swift
 │   │   │   ├── LedgerModels.swift
 │   │   │   └── Yuan.swift
-│   │   └── Planning/SpendingPlan.swift
+│   │   └── Planning/
+│   │       ├── CashPlan.swift
+│   │       ├── PlanningModels.swift
+│   │       ├── PlanningWindow.swift
+│   │       └── SpendingPlan.swift
 │   ├── Infrastructure/
 │   │   └── Persistence/
 │   │       ├── AccountSettings.swift
+│   │       ├── BillCommands.swift
+│   │       ├── BillSchedule.swift
 │   │       ├── CreditAccounts.swift
 │   │       ├── CreditQueries.swift
 │   │       ├── CreditRepayments.swift
@@ -36,11 +42,20 @@ folio/
 │   │       ├── LedgerStore.swift
 │   │       ├── LedgerCommands.swift
 │   │       ├── LedgerQueries.swift
-│   │       └── Migrations/001_initial.sql
+│   │       ├── PlanningQueries.swift
+│   │       ├── PlanningSettingsStore.swift
+│   │       └── Migrations/
+│   │           ├── 001_initial.sql
+│   │           └── 002_planning.sql
 │   ├── Features/
 │   │   ├── Home/
 │   │   │   ├── BalanceCard.swift
 │   │   │   └── ContentView.swift
+│   │   ├── Planning/
+│   │   │   ├── BillEditor.swift
+│   │   │   ├── PlanView.swift
+│   │   │   ├── PlanningEditor.swift
+│   │   │   └── PurchaseTrial.swift
 │   │   └── Ledger/
 │   │       ├── AccountEditor.swift
 │   │       ├── CreditAccountView.swift
@@ -52,11 +67,15 @@ folio/
 │   └── Assets.xcassets/
 ├── folioTests/
 │   ├── FolioTests.swift
-│   ├── Planning/SpendingPlanTests.swift
+│   ├── Planning/
+│   │   ├── CashPlanTests.swift
+│   │   ├── PlanningWindowTests.swift
+│   │   └── SpendingPlanTests.swift
 │   └── Persistence/
 │       ├── TestDatabase.swift
 │       ├── LedgerMigrationTests.swift
 │       ├── LocalLedgerTests.swift
+│       ├── PlanningFlowTests.swift
 │       ├── AmountTests.swift
 │       ├── AccountTests.swift
 │       ├── CreditAccountTests.swift
@@ -99,6 +118,14 @@ folio/
 
 [设置修改](../../folio/Infrastructure/Persistence/AccountSettings.swift)只改变名称、额度、账期和默认付款账户。已有账单沿用确认的日期。收支、还款和冲销的具体记账约定见[信用账户过账](database.md#花呗和信用卡的本地过账)。
 
+## 资金计划实测流程
+
+1. 新建一张工资卡，期初余额填 ¥10,000。点首页金额上方的「未来 30 天可支配」，进入「资金计划 → 设置」。选择每月固定，发薪日填 25 天后的日号，应急金填 ¥3,000。
+2. 在「添加待付」中填写房租 ¥5,000，日期选今天，开启每月重复。回到首页核对三个金额。当前现金 ¥10,000，预计现金余量 ¥5,000，可支配 ¥2,000，25 天日均 ¥80。
+3. 打开「试算一笔」，输入 ¥500。现金付款后预计可支配 ¥1,500，日均 ¥60。已添加花呗或信用卡时，可切换到对应账户查看预计还款日。关闭后没有新增消费。
+4. 实际交租后点首页最近待付或计划内的房租明细登记。现金减至 ¥5,000，今日支出增加 ¥5,000，可支配仍是 ¥2,000。若已经记过房租，选择对应同额支出关联即可。记错时在账单详情撤销，或仅解除关联。
+5. 单次发薪日、应急金、基本生活费、后续信用预留和跳过当期待付的计算规则见[周期和固定支出](database.md#周期和固定支出)。试算只用当前快照。新增或修改计划不会发起支付。
+
 ## 新功能放在哪里
 
 | 目录 | 负责什么 | 首个落地场景 |
@@ -109,14 +136,14 @@ folio/
 | `Application/` · 按需创建 | 一次用户意图对应一个用例，负责权限、事务范围、读写顺序和重试 | `RecordTransaction`、`SettleDebt`、`BuildHomeSnapshot` |
 | `Infrastructure/Persistence/` | 迁移、数据库连接、参数绑定、查询及快照映射 | 从过账视图读取业务输入，精确处理缺失、冲销和错误 |
 | `Infrastructure/Import/` · 按需创建 | 外部账单解析、来源标识和字段标准化 | 支付宝、微信、云闪付、银行各用一个解析器，输出统一候选事件 |
-| `Features/` | SwiftUI 页面、交互状态和展示格式 | `Home` 显示余额和今天的账单，`Ledger` 提供录入、历史查询和撤销。后续按需增加计划和个人设置 |
+| `Features/` | SwiftUI 页面、交互状态和展示格式 | `Home` 显示可支配金额和今天的账单，`Ledger` 负责记账和撤销，`Planning` 负责周期、待付、预留和试算 |
 | `folioTests/` 与 `folioUITests/` | 分开验证领域规则、实际数据库约束和用户操作 | 新增功能时补同名场景测试，优先写一笔正常操作、一笔失败回滚和一次重试 |
 
 只为已有实现创建目录。资金规划计算和账本模型不依赖 SwiftUI、SQLite 或网络。页面只触发业务动作和展示结果，不能自行拼接 SQL 或再算一次余额。工程通过 Swift Package Manager 固定 [GRDB 7.12.1](https://github.com/groue/GRDB.swift/releases/tag/v7.12.1)。同一份账本共用一个 DatabaseQueue，连接创建时启用外键和递归触发器。现有 `TestDatabase` 只用于测试，在内存库执行固定样例，不能作为用户输入的写入接口。
 
 ## 后续如何接入分期和来源核对
 
-普通消费本金的手动还款已经接入。后续加入外部通知、分期和预留时，按下面的顺序扩展。
+普通消费本金的手动还款已经接入。后续加入外部通知、分期和心愿预留时，按下面的顺序扩展。
 
 1. **录入**　用户手动确认，或解析器提交一条可追溯的扣款事件。来源记录只提供证据。
 2. **应用用例**　在本地确认权限与操作 ID，找出已有交易，核对真正扣款账户和待核销期次。只有扣款通知、缺原账单时转入待核对。
@@ -129,10 +156,10 @@ folio/
 
 ## 在工程根目录验证
 
-只检查空库时运行下面的命令，预期依次为版本 `1`、完整性 `ok`，外键检查没有返回行。
+只检查空库时运行下面的命令，预期依次为版本 `2`、完整性 `ok`，外键检查没有返回行。
 
 ```sh
-sqlite3 -bail :memory: "PRAGMA foreign_keys=ON; PRAGMA recursive_triggers=ON; BEGIN IMMEDIATE;" ".read folio/Infrastructure/Persistence/Migrations/001_initial.sql" "COMMIT; PRAGMA user_version; PRAGMA integrity_check; PRAGMA foreign_key_check;"
+sqlite3 -bail :memory: "PRAGMA foreign_keys=ON; PRAGMA recursive_triggers=ON; BEGIN IMMEDIATE;" ".read folio/Infrastructure/Persistence/Migrations/001_initial.sql" ".read folio/Infrastructure/Persistence/Migrations/002_planning.sql" "COMMIT; PRAGMA user_version; PRAGMA integrity_check; PRAGMA foreign_key_check;"
 ```
 
 调整文件目录或 `project.yml` 后重新生成工程。只改已有 Swift 内容可直接使用 Xcode 构建。
@@ -149,7 +176,9 @@ xcodebuild -project folio.xcodeproj -scheme folio -destination 'platform=iOS Sim
 
 | 想复核的结果 | 测试文件 |
 | --- | --- |
-| 初次建库、再次打开、拒绝不兼容或损坏的账本 | [LedgerMigrationTests.swift](../../folioTests/Persistence/LedgerMigrationTests.swift) |
+| 固定与滚动周期、可支配金额、信用试算与缺口 | [周期](../../folioTests/Planning/PlanningWindowTests.swift) · [试算](../../folioTests/Planning/CashPlanTests.swift) |
+| 付款前后金额、重复待付、关联与撤销、重试和预留 | [PlanningFlowTests.swift](../../folioTests/Persistence/PlanningFlowTests.swift) |
+| 初次建库、旧版迁移、再次打开、拒绝不兼容或损坏的账本 | [LedgerMigrationTests.swift](../../folioTests/Persistence/LedgerMigrationTests.swift) |
 | 输入金额、精度和边界 | [AmountTests.swift](../../folioTests/Persistence/AmountTests.swift) |
 | 磁盘持久化、并发重试、失败回滚、转账与撤销 | [LocalLedgerTests.swift](../../folioTests/Persistence/LocalLedgerTests.swift) |
 | 花呗与信用卡的额度、短月、跨年、选账、部分还款和撤销 | [开户](../../folioTests/Persistence/CreditAccountTests.swift) · [日期](../../folioTests/Persistence/CreditCycleTests.swift) · [对账](../../folioTests/Persistence/CreditLedgerTests.swift) |
@@ -162,4 +191,4 @@ xcodebuild -project folio.xcodeproj -scheme folio -destination 'platform=iOS Sim
 | 亲友借入借出、消费贷款、部分收还 | [LoanTests.swift](../../folioTests/Persistence/LoanTests.swift) |
 | 多来源去重、授权、撤销和预留上限 | [ImportAndReserveTests.swift](../../folioTests/Persistence/ImportAndReserveTests.swift) |
 
-测试不访问真实支付账户。Debug 构建的 UI 测试用 `FOLIO_TEST_LEDGER` 传入随机 UUID 选择独立临时库，同一用例重启时复用该文件。Release 构建没有此入口。首次构建需要 Xcode 解析已锁定的 GRDB 依赖。真机锁屏、跨版本升级和历史导入还需单独验证。
+测试不访问真实支付账户。Debug 构建的 UI 测试用 `FOLIO_TEST_LEDGER` 传入随机 UUID 选择独立临时库，同一用例重启时复用该文件。Release 构建没有此入口。首次构建需要 Xcode 解析已锁定的 GRDB 依赖。模拟器使用合成账本验证升级。真机锁屏、实际历史账本和外部导入还需单独验证。
