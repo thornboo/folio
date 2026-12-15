@@ -41,9 +41,12 @@ struct LedgerEntry: Identifiable, Sendable {
 
 struct LedgerSnapshot: Sendable {
     let accounts: [LedgerAccount]
+    let creditAccounts: [CreditAccount]
     let entries: [LedgerEntry]
     let cashFen: Int64?
     let todayExpenseFen: Int64
+
+    var isEmpty: Bool { accounts.isEmpty && creditAccounts.isEmpty }
 }
 
 enum LedgerError: Error {

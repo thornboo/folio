@@ -46,6 +46,9 @@ struct LedgerStore: Sendable {
                     "v_posted_lines", "v_account_balances", "v_available_cash", "one_reversal",
                     "validate_journal", "journal_start_draft", "posted_header_update", "posted_header_delete",
                     "line_insert_guard", "line_update_guard", "line_delete_guard",
+                    "credit_profiles", "credit_statements", "debt_plans", "installments",
+                    "v_installment_balances", "v_debt_coverage", "prevent_overpayment",
+                    "installment_update_guard", "installment_insert_guard", "retain_settled_period",
                 ]
                 let objects = try String.fetchSet(db, sql: "SELECT name FROM sqlite_schema")
                 guard version == 1, required.isSubset(of: objects) else {

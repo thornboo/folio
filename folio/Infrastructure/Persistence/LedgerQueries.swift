@@ -2,7 +2,7 @@ import Foundation
 import GRDB
 
 extension LedgerStore {
-    /// All three results see the same SQLite snapshot.
+    /// All results see the same SQLite snapshot.
     func snapshot(on date: Date = Date()) async throws -> LedgerSnapshot {
         let today = BusinessDay.local(date)
         return try await queue.read { db in
@@ -25,7 +25,9 @@ extension LedgerStore {
             let cash = try Int64.fetchOne(db, sql: "SELECT cash_minor FROM v_available_cash")
             let entries = try ManualJournal.entries(db)
             let expenses = try ManualJournal.spending(db, on: today)
-            return LedgerSnapshot(accounts: accounts, entries: entries, cashFen: cash, todayExpenseFen: expenses)
+            return LedgerSnapshot(
+                accounts: accounts, creditAccounts: try CreditQueries.accounts(db), entries: entries, cashFen: cash,
+                todayExpenseFen: expenses)
         }
     }
 }
