@@ -121,3 +121,83 @@ final class ImportUITests: LedgerAppTests {
         expectText("¥16.80", for: app.staticTexts["home.spent"])
     }
 }
+
+extension ImportUITests {
+    func testBankEvidenceAndWalletPurchaseShareOneExpense() {
+        let app = launch(statement: header + "\n" + coffee)
+        addAccount(app, name: "工资卡", balance: "5000")
+        tap(app.buttons["home.imports"])
+        preview(app)
+        confirm(app)
+        app.terminate()
+        let bank = """
+            交易时间,商户,收支,金额,支付方式,交易状态,流水号
+            \(today) 00:00:21,云朵咖啡,支出,16.80,工资卡,已入账,DEMO-BANK-001
+            """
+        app.launchEnvironment["FOLIO_TEST_STATEMENT"] = Data(bank.utf8).base64EncodedString()
+        app.launch()
+        tap(app.buttons["home.imports"])
+        preview(app)
+        expectText("¥0.00", for: app.staticTexts["preview.amount.新增支出"])
+        capture(app, "49-BankMatch")
+        confirm(app)
+        home(app)
+        expectText("¥4,983.20", for: app.staticTexts["home.cash"])
+        expectText("¥16.80", for: app.staticTexts["home.spent"])
+        XCTAssertEqual(app.buttons.matching(identifier: "entry.active").count, 1)
+        tap(app.buttons["entry.active"].firstMatch)
+        let unlink = show("detail.unlinkSource.bank", in: app)
+        XCTAssertTrue(app.buttons["detail.unlinkSource.alipay"].exists)
+        capture(app, "50-Linked")
+        tap(unlink)
+        tap(app.buttons["确认解除"])
+        tap(app.buttons["home.pending"])
+        tap(app.buttons["imports.review.云朵咖啡"])
+        tap(show("review.entry", in: app))
+        chooseCoffee(app)
+        capture(app, "51-Relink")
+        tap(app.buttons["editor.save"])
+        XCTAssertTrue(app.navigationBars["核对流水"].waitForNonExistence(timeout: 6))
+        home(app)
+        expectText("¥4,983.20", for: app.staticTexts["home.cash"])
+        XCTAssertFalse(app.buttons["home.pending"].exists)
+    }
+
+    private func chooseCoffee(_ app: XCUIApplication) {
+        let coffee = app.descendants(matching: .any).matching(
+            NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "云朵咖啡", "工资卡")
+        )
+        .firstMatch
+        tap(coffee)
+    }
+
+    func testPartialRefundOffsetsSpendingAndReversesWithItsBatch() {
+        let statement = """
+            \(header)
+            \(coffee)
+            \(today) 00:00:05,咖啡退款,收入,6.80,工资卡,退款成功,DEMO-REFUND-001
+            """
+        let app = launch(statement: statement)
+        addAccount(app, name: "工资卡", balance: "5000")
+        tap(app.buttons["home.imports"])
+        preview(app)
+        confirm(app)
+        tap(app.buttons["imports.review.咖啡退款"])
+        tap(show("review.entry", in: app))
+        chooseCoffee(app)
+        capture(app, "52-Return")
+        tap(app.buttons["editor.save"])
+        XCTAssertTrue(app.navigationBars["核对流水"].waitForNonExistence(timeout: 6))
+        home(app)
+        expectText("¥4,990.00", for: app.staticTexts["home.cash"])
+        expectText("¥10.00", for: app.staticTexts["home.spent"])
+        capture(app, "53-RefundHome")
+        tap(app.buttons["home.imports"])
+        tap(show("imports.batch.alipay", in: app))
+        tap(show("imports.undo", in: app))
+        tap(app.buttons["确认撤销"])
+        home(app)
+        expectText("¥5,000.00", for: app.staticTexts["home.cash"])
+        expectText("¥0.00", for: app.staticTexts["home.spent"])
+    }
+}

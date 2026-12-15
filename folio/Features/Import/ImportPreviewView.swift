@@ -5,6 +5,7 @@ struct ImportPreviewView: View {
     @Environment(LedgerSession.self) private var session
     let snapshot: LedgerSnapshot
     private let accounts: [ImportAccount]
+    private let dateRange: String?
     @State private var preview: ImportPreview
     @State private var options: ImportOptions
     @State private var selected: ImportProposal?
@@ -15,6 +16,14 @@ struct ImportPreviewView: View {
     init(initial: ImportPreview, snapshot: LedgerSnapshot) {
         self.snapshot = snapshot
         accounts = ImportAccount.choices(snapshot.accounts, snapshot.creditAccounts)
+        let dates = initial.document.lines.map(\.date)
+        if let first = dates.min(), let last = dates.max() {
+            let start = BusinessDay.local(first)
+            let end = BusinessDay.local(last)
+            dateRange = start == end ? start : start + " 至 " + end
+        } else {
+            dateRange = nil
+        }
         _preview = State(initialValue: initial)
         _options = State(initialValue: initial.options)
     }
@@ -25,7 +34,7 @@ struct ImportPreviewView: View {
         NavigationStack {
             List {
                 summary
-                mapping
+                if preview.importCount > 0 || refreshNeeded { mapping }
                 if !preview.items.isEmpty {
                     Section("交易明细 · \(preview.items.count) 笔") {
                         ForEach(preview.items) { proposal in
@@ -87,7 +96,10 @@ struct ImportPreviewView: View {
         Section {
             VStack(alignment: .leading, spacing: 16) {
                 HStack {
-                    Text(preview.document.source.name).font(.title3.bold())
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(preview.document.source.name).font(.title3.bold())
+                        if let dateRange { Text(dateRange).font(.caption).foregroundStyle(.secondary) }
+                    }
                     Spacer()
                     Text("重复 \(preview.duplicates) · 跳过 \(preview.skipped)")
                         .font(.subheadline).foregroundStyle(.secondary)
@@ -175,7 +187,11 @@ struct ImportPreviewView: View {
     private func row(_ proposal: ImportProposal) -> some View {
         HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 5) {
-                Text(proposal.line.merchant).fontWeight(.medium).lineLimit(1)
+                HStack(alignment: .firstTextBaseline, spacing: 7) {
+                    Text(proposal.line.merchant).fontWeight(.medium).lineLimit(1)
+                    Text(proposal.line.compactTime).font(.caption2).monospacedDigit().foregroundStyle(.secondary)
+                        .lineLimit(1).fixedSize(horizontal: true, vertical: false)
+                }
                 Text(
                     proposal.needsReview
                         ? proposal.detail

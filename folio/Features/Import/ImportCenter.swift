@@ -40,6 +40,7 @@ struct ImportCenter: View {
                         }
                     }
                 }
+                help
             }
         }
         .navigationTitle("账单导入")
@@ -86,7 +87,8 @@ struct ImportCenter: View {
                         VStack(alignment: .trailing, spacing: 5) {
                             Text(Yuan.format(event.line.amountFen)).monospacedDigit()
                                 .lineLimit(1).minimumScaleFactor(0.65).fontWeight(.medium)
-                            Text(event.source.name).font(.caption).foregroundStyle(.secondary)
+                            Text(event.source.name + " · " + event.line.shortDay).font(.caption).foregroundStyle(
+                                .secondary)
                         }.layoutPriority(1)
                         Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(.tertiary)
                     }
@@ -131,9 +133,22 @@ struct ImportCenter: View {
         } header: {
             Text("从文件导入")
         } footer: {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("支付宝、微信支付请选个人对账文件。云闪付和银行可用通用表头，必要时手选来源。请先解压，支持 CSV、TSV 和 XLSX。")
-                Label("仅在本机处理，预览确认后才会写入账本。", systemImage: "lock.fill")
+            Label("仅在本机处理，确认导入后才会写入账本。", systemImage: "lock.fill")
+        }
+    }
+
+    private var help: some View {
+        Section("导入说明") {
+            DisclosureGroup("如何准备账单文件？") {
+                Text(
+                    "支付宝、微信支付请选择个人对账文件。先解压邮件附件，再选择 CSV、TSV 或 XLSX。每份最多 16 MB、10,000 笔。Excel 只读取首张有内容的可见工作表，含公式或加密的文件请改用 CSV。"
+                )
+            }
+            DisclosureGroup("云闪付和银行支持哪些列？") {
+                Text("可手选来源，使用通用表头。建议依次提供交易时间、商户、收支、金额、支付方式、交易状态、流水号。金额单位为元，时间可用 2025-01-02 09:30:00 这样的格式。")
+            }
+            DisclosureGroup("如何避免重复扣款？") {
+                Text("请为每种支付方式选择实际使用的卡或钱包。相同订单会跳过，有把握的跨平台流水只关联一次。开账日要填当天开始时的余额。更早的现金收支可以只补历史，不改变余额。")
             }
         }
     }

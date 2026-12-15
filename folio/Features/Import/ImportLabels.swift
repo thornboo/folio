@@ -18,6 +18,15 @@ extension StatementLine {
         return date.formatted(style)
     }
 
+    var shortDay: String { String(day.dropFirst(5)).replacingOccurrences(of: "-", with: "/") }
+
+    var compactTime: String {
+        if dateOnly { return shortDay }
+        let time = date.formatted(
+            Date.FormatStyle(date: .omitted, time: .standard, locale: Locale(identifier: "zh_CN")))
+        return shortDay + " " + time
+    }
+
     var flowTitle: String {
         switch direction {
         case .incoming: "收入"
