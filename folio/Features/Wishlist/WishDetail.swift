@@ -36,7 +36,7 @@ struct WishDetail: View {
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(.white)
                             .frame(maxWidth: .infinity, minHeight: 46)
-                            .background(FolioTheme.accent, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                            .background(FolioTheme.accent, in: RoundedRectangle(cornerRadius: FolioRadius.control, style: .continuous))
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("wish.reopen")
@@ -47,7 +47,7 @@ struct WishDetail: View {
                 if !wish.changes.isEmpty {
                     VStack(alignment: .leading, spacing: 10) {
                         FolioSectionHeader("攒钱记录", subtitle: "\(wish.changes.count) 条")
-                        FolioCard(padding: 6, cornerRadius: 22) {
+                        FolioCard(padding: 6) {
                             VStack(spacing: 0) {
                                 ForEach(Array(wish.changes.enumerated()), id: \.element.id) { index, change in
                                     HStack {
@@ -89,7 +89,7 @@ struct WishDetail: View {
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(FolioTheme.danger)
                             .frame(maxWidth: .infinity, minHeight: 46)
-                            .background(FolioTheme.danger.opacity(0.10), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                            .background(FolioTheme.danger.opacity(0.10), in: RoundedRectangle(cornerRadius: FolioRadius.control, style: .continuous))
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("wish.cancel")
@@ -172,7 +172,7 @@ struct WishDetail: View {
 
     private var actionsSection: some View {
         VStack(spacing: 12) {
-            FolioCard(padding: 16, cornerRadius: 22) {
+            FolioCard(padding: 16) {
                 VStack(spacing: 10) {
                     if wish.status == .watching {
                         Button {
@@ -265,7 +265,7 @@ struct WishDetail: View {
                 .foregroundStyle(snapshot.isEmpty ? Color.secondary : FolioTheme.positive)
                 .frame(maxWidth: .infinity, minHeight: 46)
                 .background(
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    RoundedRectangle(cornerRadius: FolioRadius.control, style: .continuous)
                         .fill(snapshot.isEmpty ? FolioTheme.cardSecondary : FolioTheme.positive.opacity(0.12))
                 )
         }
@@ -275,7 +275,7 @@ struct WishDetail: View {
     }
 
     private var detailsCard: some View {
-        FolioCard(padding: 16, cornerRadius: 22) {
+        FolioCard(padding: 16) {
             VStack(alignment: .leading, spacing: 12) {
                 Text("心愿信息").font(.subheadline.weight(.bold))
                 if wish.status == .saving || wish.status == .paused {
@@ -306,7 +306,7 @@ struct WishDetail: View {
     }
 
     private func receiptCard(_ entry: LedgerEntry) -> some View {
-        FolioCard(padding: 16, cornerRadius: 22) {
+        FolioCard(padding: 16) {
             VStack(alignment: .leading, spacing: 12) {
                 Button {
                     showEntry(entry)

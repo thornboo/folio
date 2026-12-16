@@ -65,6 +65,8 @@ struct BalanceCard: View {
                 .font(.system(size: empty ? 30 : 42, weight: .bold, design: .rounded))
                 .tracking(-0.8)
                 .monospacedDigit()
+                .contentTransition(.numericText())
+                .animation(.snappy(duration: 0.25), value: amount)
                 .lineLimit(1)
                 .minimumScaleFactor(0.48)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -93,6 +95,7 @@ struct BalanceCard: View {
                             .foregroundStyle(.secondary)
                         Text(hidden ? "••••" : Yuan.format(projection.projectedCashFen))
                             .fontWeight(.semibold)
+                            .contentTransition(.numericText())
                             .foregroundStyle(.primary.opacity(0.86))
                             .accessibilityIdentifier("home.projected")
                     }
@@ -139,9 +142,9 @@ struct BalanceCard: View {
         .background {
             FolioTitaniumCardSurface()
         }
-        .clipShape(.rect(cornerRadius: 28, style: .continuous))
+        .clipShape(.rect(cornerRadius: FolioRadius.hero, style: .continuous))
         .overlay {
-            RoundedRectangle(cornerRadius: 28, style: .continuous)
+            RoundedRectangle(cornerRadius: FolioRadius.hero, style: .continuous)
                 .strokeBorder(
                     LinearGradient(
                         colors: dark

@@ -282,8 +282,19 @@ struct QuickEntrySheet: View {
                     }
                 }
                 ToolbarItemGroup(placement: .keyboard) {
-                    Spacer()
                     Button("完成") { editingMemo = false }
+                    Spacer()
+                    if !isCategoryOnlyEdit {
+                        Button(editing == nil ? "保存" : "更新") {
+                            editingMemo = false
+                            if keypad.hasOperator { keypad.evaluateInPlace() }
+                            submit()
+                        }
+                        .fontWeight(.semibold)
+                        .foregroundStyle(canSave ? accentColor : .secondary)
+                        .disabled(!canSave || session.saving)
+                        .accessibilityIdentifier("entry.keyboardSave")
+                    }
                 }
             }
             .sheet(isPresented: $pickingDate) {
@@ -403,7 +414,7 @@ struct QuickEntrySheet: View {
     }
 
     private var amountAndMemoCard: some View {
-        FolioCard(padding: 16, cornerRadius: 22) {
+        FolioCard(padding: 16) {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text("¥")
@@ -478,7 +489,7 @@ struct QuickEntrySheet: View {
     }
 
     private var categoryCard: some View {
-        FolioCard(padding: 14, cornerRadius: 22) {
+        FolioCard(padding: 14) {
             categoryGrid
         }
     }
@@ -524,7 +535,7 @@ struct QuickEntrySheet: View {
     }
 
     private var transferCard: some View {
-        FolioCard(padding: 16, cornerRadius: 22) {
+        FolioCard(padding: 16) {
             if accounts.count < 2 {
                 Label("至少需要两个现金账户才能转账，请先在「资产」中添加账户。", systemImage: "info.circle")
                     .font(.subheadline)
@@ -635,7 +646,7 @@ struct QuickEntrySheet: View {
     }
 
     private var billMatchCard: some View {
-        FolioCard(padding: 12, cornerRadius: 18) {
+        FolioCard(padding: 12) {
             VStack(alignment: .leading, spacing: 8) {
                 Text("检测到同额待付，是否顺便结清？")
                     .font(.caption.weight(.semibold))

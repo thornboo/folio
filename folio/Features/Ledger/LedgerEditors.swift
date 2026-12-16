@@ -47,6 +47,7 @@ struct LedgerForm<Fields: View>: View {
         NavigationStack {
             Form {
                 fields()
+                    .listRowBackground(FolioTheme.card)
             }
             .scrollContentBackground(.hidden)
             .background(FolioTheme.canvas.ignoresSafeArea())

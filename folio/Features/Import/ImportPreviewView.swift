@@ -33,28 +33,31 @@ struct ImportPreviewView: View {
     var body: some View {
         NavigationStack {
             List {
-                summary
-                if preview.importCount > 0 || refreshNeeded { mapping }
-                if !preview.items.isEmpty {
-                    Section("交易明细 · \(preview.items.count) 笔") {
-                        ForEach(preview.items) { proposal in
-                            Button {
-                                selected = proposal
-                            } label: {
-                                row(proposal)
+                Group {
+                    summary
+                    if preview.importCount > 0 || refreshNeeded { mapping }
+                    if !preview.items.isEmpty {
+                        Section("交易明细 · \(preview.items.count) 笔") {
+                            ForEach(preview.items) { proposal in
+                                Button {
+                                    selected = proposal
+                                } label: {
+                                    row(proposal)
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityIdentifier("preview.row.\(proposal.id)")
                             }
-                            .buttonStyle(.plain)
-                            .accessibilityIdentifier("preview.row.\(proposal.id)")
+                        }
+                    }
+                    if !preview.document.skipped.isEmpty {
+                        Section("未读取的行") {
+                            ForEach(preview.document.skipped) { row in
+                                LabeledContent("第 \(row.row) 行", value: row.reason)
+                            }
                         }
                     }
                 }
-                if !preview.document.skipped.isEmpty {
-                    Section("未读取的行") {
-                        ForEach(preview.document.skipped) { row in
-                            LabeledContent("第 \(row.row) 行", value: row.reason)
-                        }
-                    }
-                }
+                .listRowBackground(FolioTheme.card)
             }
             .scrollContentBackground(.hidden)
             .background(FolioTheme.canvas.ignoresSafeArea())

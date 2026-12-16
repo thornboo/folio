@@ -15,50 +15,53 @@ struct PurchaseTrial: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section {
-                    AmountInput(text: $amount, id: "trial.amount").focused($focused)
-                    if !snapshot.creditAccounts.isEmpty {
-                        Picker("付款方式", selection: $accountID) {
-                            Text("现金或储蓄卡").tag("")
-                            ForEach(snapshot.creditAccounts) { account in Text(account.name).tag(account.id) }
-                        }
-                        .accessibilityIdentifier("trial.method")
-                        .onChange(of: accountID) { focused = false }
-                    }
-                } header: {
-                    Text("打算花多少钱")
-                } footer: {
-                    Text("只做买前测算，关闭后不会记账。")
-                }
-                if let fen = Yuan.parse(amount), fen > 0 {
-                    if let trial = try? plan.simulate(amountFen: fen, credit: credit) {
-                        PurchaseImpact(plan: plan, trial: trial)
-                    } else {
-                        Text("暂时无法试算，请核对金额和资金计划。").foregroundStyle(.secondary)
-                    }
+                Group {
                     Section {
-                        if let savedName {
-                            Label("「\(savedName)」已加入心愿单", systemImage: "checkmark.circle.fill")
-                                .foregroundStyle(FolioTheme.positive)
-                                .accessibilityIdentifier("trial.saved")
-                        } else {
-                            Button {
-                                focused = false
-                                creating = true
-                            } label: {
-                                Label("先放进心愿单，冷静一下", systemImage: "heart.fill")
-                                    .foregroundStyle(Color(red: 0.92, green: 0.30, blue: 0.50))
-                                    .fontWeight(.semibold)
+                        AmountInput(text: $amount, id: "trial.amount").focused($focused)
+                        if !snapshot.creditAccounts.isEmpty {
+                            Picker("付款方式", selection: $accountID) {
+                                Text("现金或储蓄卡").tag("")
+                                ForEach(snapshot.creditAccounts) { account in Text(account.name).tag(account.id) }
                             }
-                            .accessibilityIdentifier("trial.wish")
+                            .accessibilityIdentifier("trial.method")
+                            .onChange(of: accountID) { focused = false }
+                        }
+                    } header: {
+                        Text("打算花多少钱")
+                    } footer: {
+                        Text("只做买前测算，关闭后不会记账。")
+                    }
+                    if let fen = Yuan.parse(amount), fen > 0 {
+                        if let trial = try? plan.simulate(amountFen: fen, credit: credit) {
+                            PurchaseImpact(plan: plan, trial: trial)
+                        } else {
+                            Text("暂时无法试算，请核对金额和资金计划。").foregroundStyle(.secondary)
+                        }
+                        Section {
+                            if let savedName {
+                                Label("「\(savedName)」已加入心愿单", systemImage: "checkmark.circle.fill")
+                                    .foregroundStyle(FolioTheme.positive)
+                                    .accessibilityIdentifier("trial.saved")
+                            } else {
+                                Button {
+                                    focused = false
+                                    creating = true
+                                } label: {
+                                    Label("先放进心愿单，冷静一下", systemImage: "heart.fill")
+                                        .foregroundStyle(Color(red: 0.92, green: 0.30, blue: 0.50))
+                                        .fontWeight(.semibold)
+                                }
+                                .accessibilityIdentifier("trial.wish")
+                            }
+                        }
+                    } else if let current = plan.projection {
+                        Section("当前余量") {
+                            LabeledContent("可自由支配", value: Yuan.format(current.discretionaryFen))
+                            if let daily = plan.dailyFen { LabeledContent("日均可用", value: Yuan.format(daily)) }
                         }
                     }
-                } else if let current = plan.projection {
-                    Section("当前余量") {
-                        LabeledContent("可自由支配", value: Yuan.format(current.discretionaryFen))
-                        if let daily = plan.dailyFen { LabeledContent("日均可用", value: Yuan.format(daily)) }
-                    }
                 }
+                .listRowBackground(FolioTheme.card)
             }
             .scrollContentBackground(.hidden)
             .background(FolioTheme.canvas.ignoresSafeArea())

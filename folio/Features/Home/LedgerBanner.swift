@@ -13,9 +13,9 @@ struct LedgerBanner<Content: View>: View {
             .background {
                 FolioTitaniumCardSurface()
             }
-            .clipShape(.rect(cornerRadius: 24, style: .continuous))
+            .clipShape(.rect(cornerRadius: FolioRadius.hero, style: .continuous))
             .overlay {
-                RoundedRectangle(cornerRadius: 24, style: .continuous)
+                RoundedRectangle(cornerRadius: FolioRadius.hero, style: .continuous)
                     .strokeBorder(
                         LinearGradient(
                             colors: dark

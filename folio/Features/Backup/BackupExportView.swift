@@ -40,35 +40,38 @@ struct BackupExportView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section {
-                    SecureField("至少 8 个字符", text: $password)
-                        .focused($field, equals: 1).submitLabel(.next).onSubmit { field = 2 }
-                        .accessibilityIdentifier("backup.password")
-                    SecureField("再次输入密码", text: $confirmation)
-                        .focused($field, equals: 2).submitLabel(.done).onSubmit { field = nil }
-                        .accessibilityIdentifier("backup.confirmPassword")
-                } header: {
-                    Text("为这份备份设置密码")
-                } footer: {
-                    Text("密码只用于这份备份。忘记密码后，即使是你本人也无法恢复。")
-                }
-                if let error {
-                    Section { Label(error, systemImage: "exclamationmark.circle").foregroundStyle(.red) }
-                }
-                Section {
-                    Button {
-                        prepare()
-                    } label: {
-                        HStack {
-                            if work != nil { ProgressView() }
-                            Text(work == nil ? "选择保存位置" : "正在加密账本").fontWeight(.semibold)
-                        }.frame(maxWidth: .infinity, minHeight: 28)
+                Group {
+                    Section {
+                        SecureField("至少 8 个字符", text: $password)
+                            .focused($field, equals: 1).submitLabel(.next).onSubmit { field = 2 }
+                            .accessibilityIdentifier("backup.password")
+                        SecureField("再次输入密码", text: $confirmation)
+                            .focused($field, equals: 2).submitLabel(.done).onSubmit { field = nil }
+                            .accessibilityIdentifier("backup.confirmPassword")
+                    } header: {
+                        Text("为这份备份设置密码")
+                    } footer: {
+                        Text("密码只用于这份备份。忘记密码后，即使是你本人也无法恢复。")
                     }
-                    .disabled(password.isEmpty || confirmation.isEmpty || work != nil)
-                    .accessibilityIdentifier("backup.chooseDestination")
-                } footer: {
-                    Text("在「文件」中选择本机、iCloud 云盘或其他位置。导出文件的扩展名为 .foliobackup。")
+                    if let error {
+                        Section { Label(error, systemImage: "exclamationmark.circle").foregroundStyle(FolioTheme.danger) }
+                    }
+                    Section {
+                        Button {
+                            prepare()
+                        } label: {
+                            HStack {
+                                if work != nil { ProgressView() }
+                                Text(work == nil ? "选择保存位置" : "正在加密账本").fontWeight(.semibold)
+                            }.frame(maxWidth: .infinity, minHeight: 28)
+                        }
+                        .disabled(password.isEmpty || confirmation.isEmpty || work != nil)
+                        .accessibilityIdentifier("backup.chooseDestination")
+                    } footer: {
+                        Text("在「文件」中选择本机、iCloud 云盘或其他位置。导出文件的扩展名为 .foliobackup。")
+                    }
                 }
+                .listRowBackground(FolioTheme.card)
             }
             .scrollContentBackground(.hidden)
             .background(FolioTheme.canvas.ignoresSafeArea())

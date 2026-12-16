@@ -10,6 +10,7 @@ struct HistoryView: View {
     let scope: HistoryScope
     let snapshot: LedgerSnapshot
     let hidden: Bool
+    var onRecord: (() -> Void)? = nil
     let select: (LedgerEntry) -> Void
     @State private var search = ""
     @State private var showReversed = false
@@ -67,7 +68,7 @@ struct HistoryView: View {
                 }
 
                 if days.isEmpty {
-                    FolioCard(padding: 28, cornerRadius: 22) {
+                    FolioCard(padding: 28) {
                         VStack(spacing: 10) {
                             FolioIconBadge(
                                 symbol: search.isEmpty ? "list.bullet.rectangle" : "magnifyingglass",
@@ -121,7 +122,7 @@ struct HistoryView: View {
 
     private func accountSummaryCard(_ account: LedgerAccount) -> some View {
         let style = FolioCategoryStyle.forAccount(account.kind)
-        return FolioCard(padding: 18, cornerRadius: 22) {
+        return FolioCard(padding: 18) {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 12) {
                     FolioIconBadge(symbol: style.symbol, color: style.color, size: 44)
@@ -130,9 +131,22 @@ struct HistoryView: View {
                         Text(hidden ? "••••••" : Yuan.format(account.balanceFen))
                             .font(.system(.title2, design: .rounded, weight: .bold))
                             .monospacedDigit()
+                            .contentTransition(.numericText())
                             .privacySensitive()
                     }
                     Spacer()
+                    if let onRecord {
+                        Button(action: onRecord) {
+                            Label("记一笔", systemImage: "plus")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(FolioTheme.accent)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 7)
+                                .background(FolioTheme.accentSoft, in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("account.record")
+                    }
                 }
                 Rectangle().fill(FolioTheme.border).frame(height: 1)
                 LabeledContent("当前余额", value: hidden ? "••••" : Yuan.format(account.balanceFen))
@@ -148,6 +162,7 @@ struct EntryRow: View {
     let entry: LedgerEntry
     let hidden: Bool
     var showTime = false
+    var onEdit: (() -> Void)? = nil
     let select: () -> Void
 
     var body: some View {
@@ -209,6 +224,20 @@ struct EntryRow: View {
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(entry.isReversed ? "entry.reversed" : "entry.active")
+        .contextMenu {
+            Button {
+                select()
+            } label: {
+                Label("查看详情", systemImage: "doc.text.magnifyingglass")
+            }
+            if let onEdit {
+                Button {
+                    onEdit()
+                } label: {
+                    Label("编辑账单", systemImage: "pencil")
+                }
+            }
+        }
     }
 }
 
@@ -234,7 +263,7 @@ struct EntryDetail: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 16) {
-                    FolioCard(padding: 22, cornerRadius: 24) {
+                    FolioCard(padding: 22) {
                         VStack(spacing: 10) {
                             FolioIconBadge(symbol: style.symbol, color: style.color, size: 58, iconScale: 0.45)
                             Text(entry.amount(hidden: hidden))
@@ -268,7 +297,7 @@ struct EntryDetail: View {
                         .frame(maxWidth: .infinity)
                     }
 
-                    FolioCard(padding: 16, cornerRadius: 22) {
+                    FolioCard(padding: 16) {
                         VStack(spacing: 12) {
                             detailRow(
                                 entry.kind == .repayment ? "还款账户" : entry.kind == .transfer ? "转出账户" : "账户",
@@ -310,7 +339,7 @@ struct EntryDetail: View {
                     }
 
                     if !sources.isEmpty {
-                        FolioCard(padding: 16, cornerRadius: 22) {
+                        FolioCard(padding: 16) {
                             VStack(alignment: .leading, spacing: 12) {
                                 Text("账单来源").font(.subheadline.weight(.bold))
                                 ForEach(sources) { source in
@@ -329,7 +358,7 @@ struct EntryDetail: View {
                     }
 
                     if let wish = entry.linkedWish {
-                        FolioCard(padding: 16, cornerRadius: 22) {
+                        FolioCard(padding: 16) {
                             VStack(alignment: .leading, spacing: 8) {
                                 detailRow("已实现心愿", value: wish.name)
                                 Text("如需保留消费并恢复心愿攒钱，可在心愿详情中解除关联。")
@@ -339,7 +368,7 @@ struct EntryDetail: View {
                     }
 
                     if let link = entry.linkedBill {
-                        FolioCard(padding: 16, cornerRadius: 22) {
+                        FolioCard(padding: 16) {
                             VStack(alignment: .leading, spacing: 12) {
                                 detailRow("已关联待付", value: link.name)
                                 FolioDivider(inset: 0)
@@ -378,7 +407,7 @@ struct EntryDetail: View {
                                 .font(.subheadline.weight(.semibold))
                                 .foregroundStyle(FolioTheme.danger)
                                 .frame(maxWidth: .infinity, minHeight: 48)
-                                .background(FolioTheme.danger.opacity(0.10), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                                .background(FolioTheme.danger.opacity(0.10), in: RoundedRectangle(cornerRadius: FolioRadius.control, style: .continuous))
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("detail.undo")

@@ -59,7 +59,7 @@ struct PlanContent: View {
     }
 
     private var heroCard: some View {
-        FolioCard(padding: 20, cornerRadius: 24) {
+        FolioCard(padding: 20) {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
                     Text(window.usesPayday ? "发薪前还能花" : "未来 30 天还能花")
@@ -78,6 +78,7 @@ struct PlanContent: View {
                     Text(shown(projection.discretionaryFen))
                         .font(.system(size: 36, weight: .bold, design: .rounded))
                         .monospacedDigit()
+                        .contentTransition(.numericText())
                         .foregroundStyle(!hidden && projection.discretionaryFen < 0 ? FolioTheme.warning : .primary)
                         .lineLimit(1)
                         .minimumScaleFactor(0.45)
@@ -176,7 +177,7 @@ struct PlanContent: View {
         let reserves = max(Int64(0), result.extraDebtReserveFen + plan.wishesFen + plan.settings.emergencyFen)
         let free = max(Int64(0), result.discretionaryFen)
 
-        return FolioCard(padding: 18, cornerRadius: 24) {
+        return FolioCard(padding: 18) {
             VStack(alignment: .leading, spacing: 14) {
                 HStack {
                     Text("资金分配一览")
@@ -262,7 +263,7 @@ struct PlanContent: View {
                         }
                     }
                     .padding(12)
-                    .background(FolioTheme.cardSecondary, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .background(FolioTheme.cardSecondary, in: RoundedRectangle(cornerRadius: FolioRadius.control, style: .continuous))
                 }
             }
         }
@@ -322,7 +323,7 @@ struct PlanContent: View {
                     }
                 }
             } else {
-                FolioCard(padding: 6, cornerRadius: 22) {
+                FolioCard(padding: 6) {
                     VStack(spacing: 0) {
                         ForEach(Array(current.enumerated()), id: \.element.id) { index, item in
                             upcomingRow(item)
@@ -339,7 +340,7 @@ struct PlanContent: View {
     private func laterCard(later: [Upcoming]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             FolioSectionHeader("之后要付", subtitle: "\(later.count) 笔")
-            FolioCard(padding: 6, cornerRadius: 22) {
+            FolioCard(padding: 6) {
                 VStack(spacing: 0) {
                     ForEach(Array(later.enumerated()), id: \.element.id) { index, item in
                         upcomingRow(item)

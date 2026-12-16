@@ -177,8 +177,16 @@ struct ContentView: View {
         case .plan:
             PlanView(snapshot: snapshot, hidden: $hidden) { route = $0 }
         case .history(let scope):
-            HistoryView(scope: scope, snapshot: snapshot, hidden: hidden) { route = .detail($0) }
-                .toolbar {
+            let recordForAccount: (() -> Void)? = {
+                if case .account(let id) = scope, snapshot.accounts.contains(where: { $0.id == id }) {
+                    return { route = .record(id) }
+                }
+                return nil
+            }()
+            HistoryView(scope: scope, snapshot: snapshot, hidden: hidden, onRecord: recordForAccount) {
+                route = .detail($0)
+            }
+            .toolbar {
                     if case .all = scope {
                         Button("小额消费", systemImage: "chart.bar") { path.wrappedValue.append(.smallSpending(nil)) }
                             .accessibilityIdentifier("history.small")

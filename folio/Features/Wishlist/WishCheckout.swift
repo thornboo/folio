@@ -133,7 +133,7 @@ struct WishCheckout: View {
                 } label: {
                     HStack(spacing: 12) {
                         Image(systemName: selected == entry.id ? "checkmark.circle.fill" : "circle")
-                            .foregroundStyle(selected == entry.id ? Color.blue : Color.secondary)
+                            .foregroundStyle(selected == entry.id ? FolioTheme.accent : Color.secondary)
                         VStack(alignment: .leading, spacing: 5) {
                             Text(entry.title).fontWeight(.medium)
                             Text("\(entry.localTimeLabel) · \(entry.subtitle)")

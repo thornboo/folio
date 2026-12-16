@@ -11,7 +11,7 @@ struct CreditAccountView: View {
         let style = FolioCategoryStyle.forAccount(card.kind)
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                FolioCard(padding: 20, cornerRadius: 24) {
+                FolioCard(padding: 20) {
                     VStack(alignment: .leading, spacing: 14) {
                         CreditSummary(
                             title: "总欠款", amount: card.outstandingFen, identifier: "credit.total",
@@ -83,7 +83,7 @@ struct CreditAccountView: View {
                 if !card.statements.isEmpty {
                     VStack(alignment: .leading, spacing: 10) {
                         FolioSectionHeader("已出账单", subtitle: "\(card.statements.count) 期")
-                        FolioCard(padding: 6, cornerRadius: 22) {
+                        FolioCard(padding: 6) {
                             VStack(spacing: 0) {
                                 ForEach(Array(card.statements.enumerated()), id: \.element.id) { index, bill in
                                     NavigationLink(value: LedgerDestination.statement(card.id, bill.id)) {
@@ -136,7 +136,7 @@ struct CreditAccountView: View {
                 if !card.unbilled.isEmpty {
                     VStack(alignment: .leading, spacing: 10) {
                         FolioSectionHeader("未出账明细", subtitle: "\(card.unbilled.count) 笔")
-                        FolioCard(padding: 6, cornerRadius: 22) {
+                        FolioCard(padding: 6) {
                             VStack(spacing: 0) {
                                 let reversedItems = Array(card.unbilled.reversed())
                                 ForEach(Array(reversedItems.enumerated()), id: \.element.id) { index, item in
@@ -157,7 +157,7 @@ struct CreditAccountView: View {
 
                 VStack(alignment: .leading, spacing: 10) {
                     FolioSectionHeader("账户信息")
-                    FolioCard(padding: 16, cornerRadius: 22) {
+                    FolioCard(padding: 16) {
                         VStack(spacing: 12) {
                             if let available = card.availableFen {
                                 LabeledContent("可用额度", value: hidden ? "••••" : Yuan.format(available))

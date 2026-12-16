@@ -38,7 +38,7 @@ struct BackupCenter: View {
                     }
                 }
 
-                FolioCard(padding: 6, cornerRadius: 22) {
+                FolioCard(padding: 6) {
                     VStack(spacing: 0) {
                         if snapshot != nil {
                             Button {
@@ -169,7 +169,7 @@ struct BackupCenter: View {
     private var localRecoverySection: some View {
         VStack(alignment: .leading, spacing: 10) {
             FolioSectionHeader("本机恢复副本", subtitle: "上次替换前自动留存")
-            FolioCard(padding: 6, cornerRadius: 22) {
+            FolioCard(padding: 6) {
                 VStack(spacing: 0) {
                     ForEach(Array(copies.enumerated()), id: \.element) { index, copy in
                         let created = try? copy.resourceValues(forKeys: [.creationDateKey]).creationDate

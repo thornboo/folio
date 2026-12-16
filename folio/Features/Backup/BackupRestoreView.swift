@@ -19,11 +19,14 @@ struct BackupRestoreView: View {
     var body: some View {
         NavigationStack {
             Form {
-                if let review {
-                    preview(review.summary)
-                } else {
-                    credentials
+                Group {
+                    if let review {
+                        preview(review.summary)
+                    } else {
+                        credentials
+                    }
                 }
+                .listRowBackground(FolioTheme.card)
             }
             .scrollContentBackground(.hidden)
             .background(FolioTheme.canvas.ignoresSafeArea())
@@ -92,7 +95,7 @@ struct BackupRestoreView: View {
     @ViewBuilder private func preview(_ summary: BackupSummary) -> some View {
         Section {
             HStack(spacing: 12) {
-                Image(systemName: "checkmark.shield.fill").font(.title).foregroundStyle(.blue)
+                Image(systemName: "checkmark.shield.fill").font(.title).foregroundStyle(FolioTheme.accent)
                 VStack(alignment: .leading, spacing: 4) {
                     Text("备份校验通过").font(.headline).accessibilityIdentifier("restore.verified")
                     Text(summary.createdAt.ledgerTime).font(.caption).foregroundStyle(.secondary)

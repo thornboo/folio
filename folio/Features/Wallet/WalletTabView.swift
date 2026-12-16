@@ -31,7 +31,7 @@ struct WalletTabView: View {
     }
 
     private var netOverviewCard: some View {
-        FolioCard(padding: 20, cornerRadius: 24) {
+        FolioCard(padding: 20) {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(spacing: 8) {
                     Text("净资金")
@@ -73,6 +73,7 @@ struct WalletTabView: View {
                 Text(hidden ? "••••••" : (netFen.map(Yuan.format) ?? (snapshot.accounts.isEmpty ? "待添加现金账户" : "待核对")))
                     .font(.system(size: 34, weight: .bold, design: .rounded))
                     .monospacedDigit()
+                    .contentTransition(.numericText())
                     .lineLimit(1)
                     .minimumScaleFactor(0.5)
                     .privacySensitive()
@@ -82,11 +83,13 @@ struct WalletTabView: View {
                 HStack(spacing: 16) {
                     VStack(alignment: .leading, spacing: 4) {
                         Label("可用现金", systemImage: "banknote.fill")
+                            .symbolRenderingMode(.hierarchical)
                             .font(.caption.weight(.medium))
                             .foregroundStyle(FolioTheme.positive)
                         Text(hidden ? "••••••" : (snapshot.accounts.isEmpty ? "未添加" : snapshot.cashFen.map(Yuan.format) ?? "待核对"))
                             .font(.headline.weight(.bold))
                             .monospacedDigit()
+                            .contentTransition(.numericText())
                             .lineLimit(1)
                             .minimumScaleFactor(0.6)
                             .accessibilityIdentifier("wallet.cash")
@@ -98,11 +101,13 @@ struct WalletTabView: View {
 
                     VStack(alignment: .leading, spacing: 4) {
                         Label("信用欠款", systemImage: "creditcard.fill")
+                            .symbolRenderingMode(.hierarchical)
                             .font(.caption.weight(.medium))
                             .foregroundStyle(Color(red: 0.40, green: 0.34, blue: 0.92))
                         Text(hidden ? "••••••" : (snapshot.creditAccounts.isEmpty ? "¥0.00" : snapshot.creditDebtFen.map(Yuan.format) ?? "待核对"))
                             .font(.headline.weight(.bold))
                             .monospacedDigit()
+                            .contentTransition(.numericText())
                             .lineLimit(1)
                             .minimumScaleFactor(0.6)
                             .accessibilityIdentifier("wallet.debt")
@@ -142,7 +147,7 @@ struct WalletTabView: View {
                     }
                 }
             } else {
-                FolioCard(padding: 6, cornerRadius: 22) {
+                FolioCard(padding: 6) {
                     VStack(spacing: 0) {
                         ForEach(Array(snapshot.accounts.enumerated()), id: \.element.id) { index, account in
                             let style = FolioCategoryStyle.forAccount(account.kind)
@@ -245,7 +250,7 @@ struct WalletTabView: View {
         return Button {
             push(.credit(card.id))
         } label: {
-            FolioCard(padding: 16, cornerRadius: 22) {
+            FolioCard(padding: 16) {
                 VStack(alignment: .leading, spacing: 12) {
                     HStack(spacing: 12) {
                         FolioIconBadge(symbol: style.symbol, color: style.color, size: 42)

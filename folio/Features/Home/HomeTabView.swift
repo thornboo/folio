@@ -181,9 +181,9 @@ struct HomeTabView: View {
                             Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.tertiary)
                         }
                         .padding(14)
-                        .background(FolioTheme.accent.opacity(0.08), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        .background(FolioTheme.accent.opacity(0.08), in: RoundedRectangle(cornerRadius: FolioRadius.control, style: .continuous))
                         .overlay {
-                            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                            RoundedRectangle(cornerRadius: FolioRadius.control, style: .continuous)
                                 .strokeBorder(FolioTheme.accent.opacity(0.18), lineWidth: 1)
                         }
                     }
@@ -210,9 +210,9 @@ struct HomeTabView: View {
                             Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(FolioTheme.warning)
                         }
                         .padding(14)
-                        .background(FolioTheme.warning.opacity(0.10), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        .background(FolioTheme.warning.opacity(0.10), in: RoundedRectangle(cornerRadius: FolioRadius.control, style: .continuous))
                         .overlay {
-                            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                            RoundedRectangle(cornerRadius: FolioRadius.control, style: .continuous)
                                 .strokeBorder(FolioTheme.warning.opacity(0.22), lineWidth: 1)
                         }
                     }
@@ -224,7 +224,7 @@ struct HomeTabView: View {
     }
 
     private var todayCard: some View {
-        FolioCard(padding: 18, cornerRadius: 24) {
+        FolioCard(padding: 18) {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(alignment: .firstTextBaseline) {
                     Text("今日动态")
@@ -237,6 +237,7 @@ struct HomeTabView: View {
                         Text(hidden ? "••••" : Yuan.format(snapshot.todayExpenseFen))
                             .font(.subheadline.weight(.bold))
                             .monospacedDigit()
+                            .contentTransition(.numericText())
                             .lineLimit(1)
                             .minimumScaleFactor(0.6)
                             .accessibilityIdentifier("home.spent")
@@ -291,7 +292,14 @@ struct HomeTabView: View {
                 } else {
                     VStack(spacing: 0) {
                         ForEach(Array(todayActiveEntries.prefix(4).enumerated()), id: \.element.id) { index, entry in
-                            EntryRow(entry: entry, hidden: hidden) {
+                            let sources = snapshot.imports.linked[entry.id] ?? []
+                            EntryRow(
+                                entry: entry,
+                                hidden: hidden,
+                                onEdit: entry.canFullEdit(sources: sources) || entry.canEditCategory
+                                    ? { present(.editEntry(entry, entry.canFullEdit(sources: sources))) }
+                                    : nil
+                            ) {
                                 present(.detail(entry))
                             }
                             if index < min(todayActiveEntries.count, 4) - 1 {
@@ -368,7 +376,7 @@ struct HomeTabView: View {
                     .foregroundStyle(.tertiary)
             }
             .padding(12)
-            .background(FolioTheme.cardSecondary, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .background(FolioTheme.cardSecondary, in: RoundedRectangle(cornerRadius: FolioRadius.control, style: .continuous))
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("home.next")

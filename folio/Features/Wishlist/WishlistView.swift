@@ -114,7 +114,7 @@ struct WishlistContent: View {
             }
 
             if snapshot.wishes.isEmpty {
-                FolioCard(padding: 24, cornerRadius: 24) {
+                FolioCard(padding: 24) {
                     VStack(spacing: 12) {
                         FolioIconBadge(symbol: "heart.fill", color: wishAccent, size: 52)
                         Text("还没有心愿").font(.headline)

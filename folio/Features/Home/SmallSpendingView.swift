@@ -8,93 +8,6 @@ extension SmallSpending.Group {
     }
 }
 
-struct SmallSpendingOverview: View {
-    let summary: SmallSpending
-    let hidden: Bool
-    let show: (String?) -> Void
-
-    var body: some View {
-        FolioCard(padding: 18, cornerRadius: 24) {
-            VStack(alignment: .leading, spacing: 14) {
-                Button {
-                    show(nil)
-                } label: {
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack {
-                            Text("小额消费")
-                                .font(.headline.weight(.bold))
-                                .foregroundStyle(.primary)
-                            Text("近 30 天")
-                                .font(.caption.weight(.medium))
-                                .foregroundStyle(.secondary)
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 3)
-                                .background(FolioTheme.cardSecondary, in: Capsule())
-                            Spacer()
-                            Image(systemName: "chevron.right")
-                                .font(.caption.bold())
-                                .foregroundStyle(.tertiary)
-                        }
-
-                        HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            Text(hidden ? "••••" : Yuan.format(summary.totalFen))
-                                .font(.system(size: 30, weight: .bold, design: .rounded))
-                                .monospacedDigit()
-                                .foregroundStyle(.primary)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.55)
-                                .privacySensitive()
-                            Text("共 \(summary.entries.count) 笔")
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                        }
-
-                        if !hidden, let first = summary.groups.first {
-                            let share = Double(first.totalFen) / Double(max(1, summary.totalFen))
-                            FolioProgressBar(fraction: share, tint: first.style.color, height: 9)
-                        }
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("home.small")
-
-                if !hidden, let first = summary.groups.first {
-                    FolioDivider(inset: 0)
-                    Button {
-                        show(first.id)
-                    } label: {
-                        HStack(spacing: 10) {
-                            FolioIconBadge(symbol: first.style.symbol, color: first.style.color, size: 36)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(first.title)
-                                    .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(.primary)
-                                    .lineLimit(1)
-                                Text("最常消费 · \(first.entries.count) 笔")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                            Spacer(minLength: 6)
-                            Text(Yuan.format(first.totalFen))
-                                .font(.subheadline.weight(.bold))
-                                .monospacedDigit()
-                                .foregroundStyle(.primary)
-                                .privacySensitive()
-                            Image(systemName: "chevron.right")
-                                .font(.caption2.bold())
-                                .foregroundStyle(.tertiary)
-                        }
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("home.topSmall")
-                }
-            }
-        }
-    }
-}
-
 struct SmallSpendingView: View {
     let snapshot: LedgerSnapshot
     @Binding var hidden: Bool
@@ -132,7 +45,7 @@ struct SmallSpendingView: View {
                     let group = summary.groups.first { $0.id == merchant }
                     let entries = group?.entries ?? summary.entries
 
-                    FolioCard(padding: 18, cornerRadius: 24) {
+                    FolioCard(padding: 18) {
                         VStack(alignment: .leading, spacing: 12) {
                             HStack {
                                 Text("\(group?.title ?? "小额支出") · \(entries.count) 笔")
@@ -147,6 +60,7 @@ struct SmallSpendingView: View {
                             Text(hidden ? "••••" : Yuan.format(group?.totalFen ?? summary.totalFen))
                                 .font(.system(size: 36, weight: .bold, design: .rounded))
                                 .monospacedDigit()
+                                .contentTransition(.numericText())
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.55)
                                 .accessibilityIdentifier("small.total")
@@ -187,7 +101,7 @@ struct SmallSpendingView: View {
                     }
 
                     if entries.isEmpty {
-                        FolioCard(padding: 28, cornerRadius: 22) {
+                        FolioCard(padding: 28) {
                             VStack(spacing: 10) {
                                 FolioIconBadge(symbol: "receipt", color: FolioTheme.accent, size: 48)
                                 Text("暂无小额消费").font(.headline)
@@ -198,7 +112,7 @@ struct SmallSpendingView: View {
                     } else {
                         VStack(alignment: .leading, spacing: 10) {
                             FolioSectionHeader("消费明细", subtitle: "\(entries.count) 笔")
-                            FolioCard(padding: 6, cornerRadius: 22) {
+                            FolioCard(padding: 6) {
                                 VStack(spacing: 0) {
                                     ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
                                         EntryRow(entry: entry, hidden: hidden, showTime: true) { select(entry) }
@@ -272,14 +186,17 @@ struct SmallLimitEditorSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section {
-                    AmountInput(text: $text, id: "small.amount")
-                } footer: {
-                    Text("单笔消费不超过此上限时计入小额消费统计。")
+                Group {
+                    Section {
+                        AmountInput(text: $text, id: "small.amount")
+                    } footer: {
+                        Text("单笔消费不超过此上限时计入小额消费统计。")
+                    }
+                    Button("恢复默认值（¥\(Yuan.input(Int64(SmallSpending.defaultLimit)))）") {
+                        text = Yuan.input(Int64(SmallSpending.defaultLimit))
+                    }
                 }
-                Button("恢复默认值（¥\(Yuan.input(Int64(SmallSpending.defaultLimit)))）") {
-                    text = Yuan.input(Int64(SmallSpending.defaultLimit))
-                }
+                .listRowBackground(FolioTheme.card)
             }
             .scrollContentBackground(.hidden)
             .background(FolioTheme.canvas.ignoresSafeArea())

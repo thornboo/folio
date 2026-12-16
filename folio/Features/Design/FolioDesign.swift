@@ -3,13 +3,22 @@ import UIKit
 
 // MARK: - Theme Tokens
 
+enum FolioRadius {
+    /// Hero cards (`BalanceCard`, `LedgerBanner`)
+    static let hero: CGFloat = 26
+    /// Standard elevated content cards (`FolioCard`)
+    static let card: CGFloat = 20
+    /// Nested surfaces, buttons, keypad tiles, alert containers
+    static let control: CGFloat = 14
+}
+
 enum FolioTheme {
     static let canvas = Color(
         uiColor: UIColor { traits in
             if traits.userInterfaceStyle == .dark {
                 return .black
             }
-            return UIColor(red: 0.955, green: 0.962, blue: 0.984, alpha: 1)
+            return UIColor(red: 0.961, green: 0.961, blue: 0.969, alpha: 1)
         }
     )
 
@@ -27,7 +36,7 @@ enum FolioTheme {
             if traits.userInterfaceStyle == .dark {
                 return UIColor(red: 0.145, green: 0.145, blue: 0.158, alpha: 1)
             }
-            return UIColor(red: 0.952, green: 0.961, blue: 0.985, alpha: 1)
+            return UIColor(red: 0.945, green: 0.945, blue: 0.955, alpha: 1)
         }
     )
 
@@ -74,7 +83,7 @@ enum FolioTheme {
             if traits.userInterfaceStyle == .dark {
                 return UIColor.white.withAlphaComponent(0.09)
             }
-            return UIColor(red: 0.07, green: 0.12, blue: 0.25, alpha: 0.06)
+            return UIColor.black.withAlphaComponent(0.055)
         }
     )
 
@@ -83,7 +92,7 @@ enum FolioTheme {
             if traits.userInterfaceStyle == .dark {
                 return .clear
             }
-            return UIColor(red: 0.07, green: 0.12, blue: 0.28, alpha: 0.06)
+            return UIColor.black.withAlphaComponent(0.045)
         }
     )
 }
@@ -161,7 +170,7 @@ extension LedgerEntry {
 
 struct FolioCard<Content: View>: View {
     var padding: CGFloat = 18
-    var cornerRadius: CGFloat = 22
+    var cornerRadius: CGFloat = FolioRadius.card
     @ViewBuilder let content: () -> Content
 
     var body: some View {
@@ -189,6 +198,7 @@ struct FolioIconBadge: View {
             Circle()
                 .fill(color.opacity(scheme == .dark ? 0.20 : 0.13))
             Image(systemName: symbol)
+                .symbolRenderingMode(.hierarchical)
                 .font(.system(size: size * iconScale, weight: .semibold))
                 .foregroundStyle(color)
         }

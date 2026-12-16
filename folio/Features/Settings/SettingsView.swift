@@ -49,6 +49,7 @@ struct SettingsView: View {
 
     var body: some View {
         List {
+            Group {
             Section {
                 Picker(selection: appearance) {
                     ForEach(AppAppearance.allCases) { mode in
@@ -169,6 +170,8 @@ struct SettingsView: View {
                 }
                 .padding(.vertical, 6)
             }
+            }
+            .listRowBackground(FolioTheme.card)
         }
         .scrollContentBackground(.hidden)
         .background(FolioTheme.canvas.ignoresSafeArea())

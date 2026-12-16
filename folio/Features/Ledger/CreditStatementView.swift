@@ -19,7 +19,7 @@ struct CreditStatementView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                FolioCard(padding: 20, cornerRadius: 24) {
+                FolioCard(padding: 20) {
                     VStack(alignment: .leading, spacing: 14) {
                         CreditSummary(
                             title: "本期剩余应还", amount: bill.remainingFen, identifier: "statement.remaining",
@@ -57,7 +57,7 @@ struct CreditStatementView: View {
                 if !receipts.isEmpty {
                     VStack(alignment: .leading, spacing: 10) {
                         FolioSectionHeader("还款记录", subtitle: "\(receipts.count) 笔")
-                        FolioCard(padding: 6, cornerRadius: 22) {
+                        FolioCard(padding: 6) {
                             VStack(spacing: 0) {
                                 ForEach(Array(receipts.enumerated()), id: \.element.id) { index, entry in
                                     EntryRow(entry: entry, hidden: hidden, showTime: true) { present(.detail(entry)) }
@@ -73,7 +73,7 @@ struct CreditStatementView: View {
 
                 VStack(alignment: .leading, spacing: 10) {
                     FolioSectionHeader("\(bill.closesOn) 出账明细", subtitle: "\(bill.items.count) 笔")
-                    FolioCard(padding: 6, cornerRadius: 22) {
+                    FolioCard(padding: 6) {
                         VStack(spacing: 0) {
                             ForEach(Array(bill.items.enumerated()), id: \.element.id) { index, item in
                                 CreditItemRow(
@@ -99,7 +99,7 @@ struct CreditStatementView: View {
                                 .font(.subheadline.weight(.semibold))
                                 .foregroundStyle(FolioTheme.danger)
                                 .frame(maxWidth: .infinity, minHeight: 46)
-                                .background(FolioTheme.danger.opacity(0.10), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                                .background(FolioTheme.danger.opacity(0.10), in: RoundedRectangle(cornerRadius: FolioRadius.control, style: .continuous))
                         }
                         .buttonStyle(.plain)
                         .disabled(session.saving)

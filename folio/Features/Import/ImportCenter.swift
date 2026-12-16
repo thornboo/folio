@@ -77,7 +77,7 @@ struct ImportCenter: View {
     private var pendingCard: some View {
         VStack(alignment: .leading, spacing: 10) {
             FolioSectionHeader("待确认流水", subtitle: "\(inbox.pending.count) 笔 · 核对后入账")
-            FolioCard(padding: 6, cornerRadius: 22) {
+            FolioCard(padding: 6) {
                 VStack(spacing: 0) {
                     let items = Array(inbox.pending.prefix(showAll ? inbox.pending.count : 3))
                     ForEach(Array(items.enumerated()), id: \.element.id) { index, event in
@@ -141,7 +141,7 @@ struct ImportCenter: View {
     }
 
     private var importCard: some View {
-        FolioCard(padding: 18, cornerRadius: 24) {
+        FolioCard(padding: 18) {
             VStack(alignment: .leading, spacing: 14) {
                 HStack {
                     Text("从文件导入").font(.headline.weight(.bold))
@@ -204,7 +204,7 @@ struct ImportCenter: View {
     }
 
     private var helpCard: some View {
-        FolioCard(padding: 16, cornerRadius: 22) {
+        FolioCard(padding: 16) {
             VStack(alignment: .leading, spacing: 10) {
                 Text("导入帮助").font(.subheadline.weight(.bold))
                 DisclosureGroup("支持哪些账单文件？") {
