@@ -4,6 +4,49 @@ import Testing
 @testable import folio
 
 struct AgentReadToolsTests {
+    @Test func bankReceiptWithOtherSamePriceSpendingOnlyPointsToTheVerifiedMerchant() async throws {
+        try await AgentTestLedger.withLedger { store, _ in
+            try await AgentTestLedger.load([AgentTestLedger.lunch], into: store)
+            let original = try #require(try await store.snapshot().entries.first)
+            _ = try await store.record(
+                .init(kind: .expense, amountFen: original.amountFen, accountID: original.draft.accountID, memo: "书店"),
+                date: original.occurredAt)
+            let bank = AgentTestLedger.lunch.replacingOccurrences(of: "WX001", with: "BANK01")
+            try await AgentTestLedger.load([bank], into: store, source: .bank)
+            let data = try await store.snapshot()
+            let event = try #require(data.imports.pending.first)
+            let suggestion = AgentReadTools(snapshot: data).candidates(for: event)
+            #expect(suggestion.kind == .link && suggestion.transactionID == original.id)
+            #expect(data.imports.linked[original.id]?.count == 1 && data.imports.pending.count == 1)
+        }
+    }
+
+    @Test func cashAndCreditTrialsRespectSavingsAlreadyMovedToAnotherCard() async throws {
+        try await AgentTestLedger.withLedger { store, _ in
+            let wage = try #require(try await store.snapshot().accounts.first?.id)
+            let other = try await store.addAccount(name: "储蓄卡", kind: .bank, openingFen: 0)
+            let card = try await store.addCreditAccount(
+                name: "花呗", kind: .payLater, limitFen: 5_000, statementDay: 1, paymentDay: 10, payFromID: wage)
+            try await store.addSavingsGoal(.init(name: "旅行"))
+            let empty = try #require(try await store.snapshot().savings.goals.first)
+            try await store.applySavings(.reserve(accountID: wage, amountFen: 50_000), to: empty)
+            let held = try #require(try await store.snapshot().savings.goals.first)
+            let id = try await store.record(
+                .init(kind: .transfer, amountFen: 80_000, accountID: wage, destinationID: other))
+            try await store.applySavings(.transfer(entryID: id, amountFen: 70_000, movedFen: 50_000), to: held)
+            let data = try await store.snapshot()
+            let tools = AgentReadTools(snapshot: data)
+            #expect(tools.available?.discretionaryFen == 430_000 && data.savings.totalFen == 70_000)
+            let cash = try await AgentCoordinator.simulate(.init(amountFen: 10_000, payment: .account(wage)), in: data)
+            #expect(cash.projection.discretionaryFen == 420_000)
+            let credit = try await AgentCoordinator.simulate(.init(amountFen: 10_000, payment: .credit(card)), in: data)
+            let native = try data.plan.simulate(amountFen: 10_000, credit: data.creditAccounts.first)
+            #expect(credit.exceedsLimit && credit.dueOn != nil && credit.dueOn == native.dueOn)
+            #expect(credit.projection.discretionaryFen == native.projection.discretionaryFen)
+            #expect(try await store.snapshot().cashFen == 500_000)
+        }
+    }
+
     @Test func competingClaimsDoNotPromiseMoreThanOneExpenseCanCover() async throws {
         for (amount, expected) in [("20.00", AgentFinding.Kind.ambiguous), ("8.50", .refund)] {
             try await AgentTestLedger.withLedger { store, _ in
