@@ -245,6 +245,7 @@
 		A1E15EC5F5C65C7B020320C2 /* CreditCycleTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CreditCycleTests.swift; sourceTree = "<group>"; };
 		A1E708F402A9516780C3B7CB /* 03-wechat.xlsx */ = {isa = PBXFileReference; path = "03-wechat.xlsx"; sourceTree = "<group>"; };
 		A2625C1786AE952C4B05CB88 /* 02-bank.csv */ = {isa = PBXFileReference; path = "02-bank.csv"; sourceTree = "<group>"; };
+		A3280000CEC7E357C34F37EF /* savings.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = savings.md; sourceTree = "<group>"; };
 		A5B8EB9097FDC7F1EBEFAA59 /* WishlistView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WishlistView.swift; sourceTree = "<group>"; };
 		A6BEAB061E71B79D3C9C8051 /* BackupValidation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupValidation.swift; sourceTree = "<group>"; };
 		A84A475D3D4201260A58C68B /* ImportLabels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImportLabels.swift; sourceTree = "<group>"; };
@@ -424,6 +425,7 @@
 				3B0596D502D3BE4D607FB1C7 /* database.md */,
 				DE16C4442FA2C3B724D17F47 /* imports.md */,
 				04598B36C5AD41CFF432FE2B /* README.md */,
+				A3280000CEC7E357C34F37EF /* savings.md */,
 				A0C4EFE8ACA0A1C7F9C5C9F8 /* swift.md */,
 				E4AAF38C762C3B478FC3E964 /* wishlist.md */,
 			);

@@ -18,6 +18,7 @@ folio/
 │   ├── backup.md
 │   ├── database.md
 │   ├── imports.md
+│   ├── savings.md
 │   ├── swift.md
 │   └── wishlist.md
 ├── folio/
