@@ -279,6 +279,50 @@ extension ImportUITests {
 }
 
 extension ImportUITests {
+    func testBankReceiptCanBeCorrectedBeforeConfirmingTheOtherTransferLeg() {
+        let bankHeader = "交易时间,商户,收支,金额,支付方式,交易状态,流水号\n"
+        let app = launch(statement: bankHeader + "\(today) 00:00:01,本人,收入,500,储蓄卡,已入账,IN-005")
+        addAccount(app, name: "工资卡", balance: "5000")
+        addAccount(app, name: "储蓄卡", balance: "0", first: false)
+        openImports(in: app)
+        preview(app)
+        confirm(app)
+        leaveImports(app)
+        expectCash("¥5,500.00", in: app)
+
+        app.terminate()
+        let outgoing = bankHeader + "\(today) 00:00:02,转账,支出,500,工资卡,已入账,OUT-005"
+        app.launchEnvironment["FOLIO_TEST_STATEMENT"] = Data(outgoing.utf8).base64EncodedString()
+        app.launch()
+        openImports(in: app)
+        preview(app)
+        confirm(app)
+        tap(app.buttons["imports.review.转账"])
+        tap(app.buttons["review.destination"])
+        tap(app.buttons["储蓄卡"])
+        let original = show("review.bankLeg", in: app)
+        XCTAssertTrue(original.exists)
+        XCTAssertFalse(app.buttons["editor.save"].isEnabled)
+        capture(app, "S19-Review")
+        tap(original)
+        tap(show("detail.undo", in: app))
+        tap(app.buttons["确认撤销"])
+        XCTAssertTrue(app.navigationBars["账单详情"].waitForNonExistence(timeout: 6))
+        XCTAssertTrue(app.buttons["editor.save"].wait(for: \.isEnabled, toEqual: true, timeout: 6))
+        tap(app.buttons["editor.save"])
+        XCTAssertTrue(app.navigationBars["核对流水"].waitForNonExistence(timeout: 6))
+        tap(app.buttons["imports.review.本人"])
+        tap(show("review.entry", in: app))
+        tap(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "转账")).firstMatch)
+        tap(app.buttons["editor.save"])
+        XCTAssertTrue(app.navigationBars["核对流水"].waitForNonExistence(timeout: 6))
+        leaveImports(app)
+        expectCash("¥5,000.00", in: app)
+        expectText("¥0.00", for: app.staticTexts["home.spent"])
+        XCTAssertFalse(app.buttons["home.pending"].exists)
+        XCTAssertEqual(app.buttons.matching(identifier: "entry.active").count, 1)
+    }
+
     func testImportedHuabeiSettlementAndInternalTransfer() {
         let text = """
             \(header)

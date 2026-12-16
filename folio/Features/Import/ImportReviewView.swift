@@ -29,6 +29,8 @@ struct ImportReviewView: View {
     @State private var bill = ""
     @State private var request = UUID()
     @State private var ignoring = false
+    @State private var checkingLeg: LedgerEntry?
+    @State private var separateTransfer = false
     @State private var issue: String?
 
     init(event: ImportEvidence, snapshot: LedgerSnapshot) {
@@ -83,6 +85,12 @@ struct ImportReviewView: View {
         return event.potentialReturn(for: selectedExpense, in: snapshot.entries, linked: snapshot.imports.linked)
     }
 
+    private var bankLegs: [LedgerEntry] {
+        guard action == .post(.transfer) else { return [] }
+        return event.potentialTransferLegs(
+            from: account, to: target, in: snapshot.entries, linked: snapshot.imports.linked)
+    }
+
     private var resolution: ImportResolution? {
         guard actions.contains(action) else { return nil }
         if action != .match && event.line.date > Date() { return nil }
@@ -91,6 +99,7 @@ struct ImportReviewView: View {
             return matches.contains { $0.id == target } ? .match(target) : nil
         case .post(.transfer):
             guard currentCash != nil, !historical, account != target,
+                separateTransfer || bankLegs.isEmpty,
                 snapshot.accounts.contains(where: { $0.id == target && $0.openingDay <= event.line.day })
             else { return nil }
             return .transfer(from: account, to: target)
@@ -183,6 +192,15 @@ struct ImportReviewView: View {
             guard let resolution else { throw ImportError.invalidChoice }
             try await store.resolveImport(event, as: resolution, requestID: request)
         }
+        .onChange(of: account) { separateTransfer = false }
+        .onChange(of: target) { separateTransfer = false }
+        .sheet(item: $checkingLeg) { entry in
+            AmountVisibilityGate {
+                EntryDetail(
+                    entry: entry, hidden: false, sources: snapshot.imports.linked[entry.id] ?? [],
+                    snapshot: snapshot, onOpenSavings: nil)
+            }
+        }
     }
 
     @ViewBuilder private var fields: some View {
@@ -227,7 +245,24 @@ struct ImportReviewView: View {
                     Text("请选择").tag("")
                     ForEach(snapshot.accounts.filter { $0.id != account }) { Text($0.name).tag($0.id) }
                 }.accessibilityIdentifier("review.destination")
-                note("仅调整账户余额，不计入收支。")
+                if bankLegs.isEmpty {
+                    note("仅调整账户余额，不计入收支。")
+                } else {
+                    Label("另一张卡有同日同额的收支", systemImage: "exclamationmark.triangle")
+                        .font(.subheadline.weight(.medium)).foregroundStyle(FolioTheme.warning)
+                        .accessibilityIdentifier("review.transferWarning")
+                    ForEach(bankLegs) { entry in
+                        Button {
+                            checkingLeg = entry
+                        } label: {
+                            LabeledContent(entry.accountName + " · " + entry.kind.title, value: entry.title)
+                        }
+                        .accessibilityIdentifier("review.bankLeg")
+                    }
+                    note("若是同一笔，请点开并撤销误记的收支。确认转账后，把待确认的另一侧关联到这笔转账。")
+                    Toggle("已核对，这是另一笔转账", isOn: $separateTransfer)
+                        .accessibilityIdentifier("review.separateTransfer")
+                }
             }
         case .post(let kind):
             accountPicker(kind == .expense ? "付款账户" : "收款账户", includeCredit: kind == .expense)

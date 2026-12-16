@@ -17,9 +17,9 @@ struct SavingsImportTests {
         try await store.close()
     }
 
-    private func statement(_ row: String) throws -> StatementDocument {
+    private func statement(_ row: String, source: StatementSource = .bank) throws -> StatementDocument {
         let text = "交易时间,商户,收支,金额,支付方式,交易状态,流水号\n2025-01-02 09:00:00," + row
-        return try StatementReader.decode(Data(text.utf8), format: "csv", preferredSource: .bank)
+        return try StatementReader.decode(Data(text.utf8), format: "csv", preferredSource: source)
     }
 
     @Test func matchingAndReimportingAManualTransferPreservesTheOriginalReservation() async throws {
@@ -144,6 +144,77 @@ struct SavingsImportTests {
             let pending = try #require(try await store.snapshot().imports.pending.first)
             try await store.resolveImport(pending, as: .ignore)
             #expect(try await store.previewImport(other).items.first?.decision == .post)
+        }
+    }
+
+    @Test(arguments: [true, false], [true, false])
+    func ordinaryBankLegCanBeReviewedBeforeRecordingTheTransfer(incomeFirst: Bool, independent: Bool) async throws {
+        try await withLedger { store, source, destination in
+            let first = try statement(
+                incomeFirst ? "本人,收入,500,储蓄卡,成功,IN-005" : "本人,支出,500,工资卡,成功,OUT-005")
+            try await store.commitImport(store.previewImport(first))
+            let original = try #require(try await store.snapshot().entries.first)
+            let second = try statement(
+                incomeFirst ? "转账,支出,500,工资卡,成功,OUT-005" : "转账,收入,500,储蓄卡,成功,IN-005")
+            try await store.commitImport(store.previewImport(second))
+            let pending = try await store.snapshot()
+            let event = try #require(pending.imports.pending.first)
+            let candidates = event.potentialTransferLegs(
+                from: source, to: destination, in: pending.entries, linked: pending.imports.linked)
+            #expect(candidates.map(\.id) == [original.id])
+            let unlinked = event.potentialTransferLegs(from: source, to: destination, in: pending.entries, linked: [:])
+            #expect(unlinked.isEmpty)
+            #expect(
+                event.potentialTransferLegs(
+                    from: destination, to: source, in: pending.entries, linked: pending.imports.linked
+                ).isEmpty)
+            #expect(try await store.snapshot().cashFen == (incomeFirst ? 550_000 : 450_000))
+
+            if independent {
+                try await store.resolveImport(event, as: .transfer(from: source, to: destination))
+                let kept = try await store.snapshot()
+                #expect(kept.entries.count == 2 && kept.entries.allSatisfy { !$0.isReversed })
+                #expect(kept.cashFen == pending.cashFen && kept.imports.linked.count == 2)
+                return
+            }
+            try await store.reverse(transactionID: original.id)
+            let reversed = try await store.snapshot()
+            #expect(
+                event.potentialTransferLegs(
+                    from: source, to: destination, in: reversed.entries, linked: pending.imports.linked
+                ).isEmpty)
+            try await store.resolveImport(event, as: .transfer(from: source, to: destination))
+            let moved = try await store.snapshot()
+            let id = try #require(moved.entries.first { $0.kind == .transfer }?.id)
+            let reopened = try #require(moved.imports.pending.first)
+            try await store.resolveImport(reopened, as: .match(id))
+            let goal = try #require(moved.savings.goals.first)
+            try await store.applySavings(.transfer(entryID: id, amountFen: 50_000, movedFen: 0), to: goal)
+            let final = try await store.snapshot()
+            #expect(final.entries.filter { !$0.isReversed }.map(\.id) == [id] && final.imports.linked[id]?.count == 2)
+            #expect(final.accounts.map(\.balanceFen) == [450_000, 50_000] && final.cashFen == 500_000)
+            #expect(final.savings.totalFen == 50_000 && final.plan.projection?.discretionaryFen == 150_000)
+        }
+    }
+
+    @Test func otherDatesAmountsAndWalletReceiptsDoNotSuggestASecondBankLeg() async throws {
+        try await withLedger { store, source, destination in
+            let unrelated = try statement(
+                """
+                本人,收入,501,储蓄卡,成功,IN-006
+                2025-01-03 09:00:00,本人,收入,500,储蓄卡,成功,IN-007
+                """)
+            try await store.commitImport(store.previewImport(unrelated))
+            let wallet = try statement("本人,收入,500,储蓄卡,成功,PAY-006", source: .wechat)
+            try await store.commitImport(store.previewImport(wallet))
+            let transfer = try statement("转账,支出,500,工资卡,成功,OUT-006")
+            try await store.commitImport(store.previewImport(transfer))
+            let snapshot = try await store.snapshot()
+            try #require(snapshot.entries.count == 3 && snapshot.imports.pending.count == 1)
+            let event = try #require(snapshot.imports.pending.first)
+            let candidates = event.potentialTransferLegs(
+                from: source, to: destination, in: snapshot.entries, linked: snapshot.imports.linked)
+            #expect(candidates.isEmpty)
         }
     }
 }

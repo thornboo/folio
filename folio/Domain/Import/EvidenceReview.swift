@@ -36,6 +36,27 @@ extension ImportEvidence {
             && entry.amountFen - entry.refundedFen >= line.amountFen
     }
 
+    /// An earlier bank file may have described the other leg as ordinary income or spending.
+    /// Equal amounts alone never authorize reversing or merging either entry.
+    func potentialTransferLegs(
+        from: String, to: String, in entries: [LedgerEntry], linked: [String: [ImportEvidence]]
+    ) -> [LedgerEntry] {
+        guard source == .bank, line.kind == .transfer, let direction = line.direction,
+            !from.isEmpty, !to.isEmpty, from != to
+        else { return [] }
+        let kind: EntryKind = direction == .outgoing ? .income : .expense
+        let account = direction == .outgoing ? to : from
+        let day = line.day
+        return entries.filter { entry in
+            guard entry.kind == kind, entry.draft.accountID == account, !entry.isReversed, !entry.historical,
+                entry.businessDay == day, entry.amountFen == line.amountFen
+            else { return false }
+            return linked[entry.id]?.contains {
+                $0.source == .bank && !$0.undone && $0.line.kind.ordinary == kind && $0.line.day == day
+            } == true
+        }
+    }
+
     /// A bank credit may arrive first. Resolve that entry before crediting the same cash again.
     func potentialReturn(for original: LedgerEntry, in entries: [LedgerEntry], linked: [String: [ImportEvidence]])
         -> LedgerEntry?
