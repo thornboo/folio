@@ -297,7 +297,9 @@ final class FolioUITests: LedgerAppTests {
         tap(app.buttons["account.储蓄卡"])
         expectField("当前余额", "¥800.00", in: app)
         XCTAssertEqual(app.buttons.matching(identifier: "entry.active").count, 1)
-        input("云闪付", in: app.searchFields.firstMatch)
+        let search = app.searchFields.firstMatch
+        if !search.exists || !search.isHittable { app.swipeDown() }
+        input("云闪付", in: search)
         XCTAssertTrue(app.buttons["entry.active"].waitForExistence(timeout: 5))
         tap(app.buttons["entry.active"])
         expectField("转出账户", "工资卡", in: app)
@@ -714,14 +716,15 @@ final class FolioUITests: LedgerAppTests {
         expectText("¥3,000.00", for: app.staticTexts["home.discretionary"])
         tap(app.buttons["home.newEntry"])
         tapKeypad("5000", in: app)
+        // Selecting the match scrolls the memo behind the navigation bar on compact screens.
+        input("本月租金", in: app.textFields["entry.memo"])
+        finishEditing(app)
         let match = app.buttons["entry.bill.房租"]
         XCTAssertTrue(match.waitForExistence(timeout: 5))
         XCTAssertFalse(match.isSelected)
         tap(match)
         XCTAssertTrue(match.isSelected)
         capture(app, "32-ConfirmMatch")
-        input("本月租金", in: app.textFields["entry.memo"])
-        finishEditing(app)
         save(app)
         expectText("¥3,000.00", for: app.staticTexts["home.discretionary"])
         expectText("¥5,000.00", for: app.staticTexts["home.spent"])

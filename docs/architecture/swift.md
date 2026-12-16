@@ -200,6 +200,8 @@ folio/
 
 **跨页验证**　在「记一笔」输入 `40+2.58`，填写备注 `Coffee`，直接点键盘工具栏的「保存」，今日支出应增加 ¥42.58。在「资产 → 设置」开启「隐藏金额」，回到「账单」切到上个月，再搜索 `coffee`，应能跨月查到这笔消费且金额仍隐藏。清除搜索后应留在上个月，点「下个月」回到本月。切换「收入」和「支出」检查筛选结果。
 
+**账户内搜索**　从「资产」打开具体账户，在流水顶部下拉即可展开系统搜索框。输入「云闪付」可以按渠道查找与这张卡有关的转入和转出记录。
+
 1. [LedgerSession](../../folio/App/LedgerSession.swift) 在启动时打开文件，回到前台或日期变化时刷新。同一账本的读写交给 [LedgerStore](../../folio/Infrastructure/Persistence/LedgerStore.swift) 管理。
 2. [快速记账](../../folio/Features/Ledger/QuickEntrySheet.swift) 的键盘支持算式，用 [Yuan](../../folio/Domain/Ledger/Yuan.swift) 将输入精确转换为分，区分实际扣款账户和支付渠道。开账可填零，收支与转账必须为正数。转账须选择两个不同的现金类账户。
 3. [写入命令](../../folio/Infrastructure/Persistence/LedgerCommands.swift) 在一次写事务内核对请求、账户和开账日，写入操作、凭证、分录和分类，再过账。失败时回滚，撤销时追加反向凭证。
