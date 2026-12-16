@@ -71,6 +71,8 @@ final class BackupUITests: LedgerAppTests {
             tap(app.buttons["backup.chooseDestination"])
             let save = app.buttons["保存"].firstMatch
             XCTAssertTrue(save.waitForExistence(timeout: 10))
+            // The Files picker can render before the local provider is ready.
+            XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 20))
             capture(app, "B03-File")
             tap(save)
             XCTAssertTrue(app.alerts.firstMatch.waitForExistence(timeout: 6))
