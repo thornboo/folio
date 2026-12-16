@@ -88,4 +88,26 @@ struct AgentSessionTests {
             agent.clear()
         }
     }
+
+    @Test func anInvalidDeviceMarkerCannotBlockRestoringTheLedger() async throws {
+        let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let session = LedgerSession(file: root.appending(path: "ledger.sqlite"))
+        defer { session.lock() }
+        await session.load()
+        let old = try session.reviewWorkspace(for: current(session).revision)
+        let password = UUID().uuidString
+        let backup = try await session.exportBackup(password: password)
+        try await session.save { store in
+            _ = try await store.addAccount(name: "临时账户", kind: .bank, openingFen: 1200)
+        }
+        let review = try await session.reviewBackup(backup, password: password)
+        let marker = old.database.deletingLastPathComponent().appending(path: "Binding")
+        try FileManager.default.removeItem(at: marker)
+        try FileManager.default.createDirectory(at: marker, withIntermediateDirectories: false)
+        try await session.restoreBackup(review, password: password)
+        let data = try current(session)
+        #expect(data.isEmpty)
+        #expect(try session.reviewWorkspace(for: data.revision).binding != old.binding)
+    }
 }

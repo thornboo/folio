@@ -5,6 +5,29 @@ import Testing
 @testable import folio
 
 struct AgentTaskStoreTests {
+    @Test func aMalformedOrNewerCacheFailsClosedAndLeavesTheLedgerUsable() async throws {
+        try await AgentTestLedger.withLedger { ledger, url in
+            let workspace = try await AgentWorkspace.current(beside: url)
+            let jobs = try await AgentTaskStore.open(workspace)
+            let job = try await jobs.claim(key: "batch", fingerprint: "A", total: 0)
+            try await jobs.checkpoint(job, page: [], state: .succeeded)
+            try jobs.close()
+            let device = try DatabaseQueue(path: workspace.database.path)
+            try await device.write { db in
+                try db.execute(sql: "ALTER TABLE agent_tasks RENAME COLUMN total TO missing_total")
+            }
+            let malformed = try await AgentTaskStore.open(workspace)
+            await #expect(throws: RowDecodingError.self) {
+                try await malformed.claim(key: "batch", fingerprint: "A", total: 0)
+            }
+            try malformed.close()
+            try await device.write { db in try db.execute(sql: "PRAGMA user_version=2") }
+            try device.close()
+            await #expect(throws: AgentFailure.invalidCheckpoint) { try await AgentTaskStore.open(workspace) }
+            #expect(try await ledger.snapshot().cashFen == 500_000)
+        }
+    }
+
     @Test func leasesFenceLateAndRepeatedWorkAndReclaimAfterACrash() async throws {
         try await AgentTestLedger.withLedger { _, url in
             let location = try await AgentWorkspace.current(beside: url)

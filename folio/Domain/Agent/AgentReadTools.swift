@@ -112,11 +112,11 @@ struct AgentReadTools: Sendable {
 
     var available: SpendingPlan.Projection? { snapshot.plan.projection }
 
-    func simulate(_ scenario: AgentScenario) throws -> CashPlan.Trial {
+    static func simulate(_ scenario: AgentScenario, in snapshot: LedgerSnapshot) throws -> CashPlan.Trial {
         switch scenario.payment {
         case .cash: return try snapshot.plan.simulate(amountFen: scenario.amountFen)
         case .account(let id):
-            guard cashIDs.contains(id) else { throw LedgerError.invalidAccount }
+            guard snapshot.accounts.contains(where: { $0.id == id }) else { throw LedgerError.invalidAccount }
             return try snapshot.plan.simulate(amountFen: scenario.amountFen, cashAccountID: id)
         case .credit(let id):
             guard let card = snapshot.creditAccounts.first(where: { $0.id == id }) else {

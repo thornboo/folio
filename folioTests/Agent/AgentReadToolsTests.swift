@@ -89,13 +89,13 @@ struct AgentReadToolsTests {
         #expect(try tools.smallSpending(limitFen: 3_000).totalFen == 6_000)
         #expect(try tools.smallSpending(limitFen: 1_000).totalFen == 320)
         #expect(tools.available?.discretionaryFen == snapshot.plan.projection?.discretionaryFen)
-        let trial = try tools.simulate(AgentScenario(amountFen: 10_000, payment: .cash))
+        let trial = try AgentReadTools.simulate(AgentScenario(amountFen: 10_000, payment: .cash), in: snapshot)
         #expect(trial.projection.discretionaryFen == 494_000)
         #expect(throws: LedgerError.invalidAccount) {
-            try tools.simulate(AgentScenario(amountFen: 10_000, payment: .account("missing")))
+            try AgentReadTools.simulate(AgentScenario(amountFen: 10_000, payment: .account("missing")), in: snapshot)
         }
         #expect(throws: LedgerError.invalidAccount) {
-            try tools.simulate(AgentScenario(amountFen: 10_000, payment: .credit("missing")))
+            try AgentReadTools.simulate(AgentScenario(amountFen: 10_000, payment: .credit("missing")), in: snapshot)
         }
         let second = try await AgentDemo.snapshot()
         #expect(second.accounts.first?.id != snapshot.accounts.first?.id)

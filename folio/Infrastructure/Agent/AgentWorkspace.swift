@@ -9,7 +9,7 @@ struct AgentWorkspace: Sendable, Equatable {
 
     private struct Marker: Codable {
         let id: UUID
-        let historical: Set<String>?
+        let historical: Set<String>
     }
 
     private static func directory(for ledger: URL) -> URL {
@@ -41,12 +41,22 @@ struct AgentWorkspace: Sendable, Equatable {
     }
 
     /// A restore can replace the contents in place, even with an identical copy.
-    /// Rotate before replacing. A crash can cost progress, never attach an old job.
+    /// Retire the marker before replacing. A crash can cost progress, never attach
+    /// an old job. Moving it aside also handles malformed files or directories.
     @MainActor
     static func invalidate(beside ledger: URL) throws {
         let root = directory(for: ledger)
-        guard FileManager.default.fileExists(atPath: root.appending(path: "Binding").path) else { return }
-        try JSONEncoder().encode(Marker(id: UUID(), historical: nil)).write(
-            to: root.appending(path: "Binding"), options: [.atomic, .completeFileProtection])
+        let marker = root.appending(path: "Binding")
+        let retired = root.appending(path: "Retired-" + UUID().uuidString)
+        do {
+            try FileManager.default.moveItem(at: marker, to: retired)
+        } catch CocoaError.fileNoSuchFile {
+            return
+        } catch CocoaError.fileReadNoSuchFile {
+            return
+        }
+        if (try? retired.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true {
+            try? FileManager.default.removeItem(at: retired)
+        }
     }
 }

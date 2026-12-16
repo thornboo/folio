@@ -111,16 +111,21 @@ struct AgentCoordinatorTests {
             let workspace = try await AgentWorkspace.current(beside: url)
             let tasks = try await AgentTaskStore.open(workspace)
             let runner = AgentCoordinator(store: tasks)
-            await #expect(throws: CancellationError.self) {
+            let interrupted = Task {
                 try await runner.review(snapshot) { stage in
-                    if stage.completed >= 7 { throw CancellationError() }
+                    if stage.completed >= 7 { withUnsafeCurrentTask { $0?.cancel() } }
                 }
             }
+            await #expect(throws: CancellationError.self) { try await interrupted.value }
             try tasks.close()
+            let account = try #require(snapshot.accounts.first)
+            _ = try await ledger.record(.init(kind: .expense, amountFen: 1_250, accountID: account.id, memo: "书店"))
+            let fresh = try await ledger.snapshot()
             let reopened = try await AgentTaskStore.open(AgentWorkspace.current(beside: url))
             let spy = TraceModel()
-            let result = try await AgentCoordinator(store: reopened, model: spy).review(snapshot)
+            let result = try await AgentCoordinator(store: reopened, model: spy).review(fresh)
             #expect(result.reused == 7 && result.findings.count == 17)
+            #expect(result.small.totalFen == 1_250)
             #expect(Set(result.findings.map(\.eventID)).count == 17)
             #expect(await spy.calls.filter { $0.tool == .candidates }.count == 10)
             #expect(result.findings.allSatisfy { $0.kind == .review })

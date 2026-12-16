@@ -1,37 +1,14 @@
 import Foundation
 
-/// Versioned digest of the evidence used for matching. An unrelated UI preference
-/// does not invalidate a review. A new bank receipt can invalidate a refund hint.
-struct AgentReviewKey: Sendable {
-    private let candidates: String
-
-    init(_ snapshot: LedgerSnapshot) throws {
-        guard !snapshot.imports.pending.isEmpty else {
-            candidates = ""
-            return
-        }
-        var fields = snapshot.accounts.map(\.id).sorted()
-        fields += snapshot.imports.pending.map(Self.event)
-        for entry in snapshot.entries where !entry.isReversed {
-            try Task.checkCancellation()
-            let links = snapshot.imports.linked[entry.id] ?? []
-            fields.append(
-                StatementValues.digest(
-                    [
-                        entry.id, entry.kind.rawValue, entry.draft.accountID, String(entry.amountFen),
-                        String(entry.refundedFen), String(entry.historical), entry.businessDay,
-                        String(entry.occurredAt.timeIntervalSince1970),
-                    ] + links.map(Self.event)))
-        }
-        candidates = StatementValues.digest(fields)
-    }
-
-    func fingerprint(_ batch: AgentBatch) -> String {
+/// Fingerprint this batch only. The coordinator rechecks each saved suggestion
+/// against current cross-batch evidence before reusing it.
+enum AgentReviewKey {
+    static func fingerprint(_ batch: AgentBatch) -> String {
         let info = batch.batch
         return StatementValues.digest(
             [
-                "review-v2", info.id, String(info.added), String(info.matched), String(info.ignored),
-                String(info.duplicate), String(info.skipped), batch.events.isEmpty ? "" : candidates,
+                "review-v3", info.id, String(info.added), String(info.matched), String(info.ignored),
+                String(info.duplicate), String(info.skipped),
             ] + batch.events.map(Self.event))
     }
 

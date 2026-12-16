@@ -178,6 +178,7 @@ final class LedgerSession {
     }
 
     private func runRestore(_ work: @Sendable @escaping () async throws -> Void) async throws {
+        agent.clear()
         try AgentWorkspace.invalidate(beside: file)
         workspace = nil
         let task = Task { try await work() }

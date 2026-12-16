@@ -34,7 +34,6 @@ struct AgentCoordinator: Sendable {
     ) async throws -> AgentReport {
         try Task.checkCancellation()
         let tools = AgentReadTools(snapshot: snapshot)
-        let key = try AgentReviewKey(snapshot)
         let batches = tools.batches.filter { !historical.contains($0.batch.id) }
         let total = batches.reduce(0) { $0 + max(1, $1.events.count) }
         var completed = 0
@@ -42,7 +41,7 @@ struct AgentCoordinator: Sendable {
         var results = [AgentFinding]()
         for batch in batches.reversed() {
             try Task.checkCancellation()
-            let fingerprint = key.fingerprint(batch)
+            let fingerprint = AgentReviewKey.fingerprint(batch)
             var job = try await store.claim(
                 key: batch.batch.id, fingerprint: fingerprint, total: batch.events.count, restart: restart)
             if job.state == .cancelled { throw AgentFailure.cancelled }
@@ -112,7 +111,7 @@ struct AgentCoordinator: Sendable {
     ) async throws -> CashPlan.Trial {
         var trial: CashPlan.Trial?
         try await round([AgentCall(.simulate)], using: model) { _ in
-            trial = try AgentReadTools(snapshot: snapshot).simulate(scenario)
+            trial = try AgentReadTools.simulate(scenario, in: snapshot)
             return .simulated
         }
         guard let trial else { throw AgentFailure.invalidRequest }

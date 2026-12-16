@@ -1,10 +1,23 @@
 import Foundation
+import GRDB
 import Testing
 
 @testable import folio
 
 struct ExampleStatementTests {
     private final class Resources: NSObject {}
+
+    private func contents(_ ledger: LedgerStore) async throws -> [String: [[DatabaseValue]]] {
+        try await ledger.queue.read { db in
+            let tables = try String.fetchAll(
+                db, sql: "SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%'")
+            return try Dictionary(
+                uniqueKeysWithValues: tables.map { name in
+                    let rows = try Row.fetchAll(db, sql: "SELECT * FROM \(name.quotedDatabaseIdentifier)")
+                    return (name, rows.map { Array($0.databaseValues) })
+                })
+        }
+    }
 
     @Test func fourFilesSurviveReplayRefundAndReverseOrderUndo() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -50,6 +63,17 @@ struct ExampleStatementTests {
         #expect(saved.imports.linked[coffee.id]?.count == 2 && coffee.amountFen == 1_680)
         let lunch = try #require(saved.entries.first { $0.memo == "云朵面馆" })
         let refund = try #require(saved.imports.pending.first { $0.line.amountFen == 850 })
+        let before = try await contents(reopened)
+        let workspace = try await AgentWorkspace.current(beside: url)
+        let agent = try await AgentCoordinator(store: AgentTaskStore.open(workspace))
+        let report = try await agent.review(saved)
+        #expect(report.findings.count == 3 && report.sharedExpenses.first?.entry.id == coffee.id)
+        #expect(report.findings.first { $0.eventID == refund.id }?.transactionID == lunch.id)
+        _ = try await AgentCoordinator.simulate(.init(amountFen: 10_000, payment: .cash), in: saved)
+        _ = try await agent.review(reopened.snapshot(on: day))
+        try agent.store.close()
+        #expect(try await contents(reopened) == before)
+
         try await reopened.resolveImport(refund, as: .refund(expense: lunch.id))
         let credited = try await reopened.snapshot(on: day)
         #expect(credited.cashFen == 504_850 && credited.todayExpenseFen == 5_150)

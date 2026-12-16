@@ -92,23 +92,29 @@ struct AgentTaskStore: Sendable {
     func close() throws { try queue.close() }
 
     private static func readJob(_ db: Database, row: Row) throws -> AgentJob {
-        let id: String = row["id"]
-        let total: Int = row["total"]
-        guard let state = AgentJob.State(rawValue: row["state"]) else { throw AgentFailure.invalidCheckpoint }
+        // A damaged device cache must fail this review without terminating the host app.
+        let id: String = try row.decode(forColumn: "id")
+        let total: Int = try row.decode(forColumn: "total")
+        let revision: Int64 = try row.decode(forColumn: "revision")
+        guard total >= 0, revision > 0, let state = AgentJob.State(rawValue: try row.decode(forColumn: "state"))
+        else { throw AgentFailure.invalidCheckpoint }
         let rows = try Row.fetchAll(
             db,
             sql: """
                 SELECT * FROM agent_findings WHERE task_id=? ORDER BY ordinal
                 """, arguments: [id])
         let findings = try rows.enumerated().map { index, item in
-            guard let kind = AgentFinding.Kind(rawValue: item["kind"]), item["ordinal"] as Int == index
+            guard let kind = AgentFinding.Kind(rawValue: try item.decode(forColumn: "kind")),
+                try item.decode(Int.self, forColumn: "ordinal") == index
             else { throw AgentFailure.invalidCheckpoint }
-            return AgentFinding(eventID: item["event_id"], kind: kind, transactionID: item["transaction_id"])
+            return try AgentFinding(
+                eventID: item.decode(forColumn: "event_id"), kind: kind,
+                transactionID: item.decode(forColumn: "transaction_id"))
         }
         guard findings.count <= total, state != .succeeded || total == findings.count else {
             throw AgentFailure.invalidCheckpoint
         }
-        return AgentJob(id: id, revision: row["revision"], state: state, total: total, findings: findings)
+        return AgentJob(id: id, revision: revision, state: state, total: total, findings: findings)
     }
 
     /// A new process can reclaim a lease immediately. Within a process a live claim
@@ -125,12 +131,13 @@ struct AgentTaskStore: Sendable {
                     """, arguments: [binding, key])
             if let row {
                 let job = try Self.readJob(db, row: row)
-                let current = row["fingerprint"] as String == fingerprint && job.total == total
+                let current = try row.decode(String.self, forColumn: "fingerprint") == fingerprint && job.total == total
                 if !restart && (job.state == .cancelled || (current && [.succeeded, .failed].contains(job.state))) {
                     return job
                 }
-                if !restart && current && job.state == .running, row["owner"] as String? == process,
-                    (row["lease_until"] as Int64? ?? 0) > time
+                if !restart && current && job.state == .running,
+                    try row.decode(String.self, forColumn: "owner") == process,
+                    try row.decode(Int64.self, forColumn: "lease_until") > time
                 {
                     throw AgentFailure.busy
                 }
