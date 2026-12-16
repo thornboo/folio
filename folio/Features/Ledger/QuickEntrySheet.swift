@@ -360,7 +360,7 @@ struct QuickEntrySheet: View {
                                 Text(editing.subtitle).font(.caption).foregroundStyle(.secondary)
                             }
                             Spacer()
-                            Text(editing.amount(hidden: false))
+                            Text(editing.amount(hidden: hidden))
                                 .font(.system(.title3, design: .rounded, weight: .bold))
                                 .monospacedDigit()
                         }

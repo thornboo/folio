@@ -31,6 +31,17 @@ enum LedgerSheet: Identifiable {
     case repay(String, String)
     case detail(LedgerEntry)
 
+    func requiresVisibleAmounts(in snapshot: LedgerSnapshot) -> Bool {
+        switch self {
+        case .planningSettings, .bill, .trial, .editEntry, .close, .repay:
+            true
+        case .settings(let id):
+            snapshot.creditAccounts.contains { $0.id == id }
+        case .account, .addBill, .record, .detail:
+            false
+        }
+    }
+
     var id: String {
         switch self {
         case .planningSettings: "planning.settings"
@@ -79,7 +90,9 @@ struct ContentView: View {
             }
         }
         .sheet(item: $route) { selection in
-            sheetView(selection)
+            AmountVisibilityGate(required: selection.requiresVisibleAmounts(in: snapshot)) {
+                sheetView(selection)
+            }
         }
     }
 
@@ -253,5 +266,31 @@ struct ContentView: View {
 
     private func credit(_ id: String) -> CreditAccount? {
         snapshot.creditAccounts.first { $0.id == id }
+    }
+}
+
+/// Do not construct prefilled editors until the user explicitly reveals ledger amounts.
+struct AmountVisibilityGate<Content: View>: View {
+    @Environment(\.dismiss) private var dismiss
+    @AppStorage("maskAmounts") private var hidden = false
+    var required = true
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        if required && hidden {
+            ContentUnavailableView {
+                Label("金额已隐藏", systemImage: "eye.slash")
+            } description: {
+                Text("继续后，整个账本的金额都会显示。")
+            } actions: {
+                Button("显示金额并继续") { hidden = false }
+                    .buttonStyle(.borderedProminent)
+                    .accessibilityIdentifier("privacy.reveal")
+                Button("取消", role: .cancel) { dismiss() }
+                    .accessibilityIdentifier("privacy.cancel")
+            }
+        } else {
+            content()
+        }
     }
 }

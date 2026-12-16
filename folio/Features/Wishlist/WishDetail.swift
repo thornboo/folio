@@ -25,7 +25,13 @@ struct WishDetail: View {
                 summaryBanner
 
                 if wish.status.isOpen {
-                    actionsSection
+                    if hidden {
+                        Text("显示金额后可调整心愿和预留。")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        actionsSection
+                    }
                 } else if let purchase {
                     receiptCard(purchase)
                 } else if wish.status == .cancelled {
@@ -93,6 +99,7 @@ struct WishDetail: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("wish.cancel")
+                    .disabled(hidden)
                     .confirmationDialog("放弃这个心愿？", isPresented: $cancelling, titleVisibility: .visible) {
                         Button("确认放弃", role: .destructive) { changeStatus(.cancelled) }
                         Button("取消", role: .cancel) {}
@@ -120,14 +127,16 @@ struct WishDetail: View {
             if wish.status.isOpen {
                 Button("编辑") { editor = .edit }
                     .accessibilityIdentifier("wish.edit")
-                    .disabled(session.saving)
+                    .disabled(session.saving || hidden)
             }
         }
         .sheet(item: $editor) { selection in
-            switch selection {
-            case .edit: WishEditor(wish: wish)
-            case .save, .release: WishMoneyEditor(wish: wish, snapshot: snapshot, releasing: selection == .release)
-            case .purchase: WishCheckout(wish: wish, snapshot: snapshot)
+            AmountVisibilityGate {
+                switch selection {
+                case .edit: WishEditor(wish: wish)
+                case .save, .release: WishMoneyEditor(wish: wish, snapshot: snapshot, releasing: selection == .release)
+                case .purchase: WishCheckout(wish: wish, snapshot: snapshot)
+                }
             }
         }
         .alert("未能更新心愿", isPresented: Binding(get: { issue != nil }, set: { if !$0 { issue = nil } })) {

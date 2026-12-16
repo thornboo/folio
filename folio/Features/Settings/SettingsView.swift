@@ -178,7 +178,7 @@ struct SettingsView: View {
         .navigationTitle("设置")
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $editingLimit) {
-            SmallLimitEditorSheet(limit: $smallLimit)
+            AmountVisibilityGate { SmallLimitEditorSheet(limit: $smallLimit) }
         }
     }
 }

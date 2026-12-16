@@ -230,7 +230,7 @@ struct EntryRow: View {
             } label: {
                 Label("查看详情", systemImage: "doc.text.magnifyingglass")
             }
-            if let onEdit {
+            if !hidden, let onEdit {
                 Button {
                     onEdit()
                 } label: {
@@ -351,7 +351,7 @@ struct EntryDetail: View {
                                             } catch { issue = messageForLedgerError(error) }
                                         }
                                     }
-                                    .disabled(session.saving)
+                                    .disabled(session.saving || hidden)
                                 }
                             }
                         }
@@ -378,7 +378,7 @@ struct EntryDetail: View {
                                     .font(.subheadline.weight(.semibold))
                                     .foregroundStyle(FolioTheme.accent)
                                     .accessibilityIdentifier("detail.unlink")
-                                    .disabled(session.saving)
+                                    .disabled(session.saving || hidden)
                                     .confirmationDialog("解除与待付的关联？", isPresented: $unlinking, titleVisibility: .visible) {
                                         Button("确认解除") { unlink(link.id) }
                                         Button("取消", role: .cancel) {}
@@ -436,7 +436,7 @@ struct EntryDetail: View {
                             onEdit(canFullEdit)
                         }
                         .fontWeight(.semibold)
-                        .disabled(session.saving)
+                        .disabled(session.saving || hidden)
                         .accessibilityIdentifier("detail.edit")
                     }
                 }

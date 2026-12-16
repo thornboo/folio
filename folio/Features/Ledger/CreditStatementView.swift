@@ -102,7 +102,7 @@ struct CreditStatementView: View {
                                 .background(FolioTheme.danger.opacity(0.10), in: RoundedRectangle(cornerRadius: FolioRadius.control, style: .continuous))
                         }
                         .buttonStyle(.plain)
-                        .disabled(session.saving)
+                        .disabled(session.saving || hidden)
                         .accessibilityIdentifier("statement.withdraw")
                         .confirmationDialog("撤回本次出账？", isPresented: $confirming, titleVisibility: .visible) {
                             Button("确认撤回", role: .destructive) { withdraw() }

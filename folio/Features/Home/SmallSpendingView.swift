@@ -144,7 +144,9 @@ struct SmallSpendingView: View {
         .navigationTitle("小额消费")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { CreditVisibilityButton(hidden: $hidden) }
-        .sheet(isPresented: $editing) { SmallLimitEditorSheet(limit: $limit) }
+        .sheet(isPresented: $editing) {
+            AmountVisibilityGate { SmallLimitEditorSheet(limit: $limit) }
+        }
         .onChange(of: limit) { merchant = nil }
         .onChange(of: snapshot.entries.map(\.isReversed)) { merchant = nil }
     }

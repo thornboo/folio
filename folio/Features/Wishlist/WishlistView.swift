@@ -29,7 +29,9 @@ struct WishlistView: View {
                 .accessibilityIdentifier("wishes.add")
         }
         .sheet(isPresented: $creating) { WishEditor() }
-        .sheet(isPresented: $settings) { PlanningEditor(plan: snapshot.plan) }
+        .sheet(isPresented: $settings) {
+            AmountVisibilityGate { PlanningEditor(plan: snapshot.plan) }
+        }
     }
 }
 
@@ -149,7 +151,7 @@ struct WishlistContent: View {
             }
         }
         .sheet(item: $review) { review in
-            WishAllocationEditor(snapshot: review.snapshot, proposal: review.proposal)
+            AmountVisibilityGate { WishAllocationEditor(snapshot: review.snapshot, proposal: review.proposal) }
         }
     }
 

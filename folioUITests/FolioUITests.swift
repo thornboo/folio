@@ -109,6 +109,58 @@ class LedgerAppTests: XCTestCase {
 
 @MainActor
 final class FolioUITests: LedgerAppTests {
+    func testMaskedEntryAndTrialRequireVisibleAmounts() {
+        let app = launch()
+        addAccount(app, name: "日用卡", balance: "5000")
+        let spent = app.staticTexts["home.spent"]
+        tap(app.buttons["home.mask"])
+        tap(app.buttons["home.newEntry"])
+        tapKeypad("31.47", in: app)
+        tap(app.buttons["entry.category.餐饮"])
+        tap(app.buttons["editor.save"])
+        expectText("••••", for: spent)
+
+        let row = app.buttons["entry.active"]
+        tap(row)
+        let edit = app.buttons["detail.edit"]
+        XCTAssertTrue(edit.waitForExistence(timeout: 5))
+        capture(app, "P01-MaskedEntry")
+        XCTAssertFalse(edit.isEnabled)
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS '31.47'")).firstMatch.exists)
+        tap(app.navigationBars.buttons["完成"].firstMatch)
+
+        for tab in ["tab.home", "tab.activity"] {
+            openTab(tab, in: app)
+            XCTAssertTrue(row.waitForExistence(timeout: 5))
+            row.press(forDuration: 0.8)
+            let details = app.buttons["查看详情"]
+            XCTAssertTrue(details.waitForExistence(timeout: 5))
+            XCTAssertFalse(app.buttons["编辑账单"].exists)
+            tap(details)
+            XCTAssertTrue(edit.waitForExistence(timeout: 5))
+            XCTAssertFalse(edit.isEnabled)
+            tap(app.navigationBars.buttons["完成"].firstMatch)
+        }
+
+        openTab("tab.home", in: app)
+        tap(app.buttons["home.trial"])
+        XCTAssertTrue(app.buttons["privacy.cancel"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.textFields["trial.amount"].exists)
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS '4,968.53'")).firstMatch.exists)
+        capture(app, "P02-MaskedTrial")
+        tap(app.buttons["privacy.cancel"])
+        expectText("••••", for: spent)
+        tap(app.buttons["home.trial"])
+        tap(app.buttons["privacy.reveal"])
+        XCTAssertTrue(app.textFields["trial.amount"].waitForExistence(timeout: 5))
+        tap(app.buttons["trial.done"])
+        expectText("¥31.47", for: spent)
+        row.press(forDuration: 0.8)
+        tap(app.buttons["编辑账单"])
+        expectText("31.47", for: app.staticTexts["entry.amount"])
+        tap(app.buttons["entry.cancel"])
+    }
+
     func testExpenseEditSurvivesRelaunchAndUndo() {
         let app = launch()
         XCTAssertTrue(app.staticTexts["folio"].waitForExistence(timeout: 6))
@@ -169,6 +221,53 @@ final class FolioUITests: LedgerAppTests {
         tap(app.buttons["entry.reversed"])
         XCTAssertTrue(app.staticTexts["已撤销"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["detail.undo"].exists)
+    }
+
+    func testQuickSaveAndSearchAcrossMonthsRespectSettingsMask() {
+        let app = launch()
+        addAccount(app, name: "日常开销", balance: "800")
+        tap(app.buttons["home.newEntry"])
+        tapKeypad("40+2.58", in: app)
+        input("Coffee", in: app.textFields["entry.memo"])
+        tap(app.buttons["entry.keyboardSave"])
+        expectText("¥42.58", for: app.staticTexts["home.spent"])
+        expectCash("¥757.42", in: app)
+
+        openTab("tab.wallet", in: app)
+        tap(app.buttons["wallet.settings"])
+        let mask = app.switches["settings.mask"].firstMatch
+        XCTAssertTrue(mask.waitForExistence(timeout: 5))
+        mask.coordinate(withNormalizedOffset: CGVector(dx: 0.91, dy: 0.5)).tap()
+        tap(app.buttons["settings.smallLimit"])
+        tap(app.buttons["privacy.cancel"])
+        tap(app.navigationBars.buttons.firstMatch)
+        expectText("••••••", for: app.staticTexts["wallet.cash"])
+
+        openTab("tab.activity", in: app)
+        let row = app.buttons["entry.active"]
+        let next = app.buttons["activity.nextMonth"]
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        XCTAssertFalse(next.isEnabled)
+        tap(app.buttons["activity.prevMonth"])
+        XCTAssertTrue(row.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(next.isEnabled)
+        input("coffee", in: app.textFields["activity.search"])
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        XCTAssertTrue(row.label.contains("Coffee"))
+        XCTAssertFalse(row.label.contains("42.58"))
+        capture(app, "P03-MaskedSearch")
+        tap(app.buttons["清除搜索"])
+        finishEditing(app)
+        XCTAssertTrue(row.waitForNonExistence(timeout: 5))
+        tap(next)
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        tap(app.buttons["收入"])
+        XCTAssertTrue(row.waitForNonExistence(timeout: 5))
+        tap(app.buttons["支出"])
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        openTab("tab.home", in: app)
+        tap(app.buttons["home.mask"])
+        expectText("¥42.58", for: app.staticTexts["home.spent"])
     }
 
     func testIncomeAndTransferStayBalanced() {
@@ -339,7 +438,12 @@ final class FolioUITests: LedgerAppTests {
             save(app)
         }
         expectText("¥33.60", for: app.staticTexts["credit.total"])
+        tap(app.buttons["credit.mask"])
+        expectText("••••••", for: app.staticTexts["credit.total"])
         tap(app.buttons["credit.close"])
+        XCTAssertTrue(app.buttons["privacy.reveal"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["statement.item"].firstMatch.exists)
+        tap(app.buttons["privacy.reveal"])
         input("16.80", in: app.textFields["statement.reported"])
         finishEditing(app)
         XCTAssertFalse(app.buttons["editor.save"].isEnabled)
@@ -355,6 +459,15 @@ final class FolioUITests: LedgerAppTests {
         capture(app, "18-MixedAccount")
         tap(app.buttons["credit.mask"])
         expectText("••••••", for: app.staticTexts["credit.total"])
+        XCTAssertFalse(app.buttons["credit.close"].isEnabled)
+        tap(app.buttons["credit.settings"])
+        tap(app.buttons["privacy.cancel"])
+        tap(app.buttons["statement.open"])
+        tap(app.buttons["statement.repay"])
+        XCTAssertTrue(app.buttons["privacy.cancel"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["payment.full"].exists)
+        tap(app.buttons["privacy.cancel"])
+        expectText("••••••", for: app.staticTexts["statement.remaining"])
         app.terminate()
         app.launch()
         expectText("••••••", for: app.staticTexts["home.discretionary"])
@@ -487,10 +600,18 @@ final class FolioUITests: LedgerAppTests {
         expectText("••••••", for: free)
         expectText("••••", for: app.staticTexts["home.projected"])
         XCTAssertFalse(app.buttons["home.next"].label.contains("5,000"))
+        tap(app.buttons["home.next"])
+        tap(app.buttons["privacy.cancel"])
+        expectText("••••••", for: free)
         openTab("tab.plan", in: app)
         expectText("••••••", for: app.staticTexts["plan.discretionary"])
         XCTAssertTrue(app.buttons["plan.settings"].isEnabled)
         capture(app, "27-PlanMasked")
+        tap(app.buttons["plan.settings"])
+        XCTAssertTrue(app.buttons["privacy.cancel"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.textFields["plan.emergency"].exists)
+        tap(app.buttons["privacy.cancel"])
+        expectText("••••••", for: app.staticTexts["plan.discretionary"])
         app.terminate()
         app.launch()
         expectText("••••••", for: free)

@@ -33,7 +33,7 @@ struct ImportCenter: View {
                         FolioSectionHeader("导入记录", subtitle: "\(inbox.batches.count) 批")
                         VStack(spacing: 10) {
                             ForEach(inbox.batches) { batch in
-                                ImportBatchCard(batch: batch) { issue = $0 }
+                                ImportBatchCard(batch: batch, hidden: hidden) { issue = $0 }
                             }
                         }
                     }
@@ -61,10 +61,10 @@ struct ImportCenter: View {
             }
         }
         .sheet(item: $preview) { initial in
-            ImportPreviewView(initial: initial, snapshot: snapshot)
+            AmountVisibilityGate { ImportPreviewView(initial: initial, snapshot: snapshot) }
         }
         .sheet(item: $review) { event in
-            ImportReviewView(event: event, snapshot: snapshot)
+            AmountVisibilityGate { ImportReviewView(event: event, snapshot: snapshot) }
         }
         .alert("未能处理账单", isPresented: Binding(get: { issue != nil }, set: { if !$0 { issue = nil } })) {
             Button("好", role: .cancel) {}
@@ -119,6 +119,7 @@ struct ImportCenter: View {
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("imports.review.\(event.line.merchant)")
+                        .disabled(hidden)
 
                         if index < items.count - 1 {
                             FolioDivider(inset: 62)
@@ -183,6 +184,11 @@ struct ImportCenter: View {
                 }
                 .font(.subheadline)
 
+                if hidden {
+                    Text("显示金额后可导入和核对账单。")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
                 Button(action: choose) {
                     HStack(spacing: 8) {
                         if reading != nil {
@@ -193,12 +199,13 @@ struct ImportCenter: View {
                         Text(reading == nil ? "选择账单文件（CSV / TSV / XLSX）" : "正在读取账单")
                             .font(.subheadline.weight(.semibold))
                     }
-                    .foregroundStyle(.white)
+                    .foregroundStyle(hidden ? Color.primary : Color.white)
                     .frame(maxWidth: .infinity, minHeight: 46)
-                    .background(FolioTheme.accent, in: Capsule())
+                    .background(hidden ? FolioTheme.cardSecondary : FolioTheme.accent, in: Capsule())
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("imports.choose")
+                .disabled(hidden)
             }
         }
     }
@@ -264,6 +271,7 @@ struct ImportCenter: View {
 private struct ImportBatchCard: View {
     @Environment(LedgerSession.self) private var session
     let batch: ImportBatch
+    let hidden: Bool
     let onFailure: (String) -> Void
     @State private var confirming = false
     @State private var request = UUID()
@@ -287,6 +295,7 @@ private struct ImportBatchCard: View {
                             .foregroundStyle(FolioTheme.danger)
                             .padding(.top, 4)
                             .accessibilityIdentifier("imports.undo")
+                            .disabled(hidden)
                             .confirmationDialog("撤销这批导入？", isPresented: $confirming, titleVisibility: .visible) {
                                 Button("确认撤销", role: .destructive) {
                                     Task {
