@@ -2,7 +2,23 @@
 
 [产品范围](agent.md) · [调用与恢复](agent-tools.md) · [原生边界与验收](agent-swift.md)
 
-这份设计给出两套可分别在内存中执行的 DDL。第一段接在[现有六份迁移](../../folio/Infrastructure/Persistence/Migrations)之后，第二段在空库执行。各连接启用外键和递归触发器。这里不写 `user_version`，也不注册迁移。真正实施时，账本拟用下一份迁移，设备库单独从 1 开始。
+## 第一阶段的实际存储
+
+[AgentWorkspace](../../folio/Infrastructure/Agent/AgentWorkspace.swift) 在账本旁建立有文件保护的 `ledger.sqlite.agent/`，排除系统备份。`Binding` 保存本机绑定和首次打开时已有的批次 ID。仅在需要分析时创建 `tasks.sqlite`。演示改用内存任务库。个人账本沿用 v6，导出和恢复的内容不包含任务库。
+
+[AgentTaskStore](../../folio/Infrastructure/Agent/AgentTaskStore.swift) 注册独立设备迁移 `agent_001_reviews`，设置 `user_version=1`。下表是当前结构。
+
+| 表 | 存放内容 | 约束 |
+| --- | --- | --- |
+| `agent_tasks` | 绑定、批次、摘要、总数、状态、代次、持有进程和租约 | 同一绑定、同一批次只有一项任务。运行时续租 60 秒 |
+| `agent_findings` | 已完成顺序、来源事件 ID、原因码与可选目标交易 ID | 同一任务的序号和事件分别唯一。只允许关联或退款保存目标 |
+| `agent_events` | 领取、暂停、失败、取消、完成的代次和时间 | 与相应状态在同一事务写入 |
+
+每页一起提交，进度来自已落库的连续结果。过期或被接管的请求不能再写。恢复时按当前证据重新计算建议，任何错配使该批次重新开始。锁屏和进入后台会中断运行，进程重启后可重新领取。恢复账本前作废原绑定，旧记录即使仍在设备库里，也不能作为新账本的结果。任务表不保存商户、账户名、金额、账单原文或模型对话。
+
+## 后续目标结构
+
+下面两套 DDL 是分别在内存中执行的设计草案。第一段接在[现有六份迁移](../../folio/Infrastructure/Persistence/Migrations)之后，第二段在空库执行。草案不写 `user_version`，也不注册迁移。后续引入完整设备表时需从上面的设备 v1 增量迁移，不能把空库草案直接覆盖到已有设备库。
 
 ## 数据归属
 

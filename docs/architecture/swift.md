@@ -4,7 +4,7 @@
 
 继续使用一个 SwiftUI App、一个单元测试目标和一个 UI 测试目标。Swift 6 语言模式，最低 iOS 18。先按职责分目录，日常开发只需打开 `folio.xcodeproj` 的 `folio` scheme。根目录的 `project.yml` 是工程配置来源。
 
-[Agent 的 Swift 模块和验收](agent-swift.md)描述拟议接口及后续接入顺序。当前 Agent 部分仅包含设计文档。
+[Agent 的 Swift 模块和验收](agent-swift.md)区分已落地的离线只读引擎和后续接口。四份虚构的导入样例由 XcodeGen 加入 App 资源，测试代码仍只属于测试目标。
 
 ## 已落地的目录
 
@@ -29,9 +29,15 @@ folio/
 │   └── wishlist.md
 ├── folio/
 │   ├── App/
+│   │   ├── Agent/
+│   │   │   ├── AgentCoordinator.swift
+│   │   │   └── AgentSession.swift
 │   │   ├── LedgerSession.swift
 │   │   └── FolioApp.swift
 │   ├── Domain/
+│   │   ├── Agent/
+│   │   │   ├── AgentModel.swift
+│   │   │   └── AgentReadTools.swift
 │   │   ├── Import/
 │   │   │   ├── EvidenceReview.swift
 │   │   │   ├── ImportModels.swift
@@ -56,6 +62,11 @@ folio/
 │   │       ├── Wish.swift
 │   │       └── WishAllocation.swift
 │   ├── Infrastructure/
+│   │   ├── Agent/
+│   │   │   ├── AgentDemo.swift
+│   │   │   ├── AgentReviewKey.swift
+│   │   │   ├── AgentTaskStore.swift
+│   │   │   └── AgentWorkspace.swift
 │   │   ├── Backup/
 │   │   │   ├── BackupCipher.swift
 │   │   │   ├── BackupFiles.swift
@@ -99,6 +110,10 @@ folio/
 │   │           ├── 005_wishlist.sql
 │   │           └── 006_savings.sql
 │   ├── Features/
+│   │   ├── Agent/
+│   │   │   ├── AgentFindingRow.swift
+│   │   │   ├── AgentReviewView.swift
+│   │   │   └── AgentSpendingCard.swift
 │   │   ├── Backup/
 │   │   │   ├── BackupCenter.swift
 │   │   │   ├── BackupExportView.swift
@@ -152,6 +167,12 @@ folio/
 │   │       └── WishMoneyEditor.swift
 │   └── Assets.xcassets/
 ├── folioTests/
+│   ├── Agent/
+│   │   ├── AgentCoordinatorTests.swift
+│   │   ├── AgentReadToolsTests.swift
+│   │   ├── AgentSessionTests.swift
+│   │   ├── AgentTaskStoreTests.swift
+│   │   └── AgentTestLedger.swift
 │   ├── FolioTests.swift
 │   ├── SmallSpendingTests.swift
 │   ├── Backup/
@@ -197,6 +218,7 @@ folio/
 │       ├── LoanTests.swift
 │       └── ImportAndReserveTests.swift
 └── folioUITests/
+    ├── AgentUITests.swift
     ├── BackupUITests.swift
     ├── FolioUITests.swift
     ├── ImportUITests.swift
@@ -325,6 +347,7 @@ xcodebuild -project folio.xcodeproj -scheme folio -destination 'platform=iOS Sim
 
 | 想复核的结果 | 测试文件 |
 | --- | --- |
+| 模拟模型、证据冲突、任务恢复和金额隐藏 | [引擎测试](../../folioTests/Agent/AgentCoordinatorTests.swift) · [会话测试](../../folioTests/Agent/AgentSessionTests.swift) · [界面测试](../../folioUITests/AgentUITests.swift) |
 | 备份、替换保护、跨版本和恢复失败 | [备份验证清单](backup.md) · [系统文件交互](../../folioUITests/BackupUITests.swift) |
 | 原卡预留、关联转账、取出和重复导入 | [储蓄核对步骤](savings.md) · [银行流水](../../folioTests/Import/SavingsImportTests.swift) · [界面测试](../../folioUITests/SavingsUITests.swift) |
 | 心愿分配、购买关联、信用还款和撤销 | [心愿核对步骤](wishlist.md) · [界面测试](../../folioUITests/WishlistUITests.swift) |

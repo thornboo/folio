@@ -2,10 +2,11 @@
 
 从这些场景开始读。
 
-**下一阶段的设计**见 [财务 Agent v1](agent.md)。从一次跨平台账单核对开始，了解[数据存在哪里](agent-storage.md)、[模型能调用哪些工具](agent-tools.md)以及 [Swift 接入顺序与验收](agent-swift.md)。下面列出的是当前 App 已实现的功能。
+**[财务 Agent 第一阶段](agent.md)** 已支持本机只读整理。可以直接体验四份虚构账单，或查看已提交的导入批次。后续授权写入和模型接入见[存储设计](agent-storage.md)、[工具协议](agent-tools.md)和 [Swift 分阶段验收](agent-swift.md)。
 
 | 想了解什么 | 对应设计 | 可运行的依据 |
 | --- | --- | --- |
+| 模拟模型如何解释重复记录、查找退款和恢复进度 | [在手机上试一次](agent.md#在手机上试一次) | [只读工具](../../folioTests/Agent/AgentReadToolsTests.swift) · [中断恢复](../../folioTests/Agent/AgentCoordinatorTests.swift) · [界面测试](../../folioUITests/AgentUITests.swift) |
 | 原卡留钱和真实转账怎么只算一次 | [储蓄](savings.md) | [存取和部分关联](../../folioTests/Savings/SavingsTests.swift) · [跨月与防止重复占用](../../folioTests/Savings/SavingsPlanTests.swift) · [界面测试](../../folioUITests/SavingsUITests.swift) |
 | 怎样备份、换机和撤回一次恢复 | [备份与恢复](backup.md) | [跨账本恢复](../../folioTests/Backup/BackupLedgerRoundTripTests.swift) · [异常文件与中断](../../folioTests/Backup/BackupSafetyTests.swift) |
 | 同一笔钱能留给哪些心愿，购买和撤销后会怎样 | [心愿单](wishlist.md) | [预留与分配](../../folioTests/Wishlist/WishAllocationTests.swift) · [信用购买](../../folioTests/Wishlist/WishCreditTests.swift) · [界面测试](../../folioUITests/WishlistUITests.swift) |
