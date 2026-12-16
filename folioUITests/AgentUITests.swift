@@ -30,7 +30,7 @@ final class AgentUITests: LedgerAppTests {
             XCTAssertFalse(app.buttons["review.ignore"].exists)
             tap(app.buttons["agent.evidence.done"])
         }
-        expectText("¥16.80", for: app.staticTexts["agent.shared"])
+        expectText("¥16.80", for: reveal(app.staticTexts["agent.shared"], in: app))
         expectText("¥5,040.00", for: app.staticTexts["agent.cash"])
         expectText("¥60.00", for: app.staticTexts["agent.expense"])
         expectText("¥60.00", for: app.staticTexts["agent.small"])
@@ -48,7 +48,7 @@ final class AgentUITests: LedgerAppTests {
         XCTAssertFalse(app.tabBars.firstMatch.exists)
     }
 
-    func testCommittedImportOpensNativeReviewAndStaysReadOnlyOnRelaunch() {
+    func testOnlyExplicitNativeReviewChangesPendingItemsAfterRelaunch() {
         let csv = """
             交易时间,交易对方,收/支,金额,收/付款方式,交易状态,交易订单号
             \(today) 00:00:01,云朵咖啡,支出,16.80,工资卡,交易成功,ALI-001
@@ -81,6 +81,12 @@ final class AgentUITests: LedgerAppTests {
         tap(app.navigationBars.buttons.firstMatch)
         expectText("1 笔待核对", for: app.staticTexts["agent.pending"])
         expectText("¥4,983.20", for: app.staticTexts["agent.cash"])
+        tap(app.buttons["agent.item.0"])
+        tap(reveal(app.buttons["review.ignore"], in: app))
+        tap(app.buttons["确认忽略"])
+        XCTAssertTrue(app.navigationBars["核对流水"].waitForNonExistence(timeout: 6))
+        expectText("没有待核对的流水", for: app.staticTexts["agent.pending"])
+        XCTAssertFalse(app.buttons["agent.item.0"].exists)
         tap(app.navigationBars.buttons.firstMatch)
         openTab("tab.home", in: app)
         expectCash("¥4,983.20", in: app)

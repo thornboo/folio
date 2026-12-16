@@ -221,7 +221,7 @@ struct ContentView: View {
         case .agent:
             AmountVisibilityGate {
                 AgentReviewView(
-                    agent: session.agent, liveRevision: snapshot.revision, retry: { retry += 1 },
+                    agent: session.agent, live: snapshot, retry: { retry += 1 },
                     demo: { path.wrappedValue.append(.agentDemo) }
                 )
             }

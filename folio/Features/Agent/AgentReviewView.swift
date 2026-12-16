@@ -38,7 +38,7 @@ struct AgentDemoView: View {
     @State private var attempt = 0
 
     var body: some View {
-        AgentReviewView(agent: demo, liveRevision: nil, retry: { attempt += 1 })
+        AgentReviewView(agent: demo, live: nil, retry: { attempt += 1 })
             .task(id: phase == .active ? attempt : nil) {
                 guard !Task.isCancelled else { return }
                 guard phase == .active else {
@@ -52,8 +52,9 @@ struct AgentDemoView: View {
 
 struct AgentReviewView: View {
     @Environment(\.scenePhase) private var phase
+    @State private var selected: AgentReviewItem?
     let agent: AgentSession
-    let liveRevision: UUID?
+    let live: LedgerSnapshot?
     let retry: () -> Void
     var demo: (() -> Void)?
 
@@ -66,8 +67,8 @@ struct AgentReviewView: View {
                     VStack(alignment: .leading, spacing: 20) {
                         switch agent.state {
                         case .ready(let snapshot, let report)
-                        where liveRevision == nil || liveRevision == snapshot.revision:
-                            AgentReviewCards(snapshot: snapshot, report: report, demo: liveRevision == nil)
+                        where live == nil || live?.revision == snapshot.revision:
+                            AgentReviewCards(snapshot: snapshot, report: report, demo: live == nil, selected: $selected)
                                 .id(snapshot.revision)
                         case .failed(let reason):
                             ContentUnavailableView {
@@ -102,8 +103,22 @@ struct AgentReviewView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .folioCanvasBackground()
-        .navigationTitle(liveRevision == nil ? "示例账单" : "账单整理")
+        .navigationTitle(live == nil ? "示例账单" : "账单整理")
         .navigationBarTitleDisplayMode(.inline)
+        // Keep the native editor mounted while the ledger is saving. If a
+        // transaction fails its inline error and the user's edits must survive.
+        .sheet(item: $selected) { item in
+            AmountVisibilityGate {
+                if let live {
+                    ImportReviewView(event: item.event, snapshot: live)
+                } else {
+                    AgentDemoEvidence(item: item)
+                }
+            }
+            .opacity(phase == .active ? 1 : 0)
+            .accessibilityHidden(phase != .active)
+            .privacySensitive()
+        }
     }
 
     private var waiting: some View {
@@ -115,7 +130,7 @@ private struct AgentReviewCards: View {
     let snapshot: LedgerSnapshot
     let report: AgentReport
     let demo: Bool
-    @State private var selected: AgentReviewItem?
+    @Binding var selected: AgentReviewItem?
     @State private var expanded = false
     @State private var showAllSources = false
 
@@ -152,15 +167,6 @@ private struct AgentReviewCards: View {
                 if !report.sharedExpenses.isEmpty { sharedExpenses }
             }
             AgentSpendingCard(snapshot: snapshot, report: report, demo: demo)
-        }
-        .sheet(item: $selected) { item in
-            AmountVisibilityGate {
-                if demo {
-                    AgentDemoEvidence(item: item)
-                } else {
-                    ImportReviewView(event: item.event, snapshot: snapshot)
-                }
-            }
         }
     }
 
