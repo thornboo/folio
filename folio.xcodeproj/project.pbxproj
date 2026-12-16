@@ -195,10 +195,10 @@
 		43C35E5FD414B215642F2BA5 /* CreditRepayments.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CreditRepayments.swift; sourceTree = "<group>"; };
 		448B2989DC86F02E3091932B /* BackupRestoreView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupRestoreView.swift; sourceTree = "<group>"; };
 		47BAB46B1CD6455C855F6812 /* WishMoneyEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WishMoneyEditor.swift; sourceTree = "<group>"; };
-		4867F25FE4283DB93CF30838 /* 001_initial.sql */ = {isa = PBXFileReference; lastKnownFileType = text; path = 001_initial.sql; sourceTree = "<group>"; };
+		4867F25FE4283DB93CF30838 /* 001_initial.sql */ = {isa = PBXFileReference; path = 001_initial.sql; sourceTree = "<group>"; };
 		4AB5B8E797B9F6B2797F067E /* BillEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BillEditor.swift; sourceTree = "<group>"; };
 		4EA19A49FBA17F0BDCC616C6 /* LedgerLocation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LedgerLocation.swift; sourceTree = "<group>"; };
-		4FEAA5585812FF52FF1D2105 /* 01-alipay.csv */ = {isa = PBXFileReference; lastKnownFileType = text; path = "01-alipay.csv"; sourceTree = "<group>"; };
+		4FEAA5585812FF52FF1D2105 /* 01-alipay.csv */ = {isa = PBXFileReference; path = "01-alipay.csv"; sourceTree = "<group>"; };
 		5099E0BDED244231992BA4D9 /* folioUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = folioUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		5164DDA93C05D5256AC16286 /* CreditAccounts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CreditAccounts.swift; sourceTree = "<group>"; };
 		51E08A83A235DB3B6A38CAA3 /* SmallSpendingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SmallSpendingTests.swift; sourceTree = "<group>"; };
@@ -216,7 +216,7 @@
 		6AA653AAF86A7EF98B4AB7EA /* CreditLedgerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CreditLedgerTests.swift; sourceTree = "<group>"; };
 		6BE4B7EAB18462DCF2313C2A /* ImportQueries.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImportQueries.swift; sourceTree = "<group>"; };
 		6DEC7123D1CD30DD6AE808FA /* BackupCenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupCenter.swift; sourceTree = "<group>"; };
-		6F6AC049CFEB05779760C22A /* 002_planning.sql */ = {isa = PBXFileReference; lastKnownFileType = text; path = 002_planning.sql; sourceTree = "<group>"; };
+		6F6AC049CFEB05779760C22A /* 002_planning.sql */ = {isa = PBXFileReference; path = 002_planning.sql; sourceTree = "<group>"; };
 		704C80FA1091864C7301B1CC /* WishAllocation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WishAllocation.swift; sourceTree = "<group>"; };
 		72EA29B836976112E9E8D025 /* ImportRegressionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImportRegressionTests.swift; sourceTree = "<group>"; };
 		733C9F15AF9F30F09330889C /* folioTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = folioTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -235,7 +235,7 @@
 		892D32DC62E620AA40854B3E /* PlanningWindowTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlanningWindowTests.swift; sourceTree = "<group>"; };
 		8AAD5374219262A8E394A9A3 /* BackupSessionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupSessionTests.swift; sourceTree = "<group>"; };
 		8D1AE0B81692575B2E11E90D /* HomeTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeTabView.swift; sourceTree = "<group>"; };
-		91598E127D8FD9AD76DC128E /* folio.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = folio.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		91598E127D8FD9AD76DC128E /* folio.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = folio.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		91F1690DAF6D1B610D15C808 /* CreditStatementView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CreditStatementView.swift; sourceTree = "<group>"; };
 		92C03CD4D55C227C775A55A3 /* XLSXReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = XLSXReader.swift; sourceTree = "<group>"; };
 		93FF1336F9DAEFA8106D0281 /* DelimitedReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DelimitedReader.swift; sourceTree = "<group>"; };
@@ -243,8 +243,8 @@
 		9B87F64549D5F594F5C7F952 /* BackupUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupUITests.swift; sourceTree = "<group>"; };
 		A0C4EFE8ACA0A1C7F9C5C9F8 /* swift.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = swift.md; sourceTree = "<group>"; };
 		A1E15EC5F5C65C7B020320C2 /* CreditCycleTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CreditCycleTests.swift; sourceTree = "<group>"; };
-		A1E708F402A9516780C3B7CB /* 03-wechat.xlsx */ = {isa = PBXFileReference; lastKnownFileType = file; path = "03-wechat.xlsx"; sourceTree = "<group>"; };
-		A2625C1786AE952C4B05CB88 /* 02-bank.csv */ = {isa = PBXFileReference; lastKnownFileType = text; path = "02-bank.csv"; sourceTree = "<group>"; };
+		A1E708F402A9516780C3B7CB /* 03-wechat.xlsx */ = {isa = PBXFileReference; path = "03-wechat.xlsx"; sourceTree = "<group>"; };
+		A2625C1786AE952C4B05CB88 /* 02-bank.csv */ = {isa = PBXFileReference; path = "02-bank.csv"; sourceTree = "<group>"; };
 		A5B8EB9097FDC7F1EBEFAA59 /* WishlistView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WishlistView.swift; sourceTree = "<group>"; };
 		A6BEAB061E71B79D3C9C8051 /* BackupValidation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupValidation.swift; sourceTree = "<group>"; };
 		A84A475D3D4201260A58C68B /* ImportLabels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImportLabels.swift; sourceTree = "<group>"; };
@@ -269,16 +269,17 @@
 		C32025FF093F5734195FE891 /* FolioDesign.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FolioDesign.swift; sourceTree = "<group>"; };
 		C839EEC3BFA728F10B97F156 /* Yuan.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Yuan.swift; sourceTree = "<group>"; };
 		CBC79A1C004E5047A8D7B2F5 /* PlanningSettingsStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlanningSettingsStore.swift; sourceTree = "<group>"; };
-		CEA90734B482464AB50AC60F /* 004_order_revisions.sql */ = {isa = PBXFileReference; lastKnownFileType = text; path = 004_order_revisions.sql; sourceTree = "<group>"; };
+		CEA90734B482464AB50AC60F /* 004_order_revisions.sql */ = {isa = PBXFileReference; path = 004_order_revisions.sql; sourceTree = "<group>"; };
 		CECB14E7B8EC903E2857B872 /* CashPlanTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CashPlanTests.swift; sourceTree = "<group>"; };
 		D0A934AD76026C2E796E6964 /* PlanningWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlanningWindow.swift; sourceTree = "<group>"; };
 		D3439E924309907E85802C61 /* BillCommands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BillCommands.swift; sourceTree = "<group>"; };
 		D59E57973B94D1FE7C4C923C /* AccountEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountEditor.swift; sourceTree = "<group>"; };
 		D9E6277460E5360A391A1871 /* LedgerLabels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LedgerLabels.swift; sourceTree = "<group>"; };
-		DCF1E91DD85859D793F9409E /* 04-unionpay.csv */ = {isa = PBXFileReference; lastKnownFileType = text; path = "04-unionpay.csv"; sourceTree = "<group>"; };
+		DBEF101A31C49C0E10179931 /* Signing.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Signing.xcconfig; sourceTree = "<group>"; };
+		DCF1E91DD85859D793F9409E /* 04-unionpay.csv */ = {isa = PBXFileReference; path = "04-unionpay.csv"; sourceTree = "<group>"; };
 		DD3703976B0F5B3B6D6C5F95 /* PlanningModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlanningModels.swift; sourceTree = "<group>"; };
 		DE16C4442FA2C3B724D17F47 /* imports.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = imports.md; sourceTree = "<group>"; };
-		DF647FD73A6161AA9AF32131 /* 005_wishlist.sql */ = {isa = PBXFileReference; lastKnownFileType = text; path = 005_wishlist.sql; sourceTree = "<group>"; };
+		DF647FD73A6161AA9AF32131 /* 005_wishlist.sql */ = {isa = PBXFileReference; path = 005_wishlist.sql; sourceTree = "<group>"; };
 		DFCCB73B5B7DE36780992FA9 /* HistoryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryView.swift; sourceTree = "<group>"; };
 		E1DFEEC8D6CB83CA4707DAAD /* AmountTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AmountTests.swift; sourceTree = "<group>"; };
 		E4AAF38C762C3B478FC3E964 /* wishlist.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = wishlist.md; sourceTree = "<group>"; };
@@ -286,7 +287,7 @@
 		E7D0A53F4F792530D19A7C28 /* ImportAndReserveTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImportAndReserveTests.swift; sourceTree = "<group>"; };
 		EA01067C0C04D8E40E98FFDB /* ImportModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImportModels.swift; sourceTree = "<group>"; };
 		EAAF5F6959EE36EE747F7C5A /* AccountTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountTests.swift; sourceTree = "<group>"; };
-		EB9A9CFCC1C1257CFD1F7AED /* 003_imports.sql */ = {isa = PBXFileReference; lastKnownFileType = text; path = 003_imports.sql; sourceTree = "<group>"; };
+		EB9A9CFCC1C1257CFD1F7AED /* 003_imports.sql */ = {isa = PBXFileReference; path = 003_imports.sql; sourceTree = "<group>"; };
 		EBD46912617FC82B73D0BC3C /* BillSchedule.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BillSchedule.swift; sourceTree = "<group>"; };
 		EF8614E80C62BBF738B870E4 /* WishDetail.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WishDetail.swift; sourceTree = "<group>"; };
 		EFA5482A4592C459B13372BB /* WalletTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WalletTabView.swift; sourceTree = "<group>"; };
@@ -356,6 +357,14 @@
 			path = Import;
 			sourceTree = "<group>";
 		};
+		36091643F0E61D12D9EED3E4 /* Config */ = {
+			isa = PBXGroup;
+			children = (
+				DBEF101A31C49C0E10179931 /* Signing.xcconfig */,
+			);
+			path = Config;
+			sourceTree = "<group>";
+		};
 		390EE7F4B04F305C64FF3A01 /* Import */ = {
 			isa = PBXGroup;
 			children = (
@@ -370,6 +379,7 @@
 		3CB4A39855802205824E3ED9 = {
 			isa = PBXGroup;
 			children = (
+				36091643F0E61D12D9EED3E4 /* Config */,
 				82AFC16BA75AB3AA9D737814 /* docs */,
 				CADC466518FE2F3A3B4E04DA /* folio */,
 				D7C36A5168394E0E98EE5A50 /* folioTests */,
@@ -792,8 +802,15 @@
 				BuildIndependentTargetsInParallel = YES;
 				LastUpgradeCheck = 1600;
 				TargetAttributes = {
+					90021706C2705DF0BB358171 = {
+						ProvisioningStyle = Automatic;
+					};
 					98F97033F3BC19E696EBA53C = {
+						ProvisioningStyle = Automatic;
 						TestTargetID = 90021706C2705DF0BB358171;
+					};
+					CC5DC5512E089B77157B9B73 = {
+						ProvisioningStyle = Automatic;
 					};
 				};
 			};
@@ -1014,7 +1031,6 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = 8Q726P3K4Q;
 				INFOPLIST_KEY_CFBundleDisplayName = folio;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -1049,6 +1065,7 @@
 		};
 		46509A5E903A058548EBC410 /* Debug */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = DBEF101A31C49C0E10179931 /* Signing.xcconfig */;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				CLANG_ANALYZER_NONNULL = YES;
@@ -1145,6 +1162,7 @@
 		};
 		CD271F8FBFC22991D8056477 /* Release */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = DBEF101A31C49C0E10179931 /* Signing.xcconfig */;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				CLANG_ANALYZER_NONNULL = YES;
@@ -1207,7 +1225,6 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = 8Q726P3K4Q;
 				INFOPLIST_KEY_CFBundleDisplayName = folio;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;

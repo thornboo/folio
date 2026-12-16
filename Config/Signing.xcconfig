@@ -1,0 +1,3 @@
+// Keep the Apple development team on each developer's Mac.
+CODE_SIGN_STYLE = Automatic
+#include? "Signing.local.xcconfig"

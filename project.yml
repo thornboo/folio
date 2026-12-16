@@ -13,6 +13,10 @@ options:
   deploymentTarget:
     iOS: "18.0"
 
+configFiles:
+  Debug: Config/Signing.xcconfig
+  Release: Config/Signing.xcconfig
+
 settings:
   base:
     SWIFT_VERSION: "6.0"
