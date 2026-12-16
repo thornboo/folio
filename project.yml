@@ -26,7 +26,16 @@ targets:
   folio:
     type: application
     platform: iOS
-    sources: [folio]
+    sources:
+      - folio
+      # Only the four synthetic fixtures used by the isolated Agent demo.
+      - path: folioTests/Import/Samples
+        includes:
+          - 01-alipay.csv
+          - 02-bank.csv
+          - 03-wechat.xlsx
+          - 04-unionpay.csv
+        buildPhase: resources
     dependencies:
       - package: GRDB
     settings:
