@@ -85,6 +85,8 @@ struct LedgerEntry: Identifiable, Sendable {
 }
 
 struct LedgerSnapshot: Sendable {
+    /// In-memory identity only. Results derived from an older read must not be shown after a refresh.
+    let revision = UUID()
     let accounts: [LedgerAccount]
     let creditAccounts: [CreditAccount]
     let entries: [LedgerEntry]

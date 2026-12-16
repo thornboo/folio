@@ -5,6 +5,12 @@ import Foundation
 struct AgentWorkspace: Sendable, Equatable {
     let binding: UUID
     let database: URL
+    let historical: Set<String>
+
+    private struct Marker: Codable {
+        let id: UUID
+        let historical: Set<String>?
+    }
 
     private static func directory(for ledger: URL) -> URL {
         ledger.deletingLastPathComponent().appending(
@@ -12,25 +18,26 @@ struct AgentWorkspace: Sendable, Equatable {
     }
 
     @MainActor
-    static func current(beside ledger: URL) throws -> AgentWorkspace {
+    static func current(beside ledger: URL, existing: [ImportBatch] = []) throws -> AgentWorkspace {
         var root = directory(for: ledger)
         try BackupFiles.protectedDirectory(at: root)
         var values = URLResourceValues()
         values.isExcludedFromBackup = true
         try root.setResourceValues(values)
         let marker = root.appending(path: "Binding")
-        let id: UUID
+        let saved: Marker?
         do {
-            let data = try Data(contentsOf: marker)
-            guard data.count == 36, let uuid = UUID(uuidString: String(decoding: data, as: UTF8.self)) else {
-                throw AgentFailure.invalidCheckpoint
-            }
-            id = uuid
+            saved = try JSONDecoder().decode(Marker.self, from: Data(contentsOf: marker))
         } catch CocoaError.fileReadNoSuchFile {
-            id = UUID()
-            try Data(id.uuidString.utf8).write(to: marker, options: [.atomic, .completeFileProtection])
+            saved = nil
         }
-        return AgentWorkspace(binding: id, database: root.appending(path: "tasks.sqlite"))
+        let id = saved?.id ?? UUID()
+        let baseline = saved?.historical ?? Set(existing.map(\.id))
+        if saved?.historical == nil {
+            try JSONEncoder().encode(Marker(id: id, historical: baseline))
+                .write(to: marker, options: [.atomic, .completeFileProtection])
+        }
+        return AgentWorkspace(binding: id, database: root.appending(path: "tasks.sqlite"), historical: baseline)
     }
 
     /// A restore can replace the contents in place, even with an identical copy.
@@ -38,8 +45,8 @@ struct AgentWorkspace: Sendable, Equatable {
     @MainActor
     static func invalidate(beside ledger: URL) throws {
         let root = directory(for: ledger)
-        guard FileManager.default.fileExists(atPath: root.path) else { return }
-        try Data(UUID().uuidString.utf8).write(
+        guard FileManager.default.fileExists(atPath: root.appending(path: "Binding").path) else { return }
+        try JSONEncoder().encode(Marker(id: UUID(), historical: nil)).write(
             to: root.appending(path: "Binding"), options: [.atomic, .completeFileProtection])
     }
 }

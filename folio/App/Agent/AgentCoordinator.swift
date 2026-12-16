@@ -30,16 +30,17 @@ struct AgentCoordinator: Sendable {
 
     func review(
         _ snapshot: LedgerSnapshot, limitFen: Int64 = Int64(SmallSpending.defaultLimit),
-        restart: Bool = false, progress: Progress = { _ in }
+        excluding historical: Set<String> = [], restart: Bool = false, progress: Progress = { _ in }
     ) async throws -> AgentReport {
         try Task.checkCancellation()
         let tools = AgentReadTools(snapshot: snapshot)
         let key = try AgentReviewKey(snapshot)
-        let total = tools.batches.reduce(0) { $0 + max(1, $1.events.count) }
+        let batches = tools.batches.filter { !historical.contains($0.batch.id) }
+        let total = batches.reduce(0) { $0 + max(1, $1.events.count) }
         var completed = 0
         var reused = 0
         var results = [AgentFinding]()
-        for batch in tools.batches.reversed() {
+        for batch in batches.reversed() {
             try Task.checkCancellation()
             let fingerprint = key.fingerprint(batch)
             var job = try await store.claim(
@@ -102,7 +103,7 @@ struct AgentCoordinator: Sendable {
         }
         guard let small else { throw AgentFailure.invalidRequest }
         return AgentReport(
-            batches: tools.batches, findings: results, sharedExpenses: tools.sharedExpenses,
+            batches: batches, findings: results, sharedExpenses: tools.sharedExpenses,
             small: small, projection: projection, reused: reused)
     }
 

@@ -22,7 +22,7 @@ struct AgentTaskStore: Sendable {
     private static let processID = UUID()
     private static let schema = "agent_001_reviews"
 
-    static func open(_ workspace: AgentWorkspace) async throws -> AgentTaskStore {
+    static func open(_ workspace: AgentWorkspace?) async throws -> AgentTaskStore {
         try AgentTaskStore(workspace: workspace)
     }
 

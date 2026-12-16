@@ -19,8 +19,10 @@ final class LedgerSession {
     private var loading = false
     private var store: LedgerStore?
     private var generation = UUID()
+    @ObservationIgnored private var workspace: AgentWorkspace?
     private let file: URL
     let preferences: UserDefaults
+    let agent = AgentSession()
 
     init() {
         #if DEBUG
@@ -68,7 +70,7 @@ final class LedgerSession {
             guard token == generation else { return }
             canRecover = false
             store = db
-            state = .ready(data)
+            publish(data)
         } catch {
             guard token == generation else { return }
             showFailure(error)
@@ -93,11 +95,32 @@ final class LedgerSession {
         do {
             let data = try await store.snapshot()
             guard generation == token else { return }
-            state = .ready(data)
+            publish(data)
         } catch {
             guard generation == token else { return }
             showFailure(error)
         }
+    }
+
+    private func publish(_ data: LedgerSnapshot) {
+        agent.clear()
+        // Establish the baseline before the first import. An unavailable device
+        // cache must never prevent opening or saving the user's ledger.
+        if workspace == nil {
+            workspace = try? AgentWorkspace.current(beside: file, existing: data.imports.batches)
+        }
+        state = .ready(data)
+    }
+
+    func reviewWorkspace(for revision: UUID) throws -> AgentWorkspace {
+        guard case .ready(let current) = state, current.revision == revision, !saving,
+            !preferences.bool(forKey: "maskAmounts"), UIApplication.shared.isProtectedDataAvailable
+        else { throw AgentFailure.stale }
+        if workspace == nil {
+            workspace = try AgentWorkspace.current(beside: file, existing: current.imports.batches)
+        }
+        guard let workspace else { throw AgentFailure.invalidCheckpoint }
+        return workspace
     }
 
     struct Review: Identifiable, Sendable {
@@ -155,6 +178,8 @@ final class LedgerSession {
     }
 
     private func runRestore(_ work: @Sendable @escaping () async throws -> Void) async throws {
+        try AgentWorkspace.invalidate(beside: file)
+        workspace = nil
         let task = Task { try await work() }
         restoration = task
         defer { restoration = nil }
@@ -170,6 +195,8 @@ final class LedgerSession {
 
     func lock() {
         restoration?.cancel()
+        agent.clear()
+        workspace = nil
         canRecover = false
         generation = UUID()
         loading = false
@@ -181,6 +208,7 @@ final class LedgerSession {
     }
 
     private func showFailure(_ error: Error) {
+        agent.clear()
         store = nil
         canRecover = false
         switch error {
