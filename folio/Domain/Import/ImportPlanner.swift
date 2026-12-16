@@ -32,7 +32,15 @@ struct ImportPlanner {
         let collision = Set(
             Dictionary(grouping: selected.filter { $0.identity != nil }, by: { $0.identity ?? "" })
                 .filter { Set($0.value.map(\.id)).count > 1 }.keys)
-        let matcher = Matcher(entries: entries, evidence: evidence, source: document.source, lines: selected)
+        var matcher = Matcher(entries: entries, evidence: evidence, source: document.source, lines: selected)
+        if document.source == .bank {
+            for line in selected where !active.contains(line.id) {
+                matcher.noteTransfer(line, account: mapping[line.method].flatMap { byID[$0] })
+            }
+            for item in evidence where item.source == .bank && item.isPending {
+                matcher.noteTransfer(item.line, account: item.accountID.flatMap { byID[$0] })
+            }
+        }
         let billAmounts = Set(bills.map(\.amountFen))
         var seen = active
         var creditLeft = Dictionary(
@@ -106,7 +114,7 @@ struct ImportPlanner {
         guard line.externalID != nil else { return .review(.missingID) }
         guard !line.dateOnly else { return .review(.uncertainDate) }
         if deferred { return .review(.manual) }
-        if let match = matcher.check(line, accountID: account.id) { return match }
+        if let match = matcher.check(line, account: account) { return match }
         if line.day >= account.openingDay && kind == .expense && bills.contains(line.amountFen) {
             return .review(.bill)
         }
@@ -161,6 +169,7 @@ private struct Matcher {
     let byAmount: [Key: [LedgerEntry]]
     let links: [String: [ImportEvidence]]
     let counts: [Key: Int]
+    private var pendingLegs: [Key: [StatementLine.Direction: Set<String>]] = [:]
 
     init(entries: [LedgerEntry], evidence: [ImportEvidence], source: StatementSource, lines: [StatementLine]) {
         self.source = source
@@ -173,8 +182,22 @@ private struct Matcher {
         counts = Dictionary(grouping: lines) { Key(day: $0.day, amount: $0.amountFen) }.mapValues(\.count)
     }
 
-    func check(_ line: StatementLine, accountID: String) -> ImportProposal.Decision? {
+    /// Index both file orders before deciding whether an ordinary-looking bank receipt is new income.
+    mutating func noteTransfer(_ line: StatementLine, account: ImportAccount?) {
+        guard line.kind == .transfer, let account, !account.kind.isCredit, let flow = line.direction else { return }
+        let opposite: StatementLine.Direction = flow == .incoming ? .outgoing : .incoming
         let key = Key(day: line.day, amount: line.amountFen)
+        pendingLegs[key, default: [:]][opposite, default: []].insert(account.id)
+    }
+
+    func check(_ line: StatementLine, account: ImportAccount) -> ImportProposal.Decision? {
+        let accountID = account.id
+        let key = Key(day: line.day, amount: line.amountFen)
+        if !account.kind.isCredit, let direction = line.direction, let cards = pendingLegs[key]?[direction],
+            cards.count > 1 || !cards.contains(accountID)
+        {
+            return .review(.candidate)
+        }
         var candidates = byAmount[key] ?? []
         for offset in [-120.0, 120.0] {
             let day = BusinessDay.local(line.date.addingTimeInterval(offset))
@@ -191,8 +214,16 @@ private struct Matcher {
             else {
                 return false
             }
+            let linked = links[entry.id] ?? []
+            // Each leg of a bank transfer can have a different reference. Review only the missing leg.
+            if source == .bank, entry.kind == .transfer, let direction = line.direction,
+                (direction == .incoming ? entry.draft.destinationID : entry.draft.accountID) == accountID,
+                !linked.contains(where: { $0.source == source && $0.line.direction == direction })
+            {
+                return true
+            }
             // Distinct reliable order IDs from this provider are independent purchases.
-            return !(links[entry.id] ?? []).contains {
+            return !linked.contains {
                 $0.source == source && $0.line.externalID != nil && $0.line.externalID != line.externalID
             }
         }
