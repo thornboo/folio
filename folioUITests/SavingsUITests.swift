@@ -20,14 +20,16 @@ final class SavingsUITests: LedgerAppTests {
         tap(app.navigationBars.buttons.firstMatch)
     }
 
-    private func prepare(_ app: XCUIApplication, scheduled: Bool = false) {
+    private enum Schedule { case none, fixed, percentage }
+
+    private func prepare(_ app: XCUIApplication, schedule: Schedule = .none) {
         addAccount(app, name: "工资卡", balance: "5000")
         addAccount(app, name: "储蓄卡", balance: "0", first: false)
         openTab("tab.plan", in: app)
         tap(app.buttons["plan.settings"])
         input("3000", in: app.textFields["plan.emergency"])
-        if scheduled {
-            let done = app.toolbars.buttons["完成"].firstMatch
+        let done = app.toolbars.buttons["完成"].firstMatch
+        if schedule != .none {
             if done.exists && done.isHittable { tap(done) }
             tap(app.segmentedControls.buttons["按天"])
             input("10", in: app.textFields["plan.living"])
@@ -38,14 +40,16 @@ final class SavingsUITests: LedgerAppTests {
         capture(app, "S01-Empty")
         tap(app.buttons["savings.add"])
         input("长期储蓄", in: app.textFields["savings.name"])
-        if scheduled {
-            input("700", in: app.textFields["savings.target"])
-            let done = app.toolbars.buttons["完成"].firstMatch
-            if done.exists && done.isHittable { tap(done) }
+        if schedule == .fixed { input("700", in: app.textFields["savings.target"]) }
+        if schedule != .none && done.exists && done.isHittable { tap(done) }
+        if schedule == .fixed {
             tap(app.segmentedControls["savings.schedule"].buttons["固定金额"])
             input("500", in: app.textFields["savings.monthly"])
             if done.exists && done.isHittable { tap(done) }
             capture(app, "S14-Schedule")
+        } else if schedule == .percentage {
+            tap(app.segmentedControls["savings.schedule"].buttons["收入比例"])
+            input("20", in: app.textFields["savings.percent"])
         }
         save(app)
         tap(app.buttons["savings.row.长期储蓄"])
@@ -141,7 +145,7 @@ final class SavingsUITests: LedgerAppTests {
 
     func testMixedTransferUsesTheExistingReserveAndOnlyAddsTheDifference() {
         let app = launch()
-        prepare(app, scheduled: true)
+        prepare(app, schedule: .fixed)
         let suggestion = app.buttons["savings.suggestion"]
         XCTAssertTrue(suggestion.waitForExistence(timeout: 5))
         capture(app, "S15-Suggestion")
@@ -184,6 +188,68 @@ final class SavingsUITests: LedgerAppTests {
         openTab("tab.home", in: app)
         expectText("¥1,300.00", for: app.staticTexts["home.discretionary"])
         expectCash("¥5,000.00", in: app)
+    }
+
+    func testIncomeReservationSurvivesBankTransferAndReplay() {
+        let app = launch(
+            statement: """
+                交易时间,商户,收支,金额,支付方式,交易状态,流水号
+                \(today) 00:00:01,转账,支出,500,工资卡,已入账,OUT-020
+                """)
+        prepare(app, schedule: .percentage)
+        let suggestion = app.buttons["savings.suggestion"]
+        XCTAssertFalse(suggestion.exists)
+        back(app)
+        openTab("tab.home", in: app)
+        tap(app.buttons["home.newEntry"])
+        tap(app.segmentedControls.buttons["收入"])
+        tapKeypad("2500.03", in: app)
+        save(app)
+        expectText("¥4,500.03", for: app.staticTexts["home.discretionary"])
+        openTab("tab.plan", in: app)
+        tap(app.buttons["savings.row.长期储蓄"])
+        scrollTo(suggestion, in: app)
+        expectField("本月已到账收入", "¥2,500.03", in: app)
+        XCTAssertTrue(suggestion.label.contains("¥500.00"))
+        capture(app, "S20-Percentage")
+        tap(suggestion)
+        save(app)
+        expectText("¥500.00", for: app.staticTexts["savings.position.工资卡"])
+        back(app)
+
+        openImports(in: app)
+        tap(app.buttons["imports.choose"])
+        tap(app.buttons["preview.confirm"])
+        tap(app.buttons["imports.review.转账"])
+        tap(app.buttons["review.destination"])
+        tap(app.buttons["储蓄卡"])
+        save(app)
+        back(app)
+        openTab("tab.plan", in: app)
+        tap(app.buttons["savings.row.长期储蓄"])
+        tap(app.buttons["savings.transfer"])
+        selectTransfer(in: app)
+        scrollTo(app.staticTexts["savings.added"], in: app)
+        expectField("操作后可支配", "¥4,000.03", in: app)
+        expectField("新增储蓄", "¥0.00", in: app)
+        save(app)
+        expectText("¥500.00", for: app.staticTexts["savings.position.储蓄卡"])
+        expectText("+¥500.00", for: app.staticTexts["savings.goalNet"])
+        XCTAssertFalse(suggestion.exists)
+        capture(app, "S21-Imported")
+
+        app.terminate()
+        app.launch()
+        openImports(in: app)
+        tap(app.buttons["imports.choose"])
+        XCTAssertTrue(app.staticTexts["preview.noChanges"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["preview.confirm"].isEnabled)
+        tap(app.buttons["preview.cancel"])
+        back(app)
+        openTab("tab.home", in: app)
+        expectText("¥4,000.03", for: app.staticTexts["home.discretionary"])
+        expectText("¥0.00", for: app.staticTexts["home.spent"])
+        expectCash("¥7,500.03", in: app)
     }
 
     func testLinkFromLedgerThenDetachWithoutReversingCash() {

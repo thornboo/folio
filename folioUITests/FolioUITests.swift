@@ -2,6 +2,11 @@ import XCTest
 
 @MainActor
 class LedgerAppTests: XCTestCase {
+    var today: String {
+        let now = Calendar(identifier: .gregorian).dateComponents([.year, .month, .day], from: Date())
+        return String(format: "%04d-%02d-%02d", now.year ?? 2000, now.month ?? 1, now.day ?? 1)
+    }
+
     func launch(statement: String? = nil) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()

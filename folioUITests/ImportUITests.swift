@@ -2,11 +2,6 @@ import XCTest
 
 @MainActor
 final class ImportUITests: LedgerAppTests {
-    private var today: String {
-        let now = Calendar(identifier: .gregorian).dateComponents([.year, .month, .day], from: Date())
-        return String(format: "%04d-%02d-%02d", now.year ?? 2000, now.month ?? 1, now.day ?? 1)
-    }
-
     private var header: String { "交易时间,交易对方,收/支,金额,收/付款方式,交易状态,交易订单号" }
     private var coffee: String { "\(today) 00:00:01,云朵咖啡,支出,16.80,工资卡,交易成功,DEMO-ALI-001" }
     private var mixed: String {
