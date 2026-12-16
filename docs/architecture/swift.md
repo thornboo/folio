@@ -9,6 +9,9 @@
 ```text
 folio/
 ├── project.yml
+├── Config/
+│   ├── README.md
+│   └── Signing.xcconfig
 ├── folio.xcodeproj/
 ├── docs/architecture/
 │   ├── README.md
@@ -87,9 +90,12 @@ folio/
 │   │   │   ├── BackupCenter.swift
 │   │   │   ├── BackupExportView.swift
 │   │   │   └── BackupRestoreView.swift
+│   │   ├── Design/
+│   │   │   └── FolioDesign.swift
 │   │   ├── Home/
 │   │   │   ├── BalanceCard.swift
 │   │   │   ├── ContentView.swift
+│   │   │   ├── HomeTabView.swift
 │   │   │   ├── LedgerBanner.swift
 │   │   │   └── SmallSpendingView.swift
 │   │   ├── Import/
@@ -97,26 +103,33 @@ folio/
 │   │   │   ├── ImportLabels.swift
 │   │   │   ├── ImportPreviewView.swift
 │   │   │   └── ImportReviewView.swift
+│   │   ├── Ledger/
+│   │   │   ├── AccountEditor.swift
+│   │   │   ├── ActivityTabView.swift
+│   │   │   ├── CreditAccountView.swift
+│   │   │   ├── CreditStatementView.swift
+│   │   │   ├── HistoryView.swift
+│   │   │   ├── LedgerEditors.swift
+│   │   │   ├── LedgerLabels.swift
+│   │   │   ├── QuickEntrySheet.swift
+│   │   │   └── StatementEditor.swift
 │   │   ├── Planning/
 │   │   │   ├── BillEditor.swift
+│   │   │   ├── PlanTabView.swift
 │   │   │   ├── PlanView.swift
 │   │   │   ├── PlanningEditor.swift
 │   │   │   └── PurchaseTrial.swift
-│   │   ├── Wishlist/
-│   │   │   ├── WishCheckout.swift
-│   │   │   ├── WishDetail.swift
-│   │   │   ├── WishEditor.swift
-│   │   │   ├── WishLabels.swift
-│   │   │   ├── WishlistView.swift
-│   │   │   └── WishMoneyEditor.swift
-│   │   └── Ledger/
-│   │       ├── AccountEditor.swift
-│   │       ├── CreditAccountView.swift
-│   │       ├── CreditStatementView.swift
-│   │       ├── HistoryView.swift
-│   │       ├── LedgerEditors.swift
-│   │       ├── LedgerLabels.swift
-│   │       └── StatementEditor.swift
+│   │   ├── Settings/
+│   │   │   └── SettingsView.swift
+│   │   ├── Wallet/
+│   │   │   └── WalletTabView.swift
+│   │   └── Wishlist/
+│   │       ├── WishCheckout.swift
+│   │       ├── WishDetail.swift
+│   │       ├── WishEditor.swift
+│   │       ├── WishLabels.swift
+│   │       ├── WishlistView.swift
+│   │       └── WishMoneyEditor.swift
 │   └── Assets.xcassets/
 ├── folioTests/
 │   ├── FolioTests.swift
@@ -170,58 +183,68 @@ folio/
 
 ## 本地记账流程
 
-用一笔虚构的支付宝消费验证从开账到撤销的全过程。
+用一笔虚构的支付宝消费验证从开账到撤销的全过程。可用现金在「资产」查看，今日支出在「总览」查看。
 
 | 操作 | 可用现金 | 今日支出 | 核对内容 |
 | --- | ---: | ---: | --- |
 | 添加招商银行卡，期初余额填 10000 | ¥10,000.00 | ¥0.00 | 期初余额不计收入 |
-| 点「+」，记录瑞幸咖啡 16.80 元，选餐饮、支付宝 | ¥9,983.20 | ¥16.80 | 银行卡扣一次，支付宝只记渠道 |
-| 终止并重启应用，进入账单详情 | ¥9,983.20 | ¥16.80 | 账户、渠道、分类和备注都保留 |
-| 确认撤销再重启 | ¥10,000.00 | ¥0.00 | 原单显示已撤销，无法二次撤销 |
+| 在「总览 → 记一笔」选支出，输入 `10+6.80` 后点「=」，选餐饮、支付宝，备注瑞幸咖啡，保存 | ¥9,983.20 | ¥16.80 | 银行卡扣一次，支付宝只记渠道 |
+| 终止并重启应用，点开今天的咖啡账单 | ¥9,983.20 | ¥16.80 | 账户、渠道、分类和备注都保留 |
+| 在详情点「编辑」，只把分类改成购物，点「更新」 | ¥9,983.20 | ¥16.80 | 原账单保留，分类已变更 |
+| 点「撤销这笔账单 → 确认撤销」再重启 | ¥10,000.00 | ¥0.00 | 在「账单」点「已撤销」可查看原单，无法二次撤销 |
+
+**编辑限制**　未撤销的支出、收入、转账可以完整编辑，但有退款、已出账或关联待付、心愿、导入来源的流水受限。受限的有效收支仍可在详情点「改分类 → 保存」。还款、退款和已撤销记录不提供编辑。具体写入规则见[本地文件与手记](database.md#本地文件与手记)。
+
+**隐藏金额**　打开隐藏后仍可记新账。在「总览」和「账单」长按已有流水，确认菜单只提供「查看详情」，详情不显示金额且不能编辑。点「买前试算」后取消，金额应保持隐藏。主动显示金额后，再长按可编辑的流水，点「编辑账单」核对原金额。
+
+**跨页验证**　在「记一笔」输入 `40+2.58`，填写备注 `Coffee`，直接点键盘工具栏的「保存」，今日支出应增加 ¥42.58。在「资产 → 设置」开启「隐藏金额」，回到「账单」切到上个月，再搜索 `coffee`，应能跨月查到这笔消费且金额仍隐藏。清除搜索后应留在上个月，点「下个月」回到本月。切换「收入」和「支出」检查筛选结果。
 
 1. [LedgerSession](../../folio/App/LedgerSession.swift) 在启动时打开文件，回到前台或日期变化时刷新。同一账本的读写交给 [LedgerStore](../../folio/Infrastructure/Persistence/LedgerStore.swift) 管理。
-2. [录入页](../../folio/Features/Ledger/LedgerEditors.swift) 用 [Yuan](../../folio/Domain/Ledger/Yuan.swift) 将输入精确转换为分，区分实际扣款账户和支付渠道。开账可填零，收支与转账必须为正数。转账双方须为不同账户。
+2. [快速记账](../../folio/Features/Ledger/QuickEntrySheet.swift) 的键盘支持算式，用 [Yuan](../../folio/Domain/Ledger/Yuan.swift) 将输入精确转换为分，区分实际扣款账户和支付渠道。开账可填零，收支与转账必须为正数。转账须选择两个不同的现金类账户。
 3. [写入命令](../../folio/Infrastructure/Persistence/LedgerCommands.swift) 在一次写事务内核对请求、账户和开账日，写入操作、凭证、分录和分类，再过账。失败时回滚，撤销时追加反向凭证。
-4. [快照查询](../../folio/Infrastructure/Persistence/LedgerQueries.swift) 在一次读取中返回账户、现金、今日支出和账单。保存成功后重新查询，读取失败时只能重读，避免重新记账。首页显示今天最近四笔，可以查看当天全部账单、按账户筛选，或在完整账单中搜索。
+4. [快照查询](../../folio/Infrastructure/Persistence/LedgerQueries.swift) 在一次读取中返回账户、现金、今日支出和账单。保存成功后重新查询，读取失败时只能重读，避免重新记账。「总览」显示今天最近四笔有效流水。「账单」按月浏览，输入关键词可跨月搜索。筛选「支出」时包含退款，「转账」时包含还款。
 
 ## 信用账户实测流程
 
-1. 添加招商银行卡，填写期初余额 ¥10,000。点「添加花呗或信用卡」，选择花呗，信用额度填 ¥2,000。核对账单日、还款日和默认还款账户。已有欠款可填入「期初欠款」，它将作为一条未出账项目。若要补录一份过去的账单，请把开账日设置在该期出账日或之前。
-2. 在花呗详情点「记消费」，输入便利店 ¥68.40。也可从首页「+」选择账户。此时现金仍是 ¥10,000，今日支出 ¥68.40，未出账为 ¥68.40。
-3. 拿到实际账单后，点「确认出账」。按实际日期和明细核对，可填写实际金额比对。留空时使用所选项目的合计。确认后，本期应还 ¥68.40，现金和消费保持原值。
-4. 从这期账单进入「记录还款」。测试中先登记 ¥20，重启后现金 ¥9,980，剩余应还 ¥48.40。再选择「填入全部应还」，确认后现金 ¥9,931.60，信用欠款为零。今日支出仍是 ¥68.40。
-5. 记错还款时，在还款记录点开详情并撤销。出账选错时，在从未记录过还款的最新账单里点「撤回本次出账」，重新选择明细。信用账户退款、利息、费用和分期暂未开放录入。现金类退款可从导入的待确认记录关联原消费。
+1. 添加招商银行卡，填写期初余额 ¥10,000。在「资产 → 花呗与信用卡」点「添加」，选择花呗，信用额度填 ¥2,000。核对账单日、还款日和默认还款账户。已有欠款可填入「期初欠款」，它将作为一条未出账项目。若要补录一份过去的账单，请把开账日设置在该期出账日或之前。
+2. 在花呗详情点「记消费」，输入便利店 ¥68.40。也可从「总览 → 记一笔」选择花呗账户。此时现金仍是 ¥10,000，今日支出 ¥68.40，未出账为 ¥68.40。
+3. 拿到实际账单后，点「核对出账」。按实际日期和明细核对，可填写实际金额比对。留空时使用所选项目的合计。点「确认出账」后，本期应还 ¥68.40，现金和消费保持原值。
+4. 在「已出账单」打开这期账单，点「记一笔还款」。测试中先登记 ¥20，重启后现金 ¥9,980，剩余应还 ¥48.40。再选择「填入全部应还」，保存后现金 ¥9,931.60，信用欠款为零。今日支出仍是 ¥68.40。
+5. 记错还款时，在还款记录点开详情并撤销。出账选错时，在从未记录过还款的最新账单里点「重新核对本期出账 → 确认撤回」，重新选择明细。信用账户退款、利息、费用和分期暂未开放录入。现金类退款可从导入的待确认记录关联原消费。
 
 [设置修改](../../folio/Infrastructure/Persistence/AccountSettings.swift)只改变名称、额度、账期和默认付款账户。已有账单沿用确认的日期。收支、还款和冲销的具体记账约定见[信用账户过账](database.md#花呗和信用卡的本地过账)。
 
 ## 资金计划实测流程
 
-1. 新建一张工资卡，期初余额填 ¥10,000。点首页金额上方的「未来 30 天可支配」，进入「资金计划 → 设置」。选择每月固定，发薪日填 25 天后的日号，应急金填 ¥3,000，基本生活费按天填 ¥70。
-2. 在「添加待付」中填写房租 ¥5,000，日期选今天，开启每月重复。回到首页核对三个金额。当前现金 ¥10,000，预计现金余量 ¥5,000，可支配 ¥2,000，25 天日均 ¥80。
-3. 打开「试算一笔」，输入 ¥500。现金付款后预计可支配 ¥1,500，日均 ¥60，基本生活费差 ¥250。已添加花呗或信用卡时，可切换到对应账户查看预计还款日。本期要还且指定了还款卡时会检查该卡余额。关闭后没有新增消费。
-4. 实际交租后点首页最近待付或计划内的房租明细登记。现金减至 ¥5,000，今日支出增加 ¥5,000，可支配仍是 ¥2,000。也可从首页「+」录入支出，核对后勾选同额待付。候选项不会自动选中。若已经记过房租，直接关联已有支出即可。记错时在账单详情撤销，或仅解除关联。
+1. 新建一张工资卡，期初余额填 ¥10,000。进入「规划 → 资金计划 → 设置」。发薪周期选「仅下次」，下次发薪选 25 天后，应急金填 ¥3,000，基本生活费按天填 ¥70。
+2. 在「添加待付」中填写房租 ¥5,000，日期选今天，开启每月重复。「资产」显示可用现金 ¥10,000。「总览」显示「扣完待付还剩」¥5,000，「发薪前还能花」¥2,000，25 天日均 ¥80。
+3. 打开「买前试算」，输入 ¥500。现金付款后预计可支配 ¥1,500，日均 ¥60，基本生活费差 ¥250。已添加花呗或信用卡时，可切换到对应账户查看预计还款日。本期要还且指定了还款卡时会检查该卡余额。关闭后没有新增消费。
+4. 实际交租后点「总览」最近待付或「资金计划」内的房租明细登记。现金减至 ¥5,000，今日支出增加 ¥5,000，可支配仍是 ¥2,000。也可从「总览 → 记一笔」录入支出，核对后勾选同额待付。候选项不会自动选中。若已经记过房租，直接关联已有支出即可。记错时在账单详情撤销，或仅解除关联。
 5. 单次发薪日、应急金、基本生活费、后续信用预留和跳过当期待付的计算规则见[周期和固定支出](database.md#周期和固定支出)。试算只用当前快照。新增或修改计划不会发起支付。
 
 ## 心愿与备份
 
 从试算带入目标价，收藏后手动预留，或者确认本地分配建议。新记购买与关联现有支出共用 [WishPurchases](../../folio/Infrastructure/Persistence/WishPurchases.swift) 的校验和预留转换。详见[心愿单实测](wishlist.md)。
 
-[备份与恢复](backup.md)说明独立密码、文件校验、整库覆盖和恢复副本的保留范围。恢复成功后重建首页导航并从数据库重新读取，原来的表单不会继续提交。
+[备份与恢复](backup.md)说明独立密码、文件校验、整库覆盖和恢复副本的保留范围。恢复成功后重建导航并从数据库重新读取，原来的表单不会继续提交。
 
 ## 新功能放在哪里
 
 | 目录 | 负责什么 | 首个落地场景 |
 | --- | --- | --- |
-| `App/` | 组合依赖、启动恢复、根导航 | 启动时打开本地库，失败时保护原始文件 |
+| `App/` | 组合依赖、账本会话、启动恢复和外观 | 启动时打开本地库，失败时保护原始文件 |
 | `Domain/Ledger/` | 账户与记账规则，保持纯 Swift | [AccountKind](../../folio/Domain/Ledger/AccountKind.swift) 定义账户性质和可否纳入现金 |
-| `Domain/Planning/` | 资金规划和纯计算 | [SpendingPlan](../../folio/Domain/Planning/SpendingPlan.swift) 接收已核对快照，返回未还本金、本期应还、额外预留和两个首页金额 |
+| `Domain/Planning/` | 资金规划和纯计算 | [SpendingPlan](../../folio/Domain/Planning/SpendingPlan.swift) 接收已核对快照，返回未还本金、本期应还、额外预留、预计现金余量和可支配金额 |
 | `Domain/Wishlist/` | 心愿状态、目标与预留上限、优先级和日期排序 | [WishAllocation](../../folio/Domain/Wishlist/WishAllocation.swift) 生成待确认的预留或释放建议 |
 | `Application/` · 按需创建 | 一次用户意图对应一个用例，负责权限、事务范围、读写顺序和重试 | `RecordTransaction`、`SettleDebt`、`BuildHomeSnapshot` |
 | `Infrastructure/Persistence/` | 迁移、数据库连接、参数绑定、查询及快照映射 | 从过账视图读取业务输入，精确处理缺失、冲销和错误 |
 | `Infrastructure/Backup/` | 文件加密、隔离校验、整库恢复与损坏原库保护 | [LedgerBackup](../../folio/Infrastructure/Backup/LedgerBackup.swift) 创建快照并预检，确认后再替换本地账本 |
 | `Infrastructure/Import/` | 本地文件解析和字段标准化 | [StatementReader](../../folio/Infrastructure/Import/StatementReader.swift) 将 CSV、TSV 和 XLSX 转为统一的来源事件 |
 | `Domain/Import/` | 只读决策、候选匹配、核对条件 | [ImportPlanner](../../folio/Domain/Import/ImportPlanner.swift) 给出入账、关联、待确认、重复或跳过的建议 |
-| `Features/` | SwiftUI 页面、交互状态和展示格式 | `Home` 显示可支配金额和今天的账单，`Ledger` 负责记账和撤销，`Planning` 负责周期、待付、预留和试算，`Import` 负责文件选择、预览、核对和撤销批次，`Backup` 负责整库备份与恢复，`Wishlist` 负责收藏、攒钱与登记购买 |
+| `Features/Design/`、`Features/Home/` | 共享样式、导航和总览 | [FolioDesign](../../folio/Features/Design/FolioDesign.swift) 定义标签页与组件。[ContentView](../../folio/Features/Home/ContentView.swift) 切换首次引导和四个标签页，各页独立管理导航路径，共用录入弹窗 |
+| `Features/Ledger/`、`Features/Wallet/` | 账单和资产 | [账单](../../folio/Features/Ledger/ActivityTabView.swift) 负责月度汇总、筛选和搜索。[资产](../../folio/Features/Wallet/WalletTabView.swift) 提供账户列表和[设置](../../folio/Features/Settings/SettingsView.swift)入口。记账、编辑、撤销与信用账期页面在 `Ledger` |
+| `Features/Planning/`、`Features/Wishlist/` | 资金计划和心愿单 | [规划](../../folio/Features/Planning/PlanTabView.swift) 在两个页面间切换。资金计划负责周期、待付与试算，心愿单负责收藏、攒钱与登记购买 |
+| `Features/Import/`、`Features/Backup/` | 文件导入与备份恢复 | `Import` 负责文件选择、预览、核对和撤销批次，`Backup` 负责整库备份与恢复 |
 | `folioTests/` 与 `folioUITests/` | 分开验证领域规则、实际数据库约束和用户操作 | 新增功能时补同名场景测试，优先写一笔正常操作、一笔失败回滚和一次重试 |
 
 只为已有实现创建目录。资金规划计算和账本模型不依赖 SwiftUI、SQLite 或网络。页面只触发业务动作和展示结果，不能自行拼接 SQL 或再算一次余额。工程通过 Swift Package Manager 固定 [GRDB 7.12.1](https://github.com/groue/GRDB.swift/releases/tag/v7.12.1)。同一份账本共用一个 DatabaseQueue，连接创建时启用外键和递归触发器。现有 `TestDatabase` 只用于测试，在内存库执行固定样例，不能作为用户输入的写入接口。
@@ -243,7 +266,7 @@ folio/
 2. **应用用例**　在本地确认权限与操作 ID，找出已有交易，核对真正扣款账户和待核销期次。只有扣款通知、缺原账单时转入待核对。
 3. **领域规则**　将本金、利息和费用分别分配到未结清期次。计算本次应消耗的显式预留，避免重复占用。
 4. **持久化**　在同一事务写操作、交易草稿和分录，过账后附来源及预留变更。出错整体回滚。所有来自用户和外部来源的值使用绑定参数。
-5. **首页读取**　在同一快照读取可用现金、非债务待付、剩余期次和预留。检查本金覆盖、来源缺口、扣款账户和无日期应付，再调用 `SpendingPlan.project()`。界面展示结果和可追溯明细。
+5. **总览读取**　在同一快照读取可用现金、非债务待付、剩余期次和预留。检查本金覆盖、来源缺口、扣款账户和无日期应付，再调用 `SpendingPlan.project()`。界面展示结果和可追溯明细。
 6. **撤销**　对关联期次做精确冲销，恢复已使用的预留和可恢复的关联。不能删除原始凭证。
 
 外部通知将复用来源匹配、异常确认、过账和撤销规则。开放 Agent 操作前先实现权限和额度校验。
@@ -258,11 +281,13 @@ sqlite3 -bail :memory: "PRAGMA foreign_keys=ON; PRAGMA recursive_triggers=ON; BE
 
 调整文件目录或 `project.yml` 后重新生成工程。只改已有 Swift 内容可直接使用 Xcode 构建。
 
+模拟器无需设置开发团队。真机调试按[本机签名](../../Config/README.md)配置一次，Debug 和 Release 都会读取 Git 忽略的 `Config/Signing.local.xcconfig`。团队信息保存在本机，重新生成工程后依然有效。
+
 ```sh
 xcodegen generate
 ```
 
-在 Xcode 选择本机已有的 iPhone 模拟器，运行 Product → Test。以下命令使用本次验证的型号，若其他机器没有该型号，改用已安装的模拟器。
+在 Xcode 选择本机已有的 iPhone 模拟器，运行 Product → Test。以下命令以 iPhone 17 为例，按实际安装的模拟器替换型号。[系统「文件」往返测试](backup.md#验证入口)需要单独启用。
 
 ```sh
 xcodebuild -project folio.xcodeproj -scheme folio -destination 'platform=iOS Simulator,name=iPhone 17' -parallel-testing-enabled NO test
@@ -280,9 +305,9 @@ xcodebuild -project folio.xcodeproj -scheme folio -destination 'platform=iOS Sim
 | 付款前后金额、重复待付、关联与撤销、重试和预留 | [PlanningFlowTests.swift](../../folioTests/Persistence/PlanningFlowTests.swift) |
 | 初次建库、旧版迁移、再次打开、拒绝不兼容或损坏的账本 | [LedgerMigrationTests.swift](../../folioTests/Persistence/LedgerMigrationTests.swift) |
 | 输入金额、精度和边界 | [AmountTests.swift](../../folioTests/Persistence/AmountTests.swift) |
-| 磁盘持久化、并发重试、失败回滚、转账与撤销 | [LocalLedgerTests.swift](../../folioTests/Persistence/LocalLedgerTests.swift) |
+| 快速记账键盘、改分类、完整编辑、磁盘持久化、并发重试、失败回滚、转账与撤销 | [LocalLedgerTests.swift](../../folioTests/Persistence/LocalLedgerTests.swift) |
 | 花呗与信用卡的额度、短月、跨年、选账、部分还款和撤销 | [开户](../../folioTests/Persistence/CreditAccountTests.swift) · [日期](../../folioTests/Persistence/CreditCycleTests.swift) · [对账](../../folioTests/Persistence/CreditLedgerTests.swift) |
-| 开账、消费、重启、隐私遮罩、撤销、收入、转账、信用账单与还款 | [FolioUITests.swift](../../folioUITests/FolioUITests.swift) |
+| 开账、快速记账、重启、隐私遮罩、改分类、撤销、收入、转账、信用账单与还款 | [FolioUITests.swift](../../folioUITests/FolioUITests.swift) |
 | 预留策略、已攒金额、生活费保护、溢出与缺失 | [SpendingPlanTests.swift](../../folioTests/Planning/SpendingPlanTests.swift) |
 | 储值、钱包、冻结、未知余额 | [AccountTests.swift](../../folioTests/Persistence/AccountTests.swift) |
 | 借贷平衡、禁止篡改、冲销及失败重试 | [JournalTests.swift](../../folioTests/Persistence/JournalTests.swift) |
