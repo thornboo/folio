@@ -243,6 +243,69 @@ struct LocalLedgerTests {
         }
     }
 
+    @Test func editEntrySupportsInPlaceReclassifyAndAtomicFullUpdate() async throws {
+        try await withLedger { store, _ in
+            let bank = try await store.addAccount(name: "招商银行卡", kind: .bank, openingFen: 100_000)
+            let originalDate = Date().addingTimeInterval(-60)
+            let initial = EntryDraft(
+                kind: .expense, amountFen: 2_500, accountID: bank, channel: "支付宝", memo: "咖啡", category: "餐饮"
+            )
+            let id = try await store.record(initial, date: originalDate)
+
+            // 1. Category-only edit updates in place without creating a reversal.
+            var recat = initial
+            recat.category = "购物"
+            let sameID = try await store.updateEntry(id: id, to: recat, date: originalDate)
+            #expect(sameID == id)
+            let afterCategory = try await store.snapshot()
+            #expect(afterCategory.entries.count == 1)
+            #expect(afterCategory.entries.first?.category == "购物")
+            #expect(afterCategory.entries.first?.isReversed == false)
+            #expect(afterCategory.cashFen == 97_500)
+
+            // 2. Full edit (amount + memo) atomically reverses old entry and posts updated entry.
+            var full = recat
+            full.amountFen = 3_200
+            full.memo = "精品咖啡"
+            let updatedID = try await store.updateEntry(id: id, to: full, date: originalDate)
+            #expect(updatedID != id)
+            let afterFull = try await store.snapshot()
+            let active = afterFull.entries.filter { !$0.isReversed }
+            #expect(active.count == 1)
+            #expect(active.first?.id == updatedID)
+            #expect(active.first?.amountFen == 3_200)
+            #expect(active.first?.memo == "精品咖啡")
+            #expect(active.first?.category == "购物")
+            #expect(afterFull.cashFen == 96_800)
+            #expect(afterFull.todayExpenseFen == 3_200)
+            try await store.close()
+        }
+    }
+
+    @Test func amountKeypadEngineComputesExactFen() {
+        var engine = AmountKeypadEngine()
+        for ch in "12.50" {
+            if ch == "." { engine.tapDecimal() } else { engine.tapDigit(String(ch)) }
+        }
+        #expect(engine.evaluatedFen == 1_250)
+        engine.tapOperator("+")
+        for ch in "4.3" {
+            if ch == "." { engine.tapDecimal() } else { engine.tapDigit(String(ch)) }
+        }
+        #expect(engine.hasOperator == true)
+        #expect(engine.evaluatedFen == 1_680)
+        engine.evaluateInPlace()
+        #expect(engine.hasOperator == false)
+        #expect(engine.expression == "16.8")
+        engine.tapOperator("-")
+        engine.tapDigit("6")
+        engine.tapDecimal()
+        engine.tapDigit("8")
+        #expect(engine.evaluatedFen == 1_000)
+        engine.clear()
+        #expect(engine.evaluatedFen == nil)
+    }
+
     private func execute(_ sql: String, at url: URL) throws {
         var db: OpaquePointer?
         defer { sqlite3_close(db) }

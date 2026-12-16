@@ -39,7 +39,7 @@ struct AccountEditor: View {
         LedgerForm(title: editingID == nil ? "添加账户" : "账户设置", canSave: valid) {
             Section {
                 if editingID == nil {
-                    Picker("类型", selection: $kind) {
+                    Picker("账户类型", selection: $kind) {
                         ForEach(AccountKind.cashKinds + [.payLater, .creditCard], id: \.self) { option in
                             Label(option.title, systemImage: option.symbol).tag(option)
                         }
@@ -52,9 +52,9 @@ struct AccountEditor: View {
                         paymentDay = new == .payLater ? 10 : 25
                     }
                 } else {
-                    LabeledContent("类型", value: kind.title)
+                    LabeledContent("账户类型", value: kind.title)
                 }
-                TextField(kind.isCredit ? "账户名称，例如招行信用卡" : "账户名称，例如招商银行卡", text: $name)
+                TextField(kind.isCredit ? "名称，例如招行信用卡" : "名称，例如招商银行卡", text: $name)
                     .accessibilityIdentifier("account.name")
             }
             if editingID == nil {
@@ -63,9 +63,9 @@ struct AccountEditor: View {
                     DatePicker("开账日期", selection: $openingDay, in: ...Date(), displayedComponents: .date)
                         .accessibilityIdentifier("account.day")
                 } header: {
-                    Text(kind.isCredit ? "期初欠款" : "期初余额")
+                    Text(kind.isCredit ? "当前欠款（选填）" : "当前余额")
                 } footer: {
-                    Text(kind.isCredit ? "已有欠款会列入未出账，不计入消费。没有欠款可留空。" : "填入开始记账时的余额，零余额请填 0。已经包含在余额里的收支无需再记。")
+                    Text(kind.isCredit ? "没有欠款可留空，已有欠款将归入未出账。" : "填写此刻余额（零余额请填 0），不会计入收入。")
                 }
             }
             if kind.isCredit { terms }
@@ -102,7 +102,7 @@ struct AccountEditor: View {
                     .accessibilityIdentifier("account.limit")
             }
             if !limit.isEmpty && (Yuan.parse(limit) ?? 0) == 0 {
-                Text("额度需大于零，最多两位小数。").font(.footnote).foregroundStyle(.red)
+                Text("额度需大于零，最多两位小数。").font(.footnote).foregroundStyle(FolioTheme.danger)
             }
             dayPicker("账单日", day: $statementDay).accessibilityIdentifier("account.closeDay")
             dayPicker("还款日", day: $paymentDay).accessibilityIdentifier("account.payDay")
@@ -112,14 +112,12 @@ struct AccountEditor: View {
             }.accessibilityIdentifier("account.payer")
         } header: {
             Text("账单与还款")
-        } footer: {
-            Text("请按实际账单设置日期。短月自动取月末，出账时仍可调整。默认账户仅用于记账，不会自动扣款。")
         }
     }
 
     private func dayPicker(_ title: String, day: Binding<Int>) -> some View {
         Picker(title, selection: day) {
-            ForEach(1...31, id: \.self) { n in Text("每月 \(n) 日").tag(n) }
+            ForEach(1...31, id: \.self) { value in Text("每月 \(value) 日").tag(value) }
         }
     }
 }

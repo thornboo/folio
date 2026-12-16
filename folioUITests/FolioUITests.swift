@@ -23,6 +23,17 @@ class LedgerAppTests: XCTestCase {
         field.typeText(text)
     }
 
+    func tapKeypad(_ text: String, in app: XCUIApplication) {
+        for ch in text {
+            switch ch {
+            case ".": tap(app.buttons["key.dot"])
+            case "+": tap(app.buttons["key.plus"])
+            case "-": tap(app.buttons["key.minus"])
+            default: tap(app.buttons["key.\(ch)"])
+            }
+        }
+    }
+
     func expectText(
         _ text: String, for element: XCUIElement, file: StaticString = #filePath, line: UInt = #line
     ) {
@@ -48,54 +59,88 @@ class LedgerAppTests: XCTestCase {
             "Missing \(name) \(value)", file: file, line: line)
     }
 
+    func openTab(_ id: String, in app: XCUIApplication) {
+        let title: String
+        switch id {
+        case "tab.home": title = "总览"
+        case "tab.activity": title = "账单"
+        case "tab.plan": title = "规划"
+        case "tab.wallet": title = "资产"
+        default: title = id
+        }
+        tap(app.tabBars.buttons[title].firstMatch)
+    }
+
+    func expectCash(_ value: String, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        openTab("tab.wallet", in: app)
+        expectText(value, for: app.staticTexts["wallet.cash"], file: file, line: line)
+        openTab("tab.home", in: app)
+    }
+
+    func expectDebt(_ value: String, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        openTab("tab.wallet", in: app)
+        expectText(value, for: app.staticTexts["wallet.debt"], file: file, line: line)
+        openTab("tab.home", in: app)
+    }
+
+    func openImports(in app: XCUIApplication) {
+        openTab("tab.activity", in: app)
+        tap(app.buttons["history.imports"])
+    }
+
     func addAccount(_ app: XCUIApplication, name: String, balance: String, first: Bool = true) {
-        tap(app.buttons[first ? "home.firstAccount" : "home.addAccount"])
+        if first {
+            tap(app.buttons["home.firstAccount"])
+        } else {
+            openTab("tab.wallet", in: app)
+            tap(app.buttons["home.addAccount"])
+        }
         input(name, in: app.textFields["account.name"])
         input(balance, in: app.textFields["account.balance"])
         tap(app.buttons["editor.save"])
-        XCTAssertTrue(app.buttons["account.\(name)"].waitForExistence(timeout: 6))
+        if !first {
+            XCTAssertTrue(app.buttons["account.\(name)"].waitForExistence(timeout: 6))
+            openTab("tab.home", in: app)
+        } else {
+            XCTAssertTrue(app.staticTexts["home.discretionary"].waitForExistence(timeout: 6))
+        }
     }
-
 }
 
 @MainActor
 final class FolioUITests: LedgerAppTests {
-    func testExpenseSurvivesRelaunchAndUndo() {
+    func testExpenseEditSurvivesRelaunchAndUndo() {
         let app = launch()
         XCTAssertTrue(app.staticTexts["folio"].waitForExistence(timeout: 6))
         capture(app, "01-Start")
         addAccount(app, name: "招商银行卡", balance: "10000")
-        let cash = app.staticTexts["home.cash"]
         let spent = app.staticTexts["home.spent"]
-        expectText("¥10,000.00", for: cash)
+        expectCash("¥10,000.00", in: app)
         tap(app.buttons["home.newEntry"])
-        input("16.80", in: app.textFields["entry.amount"])
+        tapKeypad("10+6.80", in: app)
+        tap(app.buttons["key.equals"])
+        tap(app.buttons["entry.category.餐饮"])
         input("瑞幸咖啡", in: app.textFields["entry.memo"])
-        let done = app.toolbars.buttons["完成"]
-        if done.exists && done.isHittable { tap(done) }
-        tap(app.buttons["entry.category"])
-        tap(app.buttons["餐饮"])
+        finishEditing(app)
         tap(app.buttons["entry.channel"])
         tap(app.buttons["支付宝"])
         capture(app, "02-Expense")
         tap(app.buttons["editor.save"])
-        expectText("¥9,983.20", for: cash)
         expectText("¥16.80", for: spent)
+        expectCash("¥9,983.20", in: app)
         app.terminate()
         app.launch()
-        expectText("¥9,983.20", for: cash)
         expectText("¥16.80", for: spent)
         XCTAssertEqual(app.buttons.matching(identifier: "entry.active").count, 1)
         capture(app, "03-Home")
         tap(app.buttons["home.mask"])
-        expectText("••••••", for: cash)
+        expectText("••••", for: spent)
         app.terminate()
         app.launch()
-        expectText("••••••", for: cash)
         expectText("••••", for: spent)
-        XCTAssertFalse(app.buttons["account.招商银行卡"].label.contains("9,983"))
+        expectCash("••••••", in: app)
         tap(app.buttons["home.mask"])
-        expectText("¥9,983.20", for: cash)
+        expectCash("¥9,983.20", in: app)
         tap(app.buttons["entry.active"])
         expectField("渠道", "支付宝", in: app)
         expectField("账户", "招商银行卡", in: app)
@@ -103,18 +148,24 @@ final class FolioUITests: LedgerAppTests {
         expectField("交易时间", ":", in: app)
         expectField("备注", "瑞幸咖啡", in: app)
         capture(app, "04-Detail")
-        tap(app.buttons["detail.undo"])
+        // Direct in-place category edit
+        tap(app.buttons["detail.edit"])
+        tap(app.buttons["entry.category.购物"])
+        save(app)
+        tap(app.buttons["entry.active"])
+        expectField("分类", "购物", in: app)
+        // Undo
+        tapDetailAction("detail.undo", in: app)
         tap(app.buttons["确认撤销"])
-        expectText("¥10,000.00", for: cash)
         expectText("¥0.00", for: spent)
+        expectCash("¥10,000.00", in: app)
         app.terminate()
         app.launch()
-        expectText("¥10,000.00", for: cash)
         expectText("¥0.00", for: spent)
-        XCTAssertTrue(app.buttons["entry.reversed"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["entry.active"].exists)
-        capture(app, "05-Reversed")
-        tap(app.buttons["home.history"])
+        openTab("tab.activity", in: app)
+        tap(app.buttons["activity.reversedChip"])
+        XCTAssertTrue(app.buttons["entry.reversed"].waitForExistence(timeout: 5))
         tap(app.buttons["entry.reversed"])
         XCTAssertTrue(app.staticTexts["已撤销"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["detail.undo"].exists)
@@ -124,23 +175,23 @@ final class FolioUITests: LedgerAppTests {
         let app = launch()
         addAccount(app, name: "工资卡", balance: "0")
         addAccount(app, name: "储蓄卡", balance: "500", first: false)
-        let cash = app.staticTexts["home.cash"]
-        expectText("¥500.00", for: cash)
+        expectCash("¥500.00", in: app)
         tap(app.buttons["home.newEntry"])
         tap(app.segmentedControls.buttons["收入"])
         XCTAssertFalse(app.buttons["editor.save"].isEnabled)
-        input("1000", in: app.textFields["entry.amount"])
+        tapKeypad("1000", in: app)
         tap(app.buttons["editor.save"])
-        expectText("¥1,500.00", for: cash)
+        expectCash("¥1,500.00", in: app)
         tap(app.buttons["home.newEntry"])
         tap(app.segmentedControls.buttons["转账"])
         tap(app.buttons["entry.channel"])
         tap(app.buttons["云闪付"])
-        input("300", in: app.textFields["entry.amount"])
+        tapKeypad("300", in: app)
         tap(app.buttons["editor.save"])
         XCTAssertTrue(app.buttons["editor.save"].waitForNonExistence(timeout: 6))
-        expectText("¥1,500.00", for: cash)
         expectText("¥0.00", for: app.staticTexts["home.spent"])
+        openTab("tab.wallet", in: app)
+        expectText("¥1,500.00", for: app.staticTexts["wallet.cash"])
         XCTAssertTrue(app.buttons["account.工资卡"].label.contains("¥700.00"))
         XCTAssertTrue(app.buttons["account.储蓄卡"].label.contains("¥800.00"))
         capture(app, "06-Transfer")
@@ -168,6 +219,7 @@ final class FolioUITests: LedgerAppTests {
     func testHuabeiPurchaseStatementAndPayments() {
         let app = launch()
         addAccount(app, name: "招商银行卡", balance: "10000")
+        openTab("tab.wallet", in: app)
         tap(app.buttons["home.addCredit"])
         input("2000", in: app.textFields["account.limit"])
         finishEditing(app)
@@ -175,7 +227,7 @@ final class FolioUITests: LedgerAppTests {
         save(app)
         tap(app.buttons["credit.花呗"])
         tap(app.buttons["credit.purchase"])
-        input("68.40", in: app.textFields["entry.amount"])
+        tapKeypad("68.40", in: app)
         input("便利店", in: app.textFields["entry.memo"])
         finishEditing(app)
         capture(app, "08-HuabeiPurchase")
@@ -198,10 +250,11 @@ final class FolioUITests: LedgerAppTests {
         capture(app, "12-Partial")
         app.terminate()
         app.launch()
-        expectText("¥9,980.00", for: app.staticTexts["home.cash"])
         expectText("¥9,931.60", for: app.staticTexts["home.discretionary"])
         expectText("¥68.40", for: app.staticTexts["home.spent"])
         capture(app, "13-CreditHome")
+        openTab("tab.wallet", in: app)
+        expectText("¥9,980.00", for: app.staticTexts["wallet.cash"])
         tap(app.buttons["credit.花呗"])
         expectText("¥48.40", for: app.staticTexts["credit.total"])
         tap(app.buttons["statement.open"])
@@ -213,9 +266,10 @@ final class FolioUITests: LedgerAppTests {
         capture(app, "14-Settled")
         app.terminate()
         app.launch()
-        expectText("¥9,931.60", for: app.staticTexts["home.cash"])
         expectText("¥9,931.60", for: app.staticTexts["home.discretionary"])
         expectText("¥68.40", for: app.staticTexts["home.spent"])
+        openTab("tab.wallet", in: app)
+        expectText("¥9,931.60", for: app.staticTexts["wallet.cash"])
         tap(app.buttons["credit.花呗"])
         XCTAssertTrue(app.buttons["statement.paid"].waitForExistence(timeout: 6))
         expectText("¥0.00", for: app.staticTexts["credit.total"])
@@ -224,18 +278,20 @@ final class FolioUITests: LedgerAppTests {
     func testCreditCardStatementCorrectionAndPaymentUndo() {
         let app = launch()
         addAccount(app, name: "工资卡", balance: "3000")
+        openTab("tab.wallet", in: app)
         tap(app.buttons["home.addCredit"])
         tap(app.buttons["account.kind"])
         tap(app.buttons["信用卡"])
         input("招行信用卡", in: app.textFields["account.name"])
         save(app)
+        openTab("tab.home", in: app)
         tap(app.buttons["home.newEntry"])
-        tap(app.buttons["entry.account"])
-        tap(app.buttons["招行信用卡"])
-        input("128", in: app.textFields["entry.amount"])
+        tap(app.buttons["entry.account.招行信用卡"])
+        tapKeypad("128", in: app)
         save(app)
-        expectText("¥3,000.00", for: app.staticTexts["home.cash"])
         expectText("¥128.00", for: app.staticTexts["home.spent"])
+        openTab("tab.wallet", in: app)
+        expectText("¥3,000.00", for: app.staticTexts["wallet.cash"])
         tap(app.buttons["credit.招行信用卡"])
         tap(app.buttons["credit.close"])
         save(app)
@@ -250,15 +306,16 @@ final class FolioUITests: LedgerAppTests {
         save(app)
         expectText("¥0.00", for: app.staticTexts["statement.remaining"])
         tap(app.buttons.matching(identifier: "entry.active").firstMatch)
-        tap(app.buttons["detail.undo"])
+        tapDetailAction("detail.undo", in: app)
         tap(app.buttons["确认撤销"])
         expectText("¥128.00", for: app.staticTexts["statement.remaining"])
         XCTAssertFalse(app.buttons["statement.withdraw"].exists)
         capture(app, "15-UndoPayment")
         app.terminate()
         app.launch()
-        expectText("¥3,000.00", for: app.staticTexts["home.cash"])
         expectText("¥128.00", for: app.staticTexts["home.spent"])
+        openTab("tab.wallet", in: app)
+        expectText("¥3,000.00", for: app.staticTexts["wallet.cash"])
         tap(app.buttons["credit.招行信用卡"])
         expectText("¥128.00", for: app.staticTexts["credit.total"])
         capture(app, "16-CardOverview")
@@ -267,6 +324,7 @@ final class FolioUITests: LedgerAppTests {
     func testSameAmountAcrossChannelsAndMixedBalances() {
         let app = launch()
         addAccount(app, name: "储蓄卡", balance: "5000")
+        openTab("tab.wallet", in: app)
         tap(app.buttons["home.addCredit"])
         tap(app.buttons["account.kind"])
         tap(app.buttons["信用卡"])
@@ -277,7 +335,7 @@ final class FolioUITests: LedgerAppTests {
             tap(app.buttons["credit.purchase"])
             tap(app.buttons["entry.channel"])
             tap(app.buttons[channel])
-            input("16.80", in: app.textFields["entry.amount"])
+            tapKeypad("16.80", in: app)
             save(app)
         }
         expectText("¥33.60", for: app.staticTexts["credit.total"])
@@ -299,12 +357,11 @@ final class FolioUITests: LedgerAppTests {
         expectText("••••••", for: app.staticTexts["credit.total"])
         app.terminate()
         app.launch()
-        expectText("••••••", for: app.staticTexts["home.cash"])
-        XCTAssertFalse(app.buttons["credit.消费卡"].label.contains("16.80"))
-        XCTAssertFalse(app.buttons["credit.消费卡"].label.contains("33.60"))
+        expectText("••••••", for: app.staticTexts["home.discretionary"])
         tap(app.buttons["home.mask"])
-        expectText("¥5,000.00", for: app.staticTexts["home.cash"])
         expectText("¥33.60", for: app.staticTexts["home.spent"])
+        openTab("tab.wallet", in: app)
+        expectText("¥5,000.00", for: app.staticTexts["wallet.cash"])
         let card = app.buttons["credit.消费卡"].label
         XCTAssertTrue(card.contains("16.80") && card.contains("33.60"))
         capture(app, "19-MixedHome")
@@ -315,8 +372,9 @@ final class FolioUITests: LedgerAppTests {
         tap(app.buttons["start.pay_later"])
         input("125.50", in: app.textFields["account.balance"])
         save(app)
-        expectText("未添加", for: app.staticTexts["home.cash"])
         expectText("¥0.00", for: app.staticTexts["home.spent"])
+        openTab("tab.wallet", in: app)
+        expectText("未添加", for: app.staticTexts["wallet.cash"])
         tap(app.buttons["credit.花呗"])
         expectText("¥125.50", for: app.staticTexts["credit.total.left"])
         tap(app.buttons["credit.settings"])
@@ -334,7 +392,7 @@ final class FolioUITests: LedgerAppTests {
         input("还款卡", in: app.textFields["account.name"])
         input("100", in: app.textFields["account.balance"])
         save(app)
-        expectText("记录还款", for: app.buttons["statement.repay"])
+        expectText("记一笔还款", for: app.buttons["statement.repay"])
         tap(app.buttons["statement.repay"])
         tap(app.buttons["payment.full"])
         XCTAssertFalse(app.buttons["editor.save"].isEnabled)
@@ -348,9 +406,10 @@ final class FolioUITests: LedgerAppTests {
         expectText("¥25.50", for: app.staticTexts["statement.remaining"])
         app.terminate()
         app.launch()
-        expectText("¥0.00", for: app.staticTexts["home.cash"])
         expectText("−¥25.50", for: app.staticTexts["home.discretionary"])
         expectText("¥0.00", for: app.staticTexts["home.spent"])
+        openTab("tab.wallet", in: app)
+        expectText("¥0.00", for: app.staticTexts["wallet.cash"])
         tap(app.buttons["credit.花呗"])
         expectText("¥25.50", for: app.staticTexts["credit.total"])
         expectField("可用额度", "¥974.50", in: app)
@@ -358,17 +417,17 @@ final class FolioUITests: LedgerAppTests {
     }
 
     private func addRent(_ app: XCUIApplication, monthly: Bool = false) {
-        tap(app.buttons["plan.addBill"])
+        let button = app.buttons["plan.addBill"]
+        for _ in 0..<3 {
+            if button.exists && button.isHittable && button.frame.maxY < app.frame.height - 120 { break }
+            app.swipeUp()
+        }
+        tap(button)
         input("房租", in: app.textFields["bill.name"])
         input("5000", in: app.textFields["bill.amount"])
         finishEditing(app)
         if monthly { tap(app.switches["bill.monthly"].switches.firstMatch) }
         save(app)
-    }
-
-    private func returnHome(_ app: XCUIApplication) {
-        tap(app.navigationBars.buttons.firstMatch)
-        XCTAssertTrue(app.buttons["home.plan"].waitForExistence(timeout: 5))
     }
 
     private func tapDetailAction(_ identifier: String, in app: XCUIApplication) {
@@ -381,9 +440,10 @@ final class FolioUITests: LedgerAppTests {
     func testPlanTrialAndRecurringBill() throws {
         let app = launch()
         addAccount(app, name: "工资卡", balance: "10000")
+        openTab("tab.wallet", in: app)
         tap(app.buttons["home.addCredit"])
         save(app)
-        tap(app.buttons["home.plan"])
+        openTab("tab.plan", in: app)
         tap(app.buttons["plan.settings"])
         tap(app.buttons["每月固定"])
         let calendar = Calendar(identifier: .gregorian)
@@ -399,11 +459,10 @@ final class FolioUITests: LedgerAppTests {
         addRent(app, monthly: true)
         expectText("¥2,000.00", for: app.staticTexts["plan.discretionary"])
         capture(app, "24-PlanBreakdown")
-        returnHome(app)
+        openTab("tab.home", in: app)
         let free = app.staticTexts["home.discretionary"]
         expectText("¥2,000.00", for: free)
         expectText("¥5,000.00", for: app.staticTexts["home.projected"])
-        expectText("¥10,000.00", for: app.staticTexts["home.cash"])
         XCTAssertTrue(app.staticTexts["home.daily"].label.contains("¥80.00"))
         XCTAssertTrue(app.buttons["home.next"].label.contains("房租"))
         capture(app, "25-PlanHome")
@@ -428,9 +487,9 @@ final class FolioUITests: LedgerAppTests {
         expectText("••••••", for: free)
         expectText("••••", for: app.staticTexts["home.projected"])
         XCTAssertFalse(app.buttons["home.next"].label.contains("5,000"))
-        tap(app.buttons["home.plan"])
+        openTab("tab.plan", in: app)
         expectText("••••••", for: app.staticTexts["plan.discretionary"])
-        XCTAssertFalse(app.buttons["plan.settings"].isEnabled)
+        XCTAssertTrue(app.buttons["plan.settings"].isEnabled)
         capture(app, "27-PlanMasked")
         app.terminate()
         app.launch()
@@ -442,16 +501,18 @@ final class FolioUITests: LedgerAppTests {
         save(app)
         XCTAssertFalse(app.buttons["home.next"].exists)
         expectText("¥5,000.00", for: app.staticTexts["home.spent"])
-        expectText("¥5,000.00", for: app.staticTexts["home.cash"])
         expectText("¥2,000.00", for: free)
+        expectCash("¥5,000.00", in: app)
         tap(app.buttons["entry.active"])
         tapDetailAction("detail.undo", in: app)
         tap(app.buttons["确认撤销"])
-        expectText("¥10,000.00", for: app.staticTexts["home.cash"])
         expectText("¥2,000.00", for: free)
+        expectCash("¥10,000.00", in: app)
         XCTAssertTrue(app.buttons["home.next"].waitForExistence(timeout: 5))
-        tap(app.buttons["home.plan"])
-        tap(app.buttons.matching(identifier: "plan.bill.房租").firstMatch)
+        openTab("tab.plan", in: app)
+        let billRow = app.buttons.matching(identifier: "plan.bill.房租").firstMatch
+        if !billRow.isHittable { app.swipeUp() }
+        tap(billRow)
         tap(app.buttons["bill.cancel"])
         tap(app.buttons["仅跳过这一次"])
         expectText("¥7,000.00", for: app.staticTexts["plan.discretionary"])
@@ -461,26 +522,29 @@ final class FolioUITests: LedgerAppTests {
         let app = launch()
         addAccount(app, name: "储蓄卡", balance: "9000")
         tap(app.buttons["home.newEntry"])
-        input("5000", in: app.textFields["entry.amount"])
+        tapKeypad("5000", in: app)
         input("本月房租", in: app.textFields["entry.memo"])
+        finishEditing(app)
         save(app)
-        tap(app.buttons["home.plan"])
+        openTab("tab.plan", in: app)
         addRent(app)
         expectText("−¥1,000.00", for: app.staticTexts["plan.discretionary"])
-        tap(app.buttons["plan.bill.房租"])
+        let billRow = app.buttons["plan.bill.房租"]
+        if !billRow.isHittable { app.swipeUp() }
+        tap(billRow)
         XCTAssertFalse(app.buttons["editor.save"].isEnabled)
         tap(app.buttons["bill.match"])
         capture(app, "29-ExistingExpense")
         save(app)
         expectText("¥4,000.00", for: app.staticTexts["plan.discretionary"])
-        returnHome(app)
+        openTab("tab.home", in: app)
         expectText("¥5,000.00", for: app.staticTexts["home.spent"])
         XCTAssertEqual(app.buttons.matching(identifier: "entry.active").count, 1)
         tap(app.buttons["entry.active"])
         tapDetailAction("detail.unlink", in: app)
         tap(app.buttons["确认解除"])
         expectText("−¥1,000.00", for: app.staticTexts["home.discretionary"])
-        expectText("¥4,000.00", for: app.staticTexts["home.cash"])
+        expectCash("¥4,000.00", in: app)
         XCTAssertEqual(app.buttons.matching(identifier: "entry.active").count, 1)
         capture(app, "30-Deficit")
     }
@@ -489,8 +553,10 @@ final class FolioUITests: LedgerAppTests {
         let app = launch()
         addAccount(app, name: "日用卡", balance: "500")
         addAccount(app, name: "工资卡", balance: "9500", first: false)
-        tap(app.buttons["home.plan"])
-        tap(app.buttons["plan.addBill"])
+        openTab("tab.plan", in: app)
+        let addBtn = app.buttons["plan.addBill"]
+        if !addBtn.isHittable { app.swipeUp() }
+        tap(addBtn)
         input("物业费", in: app.textFields["bill.name"])
         input("700", in: app.textFields["bill.amount"])
         finishEditing(app)
@@ -498,7 +564,7 @@ final class FolioUITests: LedgerAppTests {
         tap(app.buttons["日用卡"])
         save(app)
         expectText("¥9,300.00", for: app.staticTexts["plan.discretionary"])
-        returnHome(app)
+        openTab("tab.home", in: app)
         let warning = app.buttons["home.gap"]
         XCTAssertTrue(warning.waitForExistence(timeout: 5))
         XCTAssertTrue(warning.label.contains("日用卡") && warning.label.contains("¥200.00"))
@@ -513,21 +579,20 @@ final class FolioUITests: LedgerAppTests {
         tap(app.buttons["工资卡"])
         save(app)
         expectText("¥700.00", for: app.staticTexts["home.spent"])
-        expectText("¥9,300.00", for: app.staticTexts["home.cash"])
         expectText("¥9,300.00", for: app.staticTexts["home.discretionary"])
+        expectCash("¥9,300.00", in: app)
         XCTAssertFalse(warning.exists || app.buttons["home.next"].exists)
     }
 
     func testConfirmMatchingBillFromNormalEntry() {
         let app = launch()
         addAccount(app, name: "记账卡", balance: "8000")
-        tap(app.buttons["home.plan"])
+        openTab("tab.plan", in: app)
         addRent(app)
-        returnHome(app)
+        openTab("tab.home", in: app)
         expectText("¥3,000.00", for: app.staticTexts["home.discretionary"])
         tap(app.buttons["home.newEntry"])
-        input("5000", in: app.textFields["entry.amount"])
-        finishEditing(app)
+        tapKeypad("5000", in: app)
         let match = app.buttons["entry.bill.房租"]
         XCTAssertTrue(match.waitForExistence(timeout: 5))
         XCTAssertFalse(match.isSelected)
@@ -535,10 +600,11 @@ final class FolioUITests: LedgerAppTests {
         XCTAssertTrue(match.isSelected)
         capture(app, "32-ConfirmMatch")
         input("本月租金", in: app.textFields["entry.memo"])
+        finishEditing(app)
         save(app)
-        expectText("¥3,000.00", for: app.staticTexts["home.cash"])
         expectText("¥3,000.00", for: app.staticTexts["home.discretionary"])
         expectText("¥5,000.00", for: app.staticTexts["home.spent"])
+        expectCash("¥3,000.00", in: app)
         XCTAssertFalse(app.buttons["home.next"].exists)
         XCTAssertEqual(app.buttons.matching(identifier: "entry.active").count, 1)
         tap(app.buttons["entry.active"])

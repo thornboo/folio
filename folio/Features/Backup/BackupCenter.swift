@@ -16,64 +16,93 @@ struct BackupCenter: View {
     @State private var exported = false
 
     var body: some View {
-        List {
-            if let snapshot {
-                LedgerBanner {
-                    Label("本机账本", systemImage: "lock.fill")
-                        .font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
-                    Text(
-                        "\(snapshot.accounts.count + snapshot.creditAccounts.count) 个账户 · \(snapshot.entries.count) 笔交易"
-                    )
-                    .font(.system(.title2, design: .rounded).bold()).minimumScaleFactor(0.72)
-                    Text(
-                        lastExportTime > 0
-                            ? "上次导出 "
-                                + Date(timeIntervalSince1970: lastExportTime).ledgerTime
-                            : "这台设备还没有导出记录"
-                    )
-                    .font(.caption).foregroundStyle(.secondary)
-                }
-            }
-            Section {
-                if snapshot != nil {
-                    Button {
-                        exporting = true
-                    } label: {
-                        row("导出加密备份", detail: "将整个账本保存到「文件」", symbol: "square.and.arrow.up")
-                    }.buttonStyle(.plain).accessibilityIdentifier("backup.export")
-                }
-                Button {
-                    picking = true
-                } label: {
-                    row("从文件恢复", detail: "选择备份，校验后再确认", symbol: "arrow.counterclockwise")
-                }.buttonStyle(.plain).accessibilityIdentifier("backup.import")
-            } footer: {
-                Text(
-                    snapshot == nil
-                        ? "将从备份创建可用的账本。无法打开的原文件会留在本机。"
-                        : "备份包含账户、交易、信用账单、资金计划、心愿单和导入记录。金额隐藏和小额消费阈值沿用本机设置。")
-            }
-            if !copies.isEmpty { localRecovery }
-            Section {
-                Label {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("只有你知道密码").font(.headline)
-                        Text("folio 不保存密码。请将密码和备份分开保管，忘记密码后无法解密。")
-                            .font(.subheadline).foregroundStyle(.secondary)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                if let snapshot {
+                    LedgerBanner {
+                        Label("本机加密账本", systemImage: "lock.fill")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(FolioTheme.accent)
+                        Text(
+                            "\(snapshot.accounts.count + snapshot.creditAccounts.count) 个账户 · \(snapshot.entries.count) 笔交易"
+                        )
+                        .font(.system(.title2, design: .rounded, weight: .bold))
+                        .minimumScaleFactor(0.72)
+                        Text(
+                            lastExportTime > 0
+                                ? "上次导出 " + Date(timeIntervalSince1970: lastExportTime).ledgerTime
+                                : "这台设备还没有导出记录"
+                        )
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                     }
-                } icon: {
-                    Image(systemName: "key.fill").foregroundStyle(.blue)
-                }.padding(.vertical, 6)
-            } footer: {
-                Text("如需换机，请选择 iCloud 云盘或其他可从新设备访问的位置。备份不会自动更新。")
+                }
+
+                FolioCard(padding: 6) {
+                    VStack(spacing: 0) {
+                        if snapshot != nil {
+                            Button {
+                                exporting = true
+                            } label: {
+                                actionRow(
+                                    "导出加密备份",
+                                    detail: "保存完整账本到「文件」或 iCloud 云盘",
+                                    symbol: "square.and.arrow.up.fill",
+                                    color: FolioTheme.accent
+                                )
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("backup.export")
+
+                            FolioDivider(inset: 62)
+                        }
+
+                        Button {
+                            picking = true
+                        } label: {
+                            actionRow(
+                                "从备份文件恢复",
+                                detail: "解密并预览核对后，再替换当前账本",
+                                symbol: "arrow.counterclockwise",
+                                color: FolioTheme.positive
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("backup.import")
+                    }
+                }
+
+                if !copies.isEmpty {
+                    localRecoverySection
+                }
+
+                FolioCard(padding: 16, cornerRadius: 20) {
+                    HStack(alignment: .top, spacing: 12) {
+                        FolioIconBadge(symbol: "key.fill", color: FolioTheme.accent, size: 38)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("只有你知道备份密码").font(.subheadline.weight(.bold))
+                            Text("folio 不上传也不保存密码。请妥善保管密码与备份文件，忘记密码后无法解密。")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
             }
+            .frame(maxWidth: 640)
+            .padding(.horizontal, 16)
+            .padding(.top, 10)
+            .padding(.bottom, 32)
+            .frame(maxWidth: .infinity)
         }
+        .folioCanvasBackground()
         .navigationTitle("备份与恢复")
         .navigationBarTitleDisplayMode(.large)
         .disabled(reading != nil || session.saving)
         .overlay {
             if reading != nil {
-                ProgressView("正在读取备份").padding().background(.regularMaterial, in: .rect(cornerRadius: 18))
+                ProgressView("正在读取备份")
+                    .padding(20)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
             }
         }
         .sheet(isPresented: $exporting) {
@@ -95,7 +124,7 @@ struct BackupCenter: View {
         .alert("备份已导出", isPresented: $exported) {
             Button("好", role: .cancel) {}
         } message: {
-            Text("请保管好备份文件和密码。下次导出时可以设置新密码。")
+            Text("请保管好备份文件和密码。")
         }
         .alert("无法处理备份", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
             Button("好", role: .cancel) {}
@@ -116,45 +145,65 @@ struct BackupCenter: View {
             }
             Button("取消", role: .cancel) {}
         } message: { _ in
-            Text("删除后无法再用这份副本撤回恢复。当前账本和已导出的文件不受影响。")
+            Text("删除后无法再用这份副本撤回上次恢复，当前账本不受影响。")
         }
         .onAppear { refreshCopies() }
         .onDisappear { reading?.cancel() }
     }
 
-    private func row(_ title: String, detail: String, symbol: String) -> some View {
-        HStack(spacing: 15) {
-            Image(systemName: symbol).font(.title3.weight(.medium)).foregroundStyle(.blue).frame(width: 26)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(title).fontWeight(.medium)
+    private func actionRow(_ title: String, detail: String, symbol: String, color: Color) -> some View {
+        HStack(spacing: 12) {
+            FolioIconBadge(symbol: symbol, color: color, size: 40)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
                 Text(detail).font(.caption).foregroundStyle(.secondary)
             }
             Spacer(minLength: 4)
-            Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(.tertiary)
+            Image(systemName: "chevron.right").font(.caption2.bold()).foregroundStyle(.tertiary)
         }
-        .padding(.vertical, 7).foregroundStyle(.primary).contentShape(Rectangle())
+        .padding(.horizontal, 12)
+        .padding(.vertical, 12)
+        .contentShape(Rectangle())
     }
 
-    private var localRecovery: some View {
-        Section {
-            ForEach(copies, id: \.self) { copy in
-                let created = try? copy.resourceValues(forKeys: [.creationDateKey]).creationDate
-                Button {
-                    read(copy, local: true)
-                } label: {
-                    row(
-                        "恢复前的账本", detail: created?.ledgerTime ?? "加密副本",
-                        symbol: "clock.arrow.circlepath")
-                }
-                .buttonStyle(.plain).accessibilityIdentifier("backup.previous")
-                .swipeActions {
-                    Button("删除", role: .destructive) { removing = copy }
+    private var localRecoverySection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            FolioSectionHeader("本机恢复副本", subtitle: "上次替换前自动留存")
+            FolioCard(padding: 6) {
+                VStack(spacing: 0) {
+                    ForEach(Array(copies.enumerated()), id: \.element) { index, copy in
+                        let created = try? copy.resourceValues(forKeys: [.creationDateKey]).creationDate
+                        HStack(spacing: 8) {
+                            Button {
+                                read(copy, local: true)
+                            } label: {
+                                actionRow(
+                                    "恢复前的账本",
+                                    detail: created?.ledgerTime ?? "加密副本",
+                                    symbol: "clock.arrow.circlepath",
+                                    color: FolioTheme.warning
+                                )
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("backup.previous")
+
+                            Button {
+                                removing = copy
+                            } label: {
+                                Image(systemName: "trash")
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                                    .padding(10)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("删除副本")
+                        }
+                        if index < copies.count - 1 {
+                            FolioDivider(inset: 62)
+                        }
+                    }
                 }
             }
-        } header: {
-            Text("本机恢复副本")
-        } footer: {
-            Text("使用上次恢复时输入的密码。再次恢复成功后，此处会保留本次替换前的账本。")
         }
     }
 

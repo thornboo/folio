@@ -133,7 +133,7 @@ struct WishCheckout: View {
                 } label: {
                     HStack(spacing: 12) {
                         Image(systemName: selected == entry.id ? "checkmark.circle.fill" : "circle")
-                            .foregroundStyle(selected == entry.id ? Color.blue : Color.secondary)
+                            .foregroundStyle(selected == entry.id ? FolioTheme.accent : Color.secondary)
                         VStack(alignment: .leading, spacing: 5) {
                             Text(entry.title).fontWeight(.medium)
                             Text("\(entry.localTimeLabel) · \(entry.subtitle)")
@@ -149,7 +149,7 @@ struct WishCheckout: View {
         } header: {
             Text("选择一笔同金额支出")
         } footer: {
-            Text("只列出未关联、未撤销且没有退款的有效支出。关联后释放原有心愿预留，信用消费按尚欠本金转作还款预留。")
+            Text("只列出金额一致、尚未关联且未退款的支出。")
         }
     }
 }

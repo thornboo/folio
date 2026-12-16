@@ -20,63 +20,107 @@ struct WishDetail: View {
     private func shown(_ fen: Int64) -> String { hidden ? "••••" : Yuan.format(fen) }
 
     var body: some View {
-        List {
-            summary
-            if wish.status.isOpen {
-                if hidden {
-                    Text("显示金额后可管理心愿。").font(.footnote).foregroundStyle(.secondary)
-                } else {
-                    actions
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                summaryBanner
+
+                if wish.status.isOpen {
+                    actionsSection
+                } else if let purchase {
+                    receiptCard(purchase)
+                } else if wish.status == .cancelled {
+                    Button {
+                        changeStatus(.watching)
+                    } label: {
+                        Label("重新收藏这个心愿", systemImage: "heart")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.white)
+                            .frame(maxWidth: .infinity, minHeight: 46)
+                            .background(FolioTheme.accent, in: RoundedRectangle(cornerRadius: FolioRadius.control, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("wish.reopen")
                 }
-            } else if let purchase {
-                receipt(purchase)
-            } else if wish.status == .cancelled {
-                Button("重新收藏") { changeStatus(.watching) }
-                    .disabled(hidden).accessibilityIdentifier("wish.reopen")
-            }
-            details
-            if !wish.changes.isEmpty {
-                Section("预留记录") {
-                    ForEach(wish.changes) { change in
-                        HStack {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(
-                                    change.purchaseID == nil
-                                        ? (change.amountFen > 0 ? "预留" : "释放")
-                                        : (change.amountFen > 0 ? "恢复预留" : "购买时释放"))
-                                Text(change.date, format: .dateTime.year().month().day().hour().minute())
-                                    .font(.caption).foregroundStyle(.secondary)
+
+                detailsCard
+
+                if !wish.changes.isEmpty {
+                    VStack(alignment: .leading, spacing: 10) {
+                        FolioSectionHeader("攒钱记录", subtitle: "\(wish.changes.count) 条")
+                        FolioCard(padding: 6) {
+                            VStack(spacing: 0) {
+                                ForEach(Array(wish.changes.enumerated()), id: \.element.id) { index, change in
+                                    HStack {
+                                        VStack(alignment: .leading, spacing: 3) {
+                                            Text(
+                                                change.purchaseID == nil
+                                                    ? (change.amountFen > 0 ? "存入预留" : "释放预留")
+                                                    : (change.amountFen > 0 ? "恢复预留" : "购买时使用")
+                                            )
+                                            .font(.subheadline.weight(.medium))
+                                            Text(change.date, format: .dateTime.year().month().day().hour().minute())
+                                                .font(.caption)
+                                                .foregroundStyle(.secondary)
+                                        }
+                                        Spacer()
+                                        Text((change.amountFen > 0 && !hidden ? "+" : "") + shown(change.amountFen))
+                                            .font(.subheadline.weight(.bold))
+                                            .monospacedDigit()
+                                            .foregroundStyle(change.amountFen > 0 ? FolioTheme.accent : .primary)
+                                            .privacySensitive()
+                                    }
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 11)
+
+                                    if index < wish.changes.count - 1 {
+                                        FolioDivider(inset: 12)
+                                    }
+                                }
                             }
-                            Spacer()
-                            Text((change.amountFen > 0 && !hidden ? "+" : "") + shown(change.amountFen))
-                                .fontWeight(.medium).monospacedDigit().privacySensitive()
-                                .foregroundStyle(change.amountFen > 0 ? Color.blue : Color.primary)
-                        }.padding(.vertical, 3)
+                        }
+                    }
+                }
+
+                if wish.status.isOpen {
+                    Button(role: .destructive) {
+                        cancelling = true
+                    } label: {
+                        Label("放弃这个心愿", systemImage: "trash")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(FolioTheme.danger)
+                            .frame(maxWidth: .infinity, minHeight: 46)
+                            .background(FolioTheme.danger.opacity(0.10), in: RoundedRectangle(cornerRadius: FolioRadius.control, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("wish.cancel")
+                    .confirmationDialog("放弃这个心愿？", isPresented: $cancelling, titleVisibility: .visible) {
+                        Button("确认放弃", role: .destructive) { changeStatus(.cancelled) }
+                        Button("取消", role: .cancel) {}
+                    } message: {
+                        Text(
+                            wish.reservedFen > 0
+                                ? "将释放已攒的 \(shown(wish.reservedFen))，记录会保留，之后可随时重新收藏。"
+                                : "记录会保留，之后可随时重新收藏。"
+                        )
                     }
                 }
             }
-            if wish.status.isOpen && !hidden {
-                Section {
-                    Button("放弃心愿", role: .destructive) { cancelling = true }
-                        .accessibilityIdentifier("wish.cancel")
-                        .confirmationDialog("放弃这个心愿？", isPresented: $cancelling, titleVisibility: .visible) {
-                            Button("确认放弃", role: .destructive) { changeStatus(.cancelled) }
-                            Button("取消", role: .cancel) {}
-                        } message: {
-                            Text(
-                                wish.reservedFen > 0
-                                    ? "将释放 \(shown(wish.reservedFen)) 预留，保留记录。之后可以重新收藏。"
-                                    : "保留历史记录，之后可以重新收藏。")
-                        }
-                }
-            }
+            .frame(maxWidth: 640)
+            .padding(.horizontal, 16)
+            .padding(.top, 10)
+            .padding(.bottom, 32)
+            .frame(maxWidth: .infinity)
         }
-        .navigationTitle(wish.draft.name).navigationBarTitleDisplayMode(.inline)
+        .folioCanvasBackground()
+        .navigationTitle(wish.draft.name)
+        .navigationBarTitleDisplayMode(.inline)
         .disabled(session.saving)
         .toolbar {
             CreditVisibilityButton(hidden: $hidden)
             if wish.status.isOpen {
-                Button("编辑") { editor = .edit }.accessibilityIdentifier("wish.edit").disabled(hidden || session.saving)
+                Button("编辑") { editor = .edit }
+                    .accessibilityIdentifier("wish.edit")
+                    .disabled(session.saving)
             }
         }
         .sheet(item: $editor) { selection in
@@ -93,88 +137,121 @@ struct WishDetail: View {
         }
     }
 
-    private var summary: some View {
+    private var summaryBanner: some View {
         let paid = purchase
         let saving = wish.status == .saving || wish.status == .paused
+        let ratio = wish.draft.targetFen > 0 ? Double(wish.reservedFen) / Double(wish.draft.targetFen) : 0
         return LedgerBanner {
             Label(wish.label(hidden: hidden), systemImage: paid == nil ? "heart.fill" : "checkmark.circle.fill")
-                .font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(paid == nil ? Color(red: 0.92, green: 0.30, blue: 0.50) : FolioTheme.positive)
                 .accessibilityIdentifier("wish.status")
             WishAmount(amount: paid?.amountFen ?? (saving ? wish.reservedFen : wish.draft.targetFen), hidden: hidden)
                 .accessibilityIdentifier("wish.value")
             if saving && !hidden {
-                ProgressView(value: Double(wish.reservedFen), total: Double(wish.draft.targetFen))
-                    .tint(.blue).accessibilityLabel("攒钱进度")
-                    .padding(.trailing, 18)
-                Text(wish.funded ? "已达到目标金额" : "还差 \(shown(wish.remainingFen))")
-                    .font(.footnote).foregroundStyle(.secondary)
+                FolioProgressBar(
+                    fraction: ratio,
+                    tint: wish.funded ? FolioTheme.positive : FolioTheme.accent,
+                    height: 8
+                )
+                .padding(.trailing, 14)
+                Text(wish.funded ? "已攒够目标金额" : "还差 \(shown(wish.remainingFen))")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
             } else if let paid {
-                Text("成交金额  ·  \(paid.businessDay)").font(.footnote).foregroundStyle(.secondary)
+                Text("成交金额 · \(paid.businessDay)")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             } else {
-                Text(saving ? "心愿预留" : "目标金额").font(.subheadline).foregroundStyle(.secondary)
+                Text(saving ? "心愿预留" : "目标金额")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
             }
         }
     }
 
-    @ViewBuilder private var actions: some View {
-        Section {
-            if wish.status == .watching {
-                Button {
-                    changeStatus(.saving)
-                } label: {
-                    Label("开始攒钱", systemImage: "plus.circle.fill")
-                }.accessibilityIdentifier("wish.start")
-            } else {
-                if wish.canReceive {
-                    Button {
-                        editor = .save
-                    } label: {
-                        Label("预留一笔", systemImage: "plus.circle.fill")
-                    }.accessibilityIdentifier("wish.save")
+    private var actionsSection: some View {
+        VStack(spacing: 12) {
+            FolioCard(padding: 16) {
+                VStack(spacing: 10) {
+                    if wish.status == .watching {
+                        Button {
+                            changeStatus(.saving)
+                        } label: {
+                            Label("开始攒钱", systemImage: "plus.circle.fill")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.white)
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                                .background(FolioTheme.accent, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("wish.start")
+                    } else {
+                        HStack(spacing: 10) {
+                            if wish.canReceive {
+                                Button {
+                                    editor = .save
+                                } label: {
+                                    Label("预留一笔", systemImage: "plus.circle.fill")
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(.white)
+                                        .frame(maxWidth: .infinity, minHeight: 42)
+                                        .background(FolioTheme.accent, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityIdentifier("wish.save")
+                            }
+                            if wish.reservedFen > 0 {
+                                Button {
+                                    editor = .release
+                                } label: {
+                                    Label("释放预留", systemImage: "minus.circle")
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(FolioTheme.accent)
+                                        .frame(maxWidth: .infinity, minHeight: 42)
+                                        .background(FolioTheme.accentSoft, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityIdentifier("wish.release")
+                            }
+                        }
+
+                        let paused = wish.status == .paused
+                        Button {
+                            changeStatus(paused ? .saving : .paused)
+                        } label: {
+                            Label(paused ? "继续攒钱" : "暂停攒钱", systemImage: paused ? "play.circle" : "pause.circle")
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(.secondary)
+                                .frame(maxWidth: .infinity, minHeight: 38)
+                                .background(FolioTheme.cardSecondary, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier(paused ? "wish.resume" : "wish.pause")
+                    }
                 }
-                if wish.reservedFen > 0 {
-                    Button {
-                        editor = .release
-                    } label: {
-                        Label("释放预留", systemImage: "minus.circle")
-                    }.accessibilityIdentifier("wish.release")
-                }
-                let paused = wish.status == .paused
-                Button {
-                    changeStatus(paused ? .saving : .paused)
-                } label: {
-                    Label(paused ? "继续攒钱" : "暂停攒钱", systemImage: paused ? "play.circle" : "pause.circle")
-                }.accessibilityIdentifier(paused ? "wish.resume" : "wish.pause")
             }
-        } footer: {
-            if wish.status == .paused {
-                Text("暂停期间保留已攒金额，新的分配建议会跳过这个心愿。")
-            } else if wish.status == .watching {
-                Text("开始后可以手动预留，确认前不会动用可支配金额。")
-            } else if wish.funded {
-                Text("已经攒够目标金额。购买前再核对近期还款和生活费。")
-            }
-        }
-        Section {
+
             if let end = wish.draft.coolingUntil {
                 TimelineView(.explicit([Date(), end].sorted())) { context in
                     if wish.cooling(at: context.date) {
-                        Label("冷静至 \(end.ledgerTime)", systemImage: "hourglass")
-                            .foregroundStyle(.secondary).accessibilityIdentifier("wish.waiting")
+                        FolioCard(padding: 15, cornerRadius: 20) {
+                            HStack(spacing: 10) {
+                                FolioIconBadge(symbol: "hourglass", color: FolioTheme.warning, size: 36)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("冷静期中").font(.subheadline.weight(.semibold))
+                                    Text("冷静至 \(end.ledgerTime)，可在右上角编辑中调整。")
+                                        .font(.caption).foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                        .accessibilityIdentifier("wish.waiting")
                     } else {
                         checkoutButton
                     }
                 }
             } else {
                 checkoutButton
-            }
-        } footer: {
-            if snapshot.isEmpty {
-                Text("先从首页添加付款账户，即可试算和登记购买。")
-            } else if wish.draft.coolingUntil != nil {
-                Text("可在编辑中调整冷静期。实际付款后再登记或关联支出。")
-            } else {
-                Text("可关联已有支出，或在购买后记一笔。仅更新本地账本。")
             }
         }
     }
@@ -183,59 +260,100 @@ struct WishDetail: View {
         Button {
             editor = .purchase
         } label: {
-            Label("试算与登记购买", systemImage: "bag")
-        }.accessibilityIdentifier("wish.purchase").disabled(snapshot.isEmpty)
+            Label("买前试算 / 登记购买", systemImage: "bag.fill")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(snapshot.isEmpty ? Color.secondary : FolioTheme.positive)
+                .frame(maxWidth: .infinity, minHeight: 46)
+                .background(
+                    RoundedRectangle(cornerRadius: FolioRadius.control, style: .continuous)
+                        .fill(snapshot.isEmpty ? FolioTheme.cardSecondary : FolioTheme.positive.opacity(0.12))
+                )
+        }
+        .buttonStyle(.plain)
+        .disabled(snapshot.isEmpty)
+        .accessibilityIdentifier("wish.purchase")
     }
 
-    private var details: some View {
-        Section("心愿信息") {
-            if wish.status == .saving || wish.status == .paused {
-                LabeledContent("目标金额", value: shown(wish.draft.targetFen))
+    private var detailsCard: some View {
+        FolioCard(padding: 16) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("心愿信息").font(.subheadline.weight(.bold))
+                if wish.status == .saving || wish.status == .paused {
+                    LabeledContent("目标金额", value: shown(wish.draft.targetFen)).font(.subheadline)
+                    FolioDivider(inset: 0)
+                }
+                LabeledContent("优先级", value: wish.draft.priority.title).font(.subheadline)
+                if let day = wish.draft.targetDay {
+                    FolioDivider(inset: 0)
+                    LabeledContent("目标日期", value: day).font(.subheadline)
+                }
+                if let address = wish.draft.productURL, let url = WishDraft.webAddress(address) {
+                    FolioDivider(inset: 0)
+                    Link(destination: url) {
+                        Label(url.host ?? "查看商品", systemImage: "arrow.up.right.square")
+                            .font(.subheadline.weight(.medium))
+                    }
+                }
+                if let note = wish.draft.note {
+                    FolioDivider(inset: 0)
+                    Text(note)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                }
             }
-            LabeledContent("优先级", value: wish.draft.priority.title)
-            if let day = wish.draft.targetDay { LabeledContent("目标日期", value: day) }
-            if let address = wish.draft.productURL, let url = WishDraft.webAddress(address) {
-                Link(destination: url) { Label(url.host ?? "查看商品", systemImage: "arrow.up.right.square") }
-            }
-            if let note = wish.draft.note { Text(note).textSelection(.enabled) }
         }
     }
 
-    private func receipt(_ entry: LedgerEntry) -> some View {
-        Section {
-            Button {
-                showEntry(entry)
-            } label: {
-                HStack {
-                    Label("查看购买账单", systemImage: "receipt")
-                    Spacer()
-                    Text(entry.accountName).foregroundStyle(Color.secondary)
-                    Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(Color.secondary)
+    private func receiptCard(_ entry: LedgerEntry) -> some View {
+        FolioCard(padding: 16) {
+            VStack(alignment: .leading, spacing: 12) {
+                Button {
+                    showEntry(entry)
+                } label: {
+                    HStack(spacing: 10) {
+                        FolioIconBadge(symbol: "receipt", color: FolioTheme.positive, size: 36)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("查看购买账单").font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
+                            Text(entry.accountName).font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.right").font(.caption2.bold()).foregroundStyle(.tertiary)
+                    }
+                    .contentShape(Rectangle())
                 }
-            }.accessibilityIdentifier("wish.receipt")
-            LabeledContent("原目标金额", value: shown(wish.draft.targetFen))
-            if wish.releasedFen > 0 { LabeledContent("已释放心愿预留", value: shown(wish.releasedFen)) }
-            if wish.convertedFen > 0 { LabeledContent("其中转作还款预留", value: shown(wish.convertedFen)) }
-            if entry.refundedFen > 0 {
-                LabeledContent("已退款", value: shown(entry.refundedFen))
-                LabeledContent("实际支出", value: shown(entry.amountFen - entry.refundedFen))
-            }
-            Button("解除关联") { unlinking = true }.accessibilityIdentifier("wish.unlink")
-                .disabled(hidden)
-                .confirmationDialog("解除与购买账单的关联？", isPresented: $unlinking, titleVisibility: .visible) {
-                    Button("确认解除") { update { try await $0.unlinkWish(wish) } }
-                    Button("取消", role: .cancel) {}
-                } message: {
-                    Text(
-                        wish.releasedFen > 0
-                            ? "保留原支出和账户余额，恢复原来的心愿及 \(shown(wish.releasedFen)) 预留。"
-                            : "保留原支出和账户余额，恢复购买之前的心愿状态。")
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("wish.receipt")
+
+                FolioDivider(inset: 0)
+                LabeledContent("原目标金额", value: shown(wish.draft.targetFen)).font(.subheadline)
+                if wish.releasedFen > 0 {
+                    LabeledContent("已使用心愿预留", value: shown(wish.releasedFen)).font(.subheadline)
                 }
-        } footer: {
-            if entry.refundedFen > 0 {
-                Text("已收到退款。如需继续攒钱，可以解除关联，保留原始交易与退款记录。")
-            } else {
-                Text("解除关联会保留支出。如需同时撤销支出，请打开购买账单。")
+                if wish.convertedFen > 0 {
+                    LabeledContent("已留作还款", value: shown(wish.convertedFen)).font(.subheadline)
+                }
+                if entry.refundedFen > 0 {
+                    LabeledContent("已退款", value: shown(entry.refundedFen)).font(.subheadline)
+                    LabeledContent("实际支出", value: shown(entry.amountFen - entry.refundedFen)).font(.subheadline)
+                }
+
+                FolioDivider(inset: 0)
+                Button("解除与账单的关联") { unlinking = true }
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(FolioTheme.accent)
+                    .disabled(hidden)
+                    .accessibilityIdentifier("wish.unlink")
+                    .confirmationDialog("解除与购买账单的关联？", isPresented: $unlinking, titleVisibility: .visible) {
+                        Button("确认解除") { update { try await $0.unlinkWish(wish) } }
+                        Button("取消", role: .cancel) {}
+                    } message: {
+                        Text(
+                            wish.releasedFen > 0
+                                ? "保留原支出和账户余额，恢复心愿及 \(shown(wish.releasedFen)) 预留。"
+                                : "保留原支出和账户余额，恢复购买前的心愿状态。"
+                        )
+                    }
             }
         }
     }

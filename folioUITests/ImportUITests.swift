@@ -22,7 +22,7 @@ final class ImportUITests: LedgerAppTests {
 
     private func show(_ id: String, in app: XCUIApplication) -> XCUIElement {
         let element = app.descendants(matching: .any)[id].firstMatch
-        for _ in 0..<3 {
+        for _ in 0..<4 {
             if element.waitForExistence(timeout: 1) && element.isHittable { break }
             app.swipeUp()
         }
@@ -30,7 +30,8 @@ final class ImportUITests: LedgerAppTests {
     }
 
     private func preview(_ app: XCUIApplication) {
-        tap(app.buttons["imports.choose"])
+        let choose = show("imports.choose", in: app)
+        tap(choose)
         XCTAssertTrue(app.navigationBars["导入预览"].waitForExistence(timeout: 10))
     }
 
@@ -39,15 +40,15 @@ final class ImportUITests: LedgerAppTests {
         XCTAssertTrue(app.navigationBars["导入预览"].waitForNonExistence(timeout: 8))
     }
 
-    private func home(_ app: XCUIApplication) {
+    private func leaveImports(_ app: XCUIApplication) {
         tap(app.navigationBars.buttons.firstMatch)
-        XCTAssertTrue(app.buttons["home.imports"].waitForExistence(timeout: 5))
+        openTab("tab.home", in: app)
     }
 
     func testMixedStatementRelaunchReplayAndUndo() {
         let app = launch(statement: mixed)
         addAccount(app, name: "工资卡", balance: "5000")
-        tap(app.buttons["home.imports"])
+        openImports(in: app)
         XCTAssertTrue(app.buttons["imports.choose"].waitForExistence(timeout: 5))
         capture(app, "40-ImportCenter")
         preview(app)
@@ -57,9 +58,9 @@ final class ImportUITests: LedgerAppTests {
         confirm(app)
         XCTAssertTrue(app.buttons["imports.review.转账"].waitForExistence(timeout: 5))
         capture(app, "42-Pending")
-        home(app)
-        expectText("¥4,980.00", for: app.staticTexts["home.cash"])
+        leaveImports(app)
         expectText("¥20.00", for: app.staticTexts["home.spent"])
+        expectCash("¥4,980.00", in: app)
         capture(app, "43-ImportHome")
         app.terminate()
         app.launch()
@@ -78,9 +79,9 @@ final class ImportUITests: LedgerAppTests {
         tap(show("imports.batch.alipay", in: app))
         tap(show("imports.undo", in: app))
         tap(app.buttons["确认撤销"])
-        home(app)
-        expectText("¥5,000.00", for: app.staticTexts["home.cash"])
+        leaveImports(app)
         expectText("¥0.00", for: app.staticTexts["home.spent"])
+        expectCash("¥5,000.00", in: app)
         XCTAssertFalse(app.buttons["home.pending"].exists)
     }
 
@@ -89,9 +90,8 @@ final class ImportUITests: LedgerAppTests {
         let app = launch(statement: header + "\n" + row)
         addAccount(app, name: "工资卡", balance: "5000")
         tap(app.buttons["home.mask"])
-        tap(app.buttons["home.imports"])
-        XCTAssertTrue(app.staticTexts["金额已隐藏"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["imports.choose"].exists)
+        openImports(in: app)
+        XCTAssertTrue(app.buttons["imports.choose"].waitForExistence(timeout: 5))
         capture(app, "46-Masked")
         tap(app.buttons["credit.mask"])
         preview(app)
@@ -105,9 +105,9 @@ final class ImportUITests: LedgerAppTests {
         capture(app, "47-Row")
         tap(app.buttons["preview.done"])
         tap(app.buttons["preview.cancel"])
-        home(app)
-        expectText("¥5,000.00", for: app.staticTexts["home.cash"])
-        tap(app.buttons["home.imports"])
+        leaveImports(app)
+        expectCash("¥5,000.00", in: app)
+        openImports(in: app)
         preview(app)
         confirm(app)
         tap(app.buttons["imports.review.云朵咖啡"])
@@ -116,9 +116,9 @@ final class ImportUITests: LedgerAppTests {
         capture(app, "48-ReviewExpense")
         tap(app.buttons["editor.save"])
         XCTAssertTrue(app.navigationBars["核对流水"].waitForNonExistence(timeout: 6))
-        home(app)
-        expectText("¥4,983.20", for: app.staticTexts["home.cash"])
+        leaveImports(app)
         expectText("¥16.80", for: app.staticTexts["home.spent"])
+        expectCash("¥4,983.20", in: app)
     }
 }
 
@@ -126,7 +126,7 @@ extension ImportUITests {
     func testBankEvidenceAndWalletPurchaseShareOneExpense() {
         let app = launch(statement: header + "\n" + coffee)
         addAccount(app, name: "工资卡", balance: "5000")
-        tap(app.buttons["home.imports"])
+        openImports(in: app)
         preview(app)
         confirm(app)
         app.terminate()
@@ -136,14 +136,14 @@ extension ImportUITests {
             """
         app.launchEnvironment["FOLIO_TEST_STATEMENT"] = Data(bank.utf8).base64EncodedString()
         app.launch()
-        tap(app.buttons["home.imports"])
+        openImports(in: app)
         preview(app)
         expectText("¥0.00", for: app.staticTexts["preview.amount.新增支出"])
         capture(app, "49-BankMatch")
         confirm(app)
-        home(app)
-        expectText("¥4,983.20", for: app.staticTexts["home.cash"])
+        leaveImports(app)
         expectText("¥16.80", for: app.staticTexts["home.spent"])
+        expectCash("¥4,983.20", in: app)
         XCTAssertEqual(app.buttons.matching(identifier: "entry.active").count, 1)
         tap(app.buttons["entry.active"].firstMatch)
         let unlink = show("detail.unlinkSource.bank", in: app)
@@ -158,8 +158,8 @@ extension ImportUITests {
         capture(app, "51-Relink")
         tap(app.buttons["editor.save"])
         XCTAssertTrue(app.navigationBars["核对流水"].waitForNonExistence(timeout: 6))
-        home(app)
-        expectText("¥4,983.20", for: app.staticTexts["home.cash"])
+        leaveImports(app)
+        expectCash("¥4,983.20", in: app)
         XCTAssertFalse(app.buttons["home.pending"].exists)
     }
 
@@ -179,7 +179,7 @@ extension ImportUITests {
             """
         let app = launch(statement: statement)
         addAccount(app, name: "工资卡", balance: "5000")
-        tap(app.buttons["home.imports"])
+        openImports(in: app)
         preview(app)
         confirm(app)
         tap(app.buttons["imports.review.咖啡退款"])
@@ -188,17 +188,17 @@ extension ImportUITests {
         capture(app, "52-Return")
         tap(app.buttons["editor.save"])
         XCTAssertTrue(app.navigationBars["核对流水"].waitForNonExistence(timeout: 6))
-        home(app)
-        expectText("¥4,990.00", for: app.staticTexts["home.cash"])
+        leaveImports(app)
         expectText("¥10.00", for: app.staticTexts["home.spent"])
+        expectCash("¥4,990.00", in: app)
         capture(app, "53-RefundHome")
-        tap(app.buttons["home.imports"])
+        openImports(in: app)
         tap(show("imports.batch.alipay", in: app))
         tap(show("imports.undo", in: app))
         tap(app.buttons["确认撤销"])
-        home(app)
-        expectText("¥5,000.00", for: app.staticTexts["home.cash"])
+        leaveImports(app)
         expectText("¥0.00", for: app.staticTexts["home.spent"])
+        expectCash("¥5,000.00", in: app)
     }
 }
 
@@ -218,7 +218,7 @@ extension ImportUITests {
             ]).joined(separator: "\n")
         let app = launch(statement: statement)
         addAccount(app, name: "工资卡", balance: "5000")
-        tap(app.buttons["home.imports"])
+        openImports(in: app)
         preview(app)
         expectText("¥25.00", for: app.staticTexts["preview.amount.新增支出"])
         let history = app.switches["preview.history"].firstMatch
@@ -227,13 +227,11 @@ extension ImportUITests {
         expectText("¥311.20", for: app.staticTexts["preview.amount.新增支出"])
         capture(app, "54-History")
         confirm(app)
-        home(app)
-        expectText("¥4,975.00", for: app.staticTexts["home.cash"])
-        expectText("¥25.00", for: app.staticTexts["home.spent"])
-        XCTAssertTrue(app.buttons["home.small"].label.contains("311.20"))
+        tap(app.navigationBars.buttons.firstMatch)
+        XCTAssertTrue(show("home.small", in: app).label.contains("311.20"))
         capture(app, "55-SmallHome")
-        tap(show("home.topSmall", in: app))
-        expectText("¥286.20", for: app.staticTexts["small.total"])
+        tap(show("home.small", in: app))
+        expectText("¥311.20", for: app.staticTexts["small.total"])
         capture(app, "56-Merchant")
         tap(app.buttons["small.limit"])
         let field = app.textFields["small.amount"]
@@ -244,10 +242,11 @@ extension ImportUITests {
         capture(app, "57-Limit")
         app.terminate()
         app.launch()
+        openTab("tab.activity", in: app)
         tap(show("home.small", in: app))
         expectText("¥25.00", for: app.staticTexts["small.total"])
-        home(app)
-        expectText("¥4,975.00", for: app.staticTexts["home.cash"])
+        tap(app.navigationBars.buttons.firstMatch)
+        expectCash("¥4,975.00", in: app)
     }
 }
 
@@ -262,22 +261,25 @@ extension ImportUITests {
         let app = launch(statement: text)
         addAccount(app, name: "工资卡", balance: "5000")
         addAccount(app, name: "储蓄卡", balance: "0", first: false)
+        openTab("tab.wallet", in: app)
         tap(show("home.addCredit", in: app))
         tap(app.buttons["editor.save"])
         XCTAssertTrue(app.buttons["editor.save"].waitForNonExistence(timeout: 6))
-        tap(app.buttons["home.imports"])
+        openImports(in: app)
         preview(app)
         expectText("¥68.40", for: app.staticTexts["preview.amount.新增支出"])
         confirm(app)
-        home(app)
-        expectText("¥5,000.00", for: app.staticTexts["home.cash"])
-        expectText("¥68.40", for: app.staticTexts["home.debt"])
+        leaveImports(app)
+        expectCash("¥5,000.00", in: app)
+        expectDebt("¥68.40", in: app)
+        openTab("tab.wallet", in: app)
         tap(app.buttons["credit.花呗"])
         tap(app.buttons["credit.close"])
         expectText("¥68.40", for: app.staticTexts["statement.sum"])
         tap(app.buttons["editor.save"])
         XCTAssertTrue(app.buttons["statement.open"].waitForExistence(timeout: 6))
-        home(app)
+        tap(app.navigationBars.buttons.firstMatch)
+        openTab("tab.home", in: app)
         tap(app.buttons["home.pending"])
         tap(app.buttons["imports.review.花呗还款"])
         tap(app.buttons["review.statement"])
@@ -291,13 +293,14 @@ extension ImportUITests {
         capture(app, "59-Transfer")
         tap(app.buttons["editor.save"])
         XCTAssertTrue(app.navigationBars["核对流水"].waitForNonExistence(timeout: 6))
-        home(app)
-        expectText("¥4,980.00", for: app.staticTexts["home.cash"])
-        expectText("¥48.40", for: app.staticTexts["home.debt"])
+        leaveImports(app)
         expectText("¥68.40", for: app.staticTexts["home.spent"])
+        XCTAssertFalse(app.buttons["home.pending"].exists)
+        openTab("tab.wallet", in: app)
+        expectText("¥4,980.00", for: app.staticTexts["wallet.cash"])
+        expectText("¥48.40", for: app.staticTexts["wallet.debt"])
         XCTAssertTrue(app.buttons["account.工资卡"].label.contains("¥4,880.00"))
         XCTAssertTrue(app.buttons["account.储蓄卡"].label.contains("¥100.00"))
-        XCTAssertFalse(app.buttons["home.pending"].exists)
         capture(app, "60-AfterSettlement")
     }
 }

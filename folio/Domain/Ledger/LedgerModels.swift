@@ -58,6 +58,20 @@ struct LedgerEntry: Identifiable, Sendable {
     var category: String? { draft.category }
     var isReversed: Bool { reversedAt != nil }
 
+    var canEditCategory: Bool {
+        !isReversed && (kind == .expense || kind == .income)
+    }
+
+    func canFullEdit(sources: [ImportEvidence]) -> Bool {
+        !isReversed
+            && (kind == .expense || kind == .income || kind == .transfer)
+            && refundedFen == 0
+            && statementID == nil
+            && linkedBill == nil
+            && linkedWish == nil
+            && sources.isEmpty
+    }
+
     func canCompleteWish(priceFen: Int64) -> Bool {
         kind == .expense && amountFen == priceFen && !isReversed && !historical && refundedFen == 0
             && linkedBill == nil && linkedWish == nil

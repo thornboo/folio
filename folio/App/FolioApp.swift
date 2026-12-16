@@ -4,6 +4,7 @@ import SwiftUI
 struct FolioApp: App {
     @State private var session = LedgerSession()
     @State private var restored = false
+    @AppStorage("appearanceMode") private var appearanceRaw = AppAppearance.system.rawValue
     @Environment(\.scenePhase) private var phase
 
     var body: some Scene {
@@ -40,6 +41,8 @@ struct FolioApp: App {
             } message: {
                 Text("已重新载入账户、交易、资金计划和心愿单。")
             }
+            .tint(FolioTheme.accent)
+            .preferredColorScheme((AppAppearance(rawValue: appearanceRaw) ?? .system).colorScheme)
             .environment(session)
             .defaultAppStorage(session.preferences)
             .environment(\.locale, Locale(identifier: "zh_CN"))

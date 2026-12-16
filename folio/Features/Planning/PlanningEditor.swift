@@ -60,7 +60,7 @@ struct PlanningEditor: View {
     var body: some View {
         LedgerForm(title: "计划设置", canSave: settings != nil) {
             Section {
-                Picker("发薪方式", selection: $mode) {
+                Picker("发薪周期", selection: $mode) {
                     Text("不固定").tag(PayMode.rolling)
                     Text("每月固定").tag(PayMode.monthly)
                     Text("仅下次").tag(PayMode.once)
@@ -73,28 +73,24 @@ struct PlanningEditor: View {
                         Text("日").foregroundStyle(.secondary)
                     }
                     if !day.isEmpty && !(1...31).contains(Int(day) ?? 0) {
-                        Text("请填 1 至 31 日。").foregroundStyle(.red).font(.footnote)
+                        Text("请填写 1 至 31 之间的日期。").foregroundStyle(FolioTheme.danger).font(.footnote)
                     }
                 } else if mode == .once {
                     DatePicker("下次发薪", selection: $payday, in: tomorrow..., displayedComponents: .date)
                 }
             } header: {
-                Text("收入周期")
+                Text("发薪周期")
             } footer: {
-                switch mode {
-                case .rolling: Text("从今天起滚动看 30 天，收入实际到账后再计入。")
-                case .monthly: Text("算到下次发薪前一天。短月取当月最后一天，工资到账后请记一笔收入。")
-                case .once: Text("算到这一天之前。到期后自动改看未来 30 天。")
-                }
+                Text(mode == .rolling ? "默认按未来 30 天滚动计算。" : "规划周期将算到下次发薪前一天。")
             }
 
             Section {
                 PlanAmountField(label: "应急金", amount: $emergency, id: "plan.emergency")
-                Toggle("预留之后要还的信用消费", isOn: $protect).accessibilityIdentifier("plan.protect")
+                Toggle("刷卡消费当天就预留还款", isOn: $protect).accessibilityIdentifier("plan.protect")
             } header: {
-                Text("提前留出")
+                Text("安全垫与预留")
             } footer: {
-                Text("开启后，花呗和信用卡的普通消费从记账当天就占用可支配金额。关闭后只扣本期要还的款项。应急金留空即为零。")
+                Text("开启后，花呗和信用卡消费会立刻从可支配金额中留出，避免下月还不上。")
             }
 
             Section {
@@ -109,7 +105,7 @@ struct PlanningEditor: View {
             } header: {
                 Text("基本生活费")
             } footer: {
-                Text("用于估算还能额外安排多少钱。今天已记的餐饮和交通可抵今天的生活费，关联待付的支出除外。首页可支配金额不会再扣一次生活费。")
+                Text("用于估算留足日常吃行后，还能额外给心愿单安排多少钱。")
             }
         } save: { store in
             guard let settings else { throw PlanningError.invalidAmount }
@@ -132,7 +128,7 @@ private struct PlanAmountField: View {
                 Text("元").foregroundStyle(.secondary)
             }
             if !amount.isEmpty && Yuan.parse(amount) == nil {
-                Text("请输入有效金额，最多两位小数。").foregroundStyle(.red).font(.footnote)
+                Text("请输入有效金额，最多两位小数。").foregroundStyle(FolioTheme.danger).font(.footnote)
             }
         }
     }

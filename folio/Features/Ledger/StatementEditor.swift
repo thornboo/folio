@@ -32,7 +32,7 @@ struct StatementEditor: View {
     private var validDate: Bool { BusinessDay.local(closesOn) > (card.statements.first?.closesOn ?? "") }
 
     var body: some View {
-        LedgerForm(title: "核对账单", canSave: validDate && total > 0 && matched, saveTitle: "确认") {
+        LedgerForm(title: "核对账单", canSave: validDate && total > 0 && matched, saveTitle: "确认出账") {
             Section {
                 LabeledContent("账户", value: card.name)
                 DatePicker("出账日期", selection: $closesOn, in: ...Date(), displayedComponents: .date)
@@ -49,9 +49,7 @@ struct StatementEditor: View {
                     .accessibilityIdentifier("statement.dueDate")
             } footer: {
                 if !validDate {
-                    Text("出账日期必须晚于上一期。").foregroundStyle(.red)
-                } else {
-                    Text("请按平台已出具的账单确认日期。出账不会扣减现金，也不增加消费。")
+                    Text("出账日期必须晚于上一期。").foregroundStyle(FolioTheme.danger)
                 }
             }
             Section {
@@ -62,15 +60,13 @@ struct StatementEditor: View {
                         .accessibilityIdentifier("statement.sum")
                 }
                 HStack {
-                    Text("实际金额")
-                    TextField("可填入金额核对", text: $reported).multilineTextAlignment(.trailing).keyboardType(.decimalPad)
+                    Text("平台账单金额")
+                    TextField("选填，用于核对", text: $reported).multilineTextAlignment(.trailing).keyboardType(.decimalPad)
                         .accessibilityIdentifier("statement.reported")
                 }
             } footer: {
                 if !matched {
-                    Text("金额与所选明细不一致，请核对账单后再确认。").foregroundStyle(.red)
-                } else {
-                    Text("留空将使用所选项目合计。取消勾选的消费会保留到后续账期。")
+                    Text("金额与所选明细不一致，请勾选或取消下方消费。").foregroundStyle(FolioTheme.danger)
                 }
             }
             Section("已选 \(selected.count) / \(eligible.count) 笔") {
@@ -85,8 +81,8 @@ struct StatementEditor: View {
                     } label: {
                         HStack(spacing: 12) {
                             Image(systemName: excluded.contains(item.id) ? "circle" : "checkmark.circle.fill")
-                                .font(.title3).foregroundStyle(excluded.contains(item.id) ? Color.secondary : .blue)
-                            VStack(alignment: .leading, spacing: 4) {
+                                .font(.title3).foregroundStyle(excluded.contains(item.id) ? Color.secondary : FolioTheme.accent)
+                            VStack(alignment: .leading, spacing: 3) {
                                 Text(title).lineLimit(1)
                                 Text(note).font(.caption).foregroundStyle(.secondary).monospacedDigit()
                             }
@@ -134,17 +130,18 @@ struct RepaymentEditor: View {
     }
 
     var body: some View {
-        LedgerForm(title: "记录还款", canSave: valid) {
+        LedgerForm(title: "记一笔还款", canSave: valid) {
             Section {
                 LabeledContent("信用账户", value: card.name)
                 LabeledContent("出账日期", value: bill.closesOn)
                 LabeledContent("剩余应还", value: Yuan.format(bill.remainingFen))
                 AmountInput(text: $value, id: "payment.amount")
                 Button("填入全部应还") { value = Yuan.input(bill.remainingFen) }
+                    .fontWeight(.medium)
                     .accessibilityIdentifier("payment.full")
             } footer: {
                 if amount > bill.remainingFen {
-                    Text("金额超过本期剩余应还。").foregroundStyle(.red)
+                    Text("金额超过本期剩余应还。").foregroundStyle(FolioTheme.danger)
                 } else if valid {
                     Text("登记后本期剩余应还 \(Yuan.format(bill.remainingFen - amount))")
                         .accessibilityIdentifier("payment.preview")
@@ -161,15 +158,13 @@ struct RepaymentEditor: View {
                         LabeledContent("扣除冻结款后可还", value: Yuan.format(payer.availableToPayFen))
                     }
                     if amount > payer.availableToPayFen {
-                        Text("还款账户余额不足。").font(.footnote).foregroundStyle(.red)
+                        Text("还款账户余额不足。").font(.footnote).foregroundStyle(FolioTheme.danger)
                     }
                 }
                 DatePicker("还款时间", selection: $date, in: ...Date()).accessibilityIdentifier("payment.date")
             } footer: {
                 if BusinessDay.local(date) < max(bill.closesOn, payer?.openingDay ?? "") {
-                    Text("还款时间不能早于出账日或账户开账日。").foregroundStyle(.red)
-                } else {
-                    Text("请在实际还款后登记。仅更新本地账本，不会发起扣款，也不重复计算支出。")
+                    Text("还款时间不能早于出账日或账户开账日。").foregroundStyle(FolioTheme.danger)
                 }
             }
         } save: { store in

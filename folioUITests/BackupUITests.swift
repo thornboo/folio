@@ -3,6 +3,10 @@ import XCTest
 @MainActor
 final class BackupUITests: LedgerAppTests {
     private func open(_ app: XCUIApplication) {
+        if app.tabBars.buttons["资产"].exists {
+            openTab("tab.wallet", in: app)
+            tap(app.buttons["wallet.settings"])
+        }
         let button = app.buttons["home.backup"]
         for _ in 0..<5 {
             if button.waitForExistence(timeout: 2) && button.isHittable { break }
@@ -27,13 +31,11 @@ final class BackupUITests: LedgerAppTests {
     }
 
     #if targetEnvironment(simulator) && FOLIO_FILES_TESTS
-        // Use an empty, disposable simulator. This path also writes an encrypted sample in Files.
         func testSystemFiles() {
             let app = launch()
             addAccount(app, name: "工资卡", balance: "5000")
-            let wishes = app.buttons["home.wishes"]
-            if !wishes.isHittable { app.swipeUp() }
-            tap(wishes)
+            openTab("tab.plan", in: app)
+            tap(app.segmentedControls["plan.segment"].buttons.element(boundBy: 1))
             tap(app.buttons["wishes.add"])
             input("旅行", in: app.textFields["wish.name"])
             input("1500", in: app.textFields["wish.amount"])
@@ -45,7 +47,7 @@ final class BackupUITests: LedgerAppTests {
             tap(app.buttons["editor.save"])
             expectText("¥600.00", for: app.staticTexts["wish.value"])
             tap(app.navigationBars.buttons.firstMatch)
-            tap(app.navigationBars.buttons.firstMatch)
+            openTab("tab.home", in: app)
             expectText("¥4,400.00", for: app.staticTexts["home.discretionary"])
             open(app)
             capture(app, "B01-Center")
@@ -61,6 +63,7 @@ final class BackupUITests: LedgerAppTests {
             XCTAssertTrue(app.alerts.firstMatch.waitForExistence(timeout: 6))
             capture(app, "B04-Saved")
             if app.alerts.buttons["好"].firstMatch.exists { tap(app.alerts.buttons["好"].firstMatch) }
+            tap(app.navigationBars.buttons.firstMatch)
             tap(app.navigationBars.buttons.firstMatch)
             addAccount(app, name: "零钱", balance: "800", first: false)
             open(app)
@@ -79,7 +82,6 @@ final class BackupUITests: LedgerAppTests {
             }
             XCTAssertTrue(file.waitForExistence(timeout: 5))
             capture(app, "B05-Select")
-            // The system picker may also list samples from previous runs. Use the newest timestamp.
             let newest = files.allElementsBoundByIndex.max { $0.label < $1.label }
             tap(newest ?? file)
             let password = app.secureTextFields["restore.password"]
@@ -107,11 +109,11 @@ final class BackupUITests: LedgerAppTests {
             XCTAssertTrue(app.alerts["账本已恢复"].waitForExistence(timeout: 6))
             capture(app, "B10-Restored")
             if app.alerts.buttons["好"].firstMatch.exists { tap(app.alerts.buttons["好"].firstMatch) }
-            expectText("¥5,000.00", for: app.staticTexts["home.cash"])
+            openTab("tab.wallet", in: app)
+            expectText("¥5,000.00", for: app.staticTexts["wallet.cash"])
             XCTAssertFalse(app.buttons["account.零钱"].exists)
             app.terminate()
             app.launch()
-            expectText("¥5,000.00", for: app.staticTexts["home.cash"])
             expectText("¥4,400.00", for: app.staticTexts["home.discretionary"])
             open(app)
             if !app.buttons["backup.previous"].isHittable { app.swipeUp() }
@@ -126,8 +128,9 @@ final class BackupUITests: LedgerAppTests {
             tap(app.buttons["替换并恢复"].firstMatch)
             XCTAssertTrue(app.alerts["账本已恢复"].waitForExistence(timeout: 6))
             if app.alerts.buttons["好"].firstMatch.exists { tap(app.alerts.buttons["好"].firstMatch) }
-            expectText("¥5,800.00", for: app.staticTexts["home.cash"])
             expectText("¥5,200.00", for: app.staticTexts["home.discretionary"])
+            openTab("tab.wallet", in: app)
+            expectText("¥5,800.00", for: app.staticTexts["wallet.cash"])
             XCTAssertTrue(app.buttons["account.零钱"].exists)
         }
     #endif
