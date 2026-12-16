@@ -4,6 +4,31 @@ import Testing
 @testable import folio
 
 struct AgentReadToolsTests {
+    @Test func competingClaimsDoNotPromiseMoreThanOneExpenseCanCover() async throws {
+        for (amount, expected) in [("20.00", AgentFinding.Kind.ambiguous), ("8.50", .refund)] {
+            try await AgentTestLedger.withLedger { store, _ in
+                let refund = AgentTestLedger.refund.replacingOccurrences(of: "8.50", with: amount)
+                try await AgentTestLedger.load([AgentTestLedger.lunch, refund], into: store)
+                try await AgentTestLedger.load([refund.replacingOccurrences(of: "WX002", with: "WX003")], into: store)
+                let snapshot = try await store.snapshot()
+                let tools = AgentReadTools(snapshot: snapshot)
+                let results = snapshot.imports.pending.map(tools.candidates)
+                #expect(results.count == 2 && results.allSatisfy { $0.kind == expected })
+                let past = try #require(CreditCycle.date("2025-01-01"))
+                let before = AgentReadTools(snapshot: snapshot, now: past)
+                #expect(snapshot.imports.pending.map(before.candidates).allSatisfy { $0.kind == .review })
+            }
+        }
+        try await AgentTestLedger.withLedger { store, _ in
+            try await AgentTestLedger.load([AgentTestLedger.lunch], into: store)
+            let rows = ["B01", "B02"].map { AgentTestLedger.lunch.replacingOccurrences(of: "WX001", with: $0) }
+            try await AgentTestLedger.load(rows, into: store, source: .bank)
+            let snapshot = try await store.snapshot()
+            let results = snapshot.imports.pending.map(AgentReadTools(snapshot: snapshot).candidates)
+            #expect(results.count == 2 && results.allSatisfy { $0.kind == .ambiguous && $0.transactionID == nil })
+        }
+    }
+
     @Test func anExistingBankCreditBlocksASecondRefundAndUndoDropsTheBatch() async throws {
         try await AgentTestLedger.withLedger { store, _ in
             let purchase = try await AgentTestLedger.load([AgentTestLedger.lunch, AgentTestLedger.refund], into: store)

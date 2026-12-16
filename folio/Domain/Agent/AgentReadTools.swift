@@ -43,14 +43,17 @@ struct AgentReadTools: Sendable {
     }
 
     private let snapshot: LedgerSnapshot
+    private let now: Date
     private let cashIDs: Set<String>
     private let purchases: [PurchaseKey: [LedgerEntry]]
     private let incoming: [Int64: [LedgerEntry]]
+    private var contested = Set<String>()
     let batches: [AgentBatch]
     let sharedExpenses: [AgentSharedExpense]
 
-    init(snapshot: LedgerSnapshot) {
+    init(snapshot: LedgerSnapshot, now: Date = Date()) {
         self.snapshot = snapshot
+        self.now = now
         cashIDs = Set(snapshot.accounts.map(\.id))
         let pending = Dictionary(grouping: snapshot.imports.pending.filter(\.isPending), by: \.batchID)
         batches = snapshot.imports.batches.filter { !$0.undone }.map {
@@ -77,6 +80,30 @@ struct AgentReadTools: Sendable {
         purchases = byMerchant
         incoming = returns
         sharedExpenses = shared
+        // A single purchase can support several genuine partial refunds, but it
+        // cannot cover more than its remaining amount or two competing links.
+        var links = [String: [String]]()
+        var refunds = [String: [ImportEvidence]]()
+        for event in snapshot.imports.pending where event.reason == .refund || event.reason == .candidate {
+            guard let target = match(event).transactionID else { continue }
+            if event.reason == .refund {
+                refunds[target, default: []].append(event)
+            } else {
+                links[target, default: []].append(event.id)
+            }
+        }
+        for ids in links.values where ids.count > 1 { contested.formUnion(ids) }
+        for entry in snapshot.entries {
+            guard let claims = refunds[entry.id], claims.count > 1 else { continue }
+            var remaining = entry.amountFen - entry.refundedFen
+            for claim in claims {
+                if claim.line.amountFen > remaining {
+                    contested.formUnion(claims.map(\.id))
+                    break
+                }
+                remaining -= claim.line.amountFen
+            }
+        }
     }
 
     func smallSpending(limitFen: Int64) throws -> SmallSpending {
@@ -100,13 +127,20 @@ struct AgentReadTools: Sendable {
     }
 
     func candidates(for event: ImportEvidence) -> AgentFinding {
+        if contested.contains(event.id) {
+            return AgentFinding(eventID: event.id, kind: .ambiguous, transactionID: nil)
+        }
+        return match(event)
+    }
+
+    private func match(_ event: ImportEvidence) -> AgentFinding {
         func result(_ kind: AgentFinding.Kind, _ target: String? = nil) -> AgentFinding {
             AgentFinding(eventID: event.id, kind: kind, transactionID: target)
         }
 
         let line = event.line
         guard event.isPending, event.state == "pending", event.acceptedVersionFen == nil,
-            !event.hasActiveEntry, event.conflictsWith == nil, line.externalID != nil, !line.dateOnly,
+            !event.hasActiveEntry, event.conflictsWith == nil, line.externalID != nil, !line.dateOnly, line.date <= now,
             let account = event.accountID, line.merchant != event.source.name, line.merchant.count >= 2,
             !line.merchant.contains("••••")
         else { return result(.review) }
@@ -124,15 +158,13 @@ struct AgentReadTools: Sendable {
                     !$0.undone && $0.state == "accepted" && $0.line.kind.ordinary == .expense
                         && $0.line.externalID != nil && !$0.line.dateOnly && $0.line.merchant == line.merchant
                         && $0.accountID == account && $0.line.amountFen == entry.amountFen
-                        && ($0.source != event.source || $0.scope == event.scope)
+                        && (refund
+                            ? $0.source == event.source && $0.scope == event.scope
+                            : $0.source != event.source || $0.scope == event.scope)
                 })
             else { continue }
             if refund {
-                guard event.canRefund(entry),
-                    links.contains(where: {
-                        $0.source == event.source && $0.scope == event.scope && $0.line.merchant == line.merchant
-                    })
-                else { continue }
+                guard event.canRefund(entry) else { continue }
             } else {
                 guard entry.businessDay == line.day, abs(entry.occurredAt.timeIntervalSince(line.date)) <= 120,
                     links.count == 1, let other = links.first, (other.source == .bank) != (event.source == .bank),

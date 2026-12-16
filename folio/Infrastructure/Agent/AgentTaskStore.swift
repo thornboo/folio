@@ -1,0 +1,201 @@
+import Foundation
+import GRDB
+
+struct AgentJob: Sendable {
+    enum State: String, Sendable {
+        case running, paused, succeeded, cancelled, failed
+    }
+
+    let id: String
+    let revision: Int64
+    let state: State
+    let total: Int
+    var findings: [AgentFinding]
+    var completed: Int { findings.count }
+}
+
+/// The only database the coordinator can write. It has no ledger connection.
+struct AgentTaskStore: Sendable {
+    private let queue: DatabaseQueue
+    private let binding: String
+    private let process: String
+    private static let processID = UUID()
+    private static let schema = "agent_001_reviews"
+
+    static func open(_ workspace: AgentWorkspace) async throws -> AgentTaskStore {
+        try AgentTaskStore(workspace: workspace)
+    }
+
+    init(workspace: AgentWorkspace? = nil, processID: UUID? = nil) throws {
+        binding = (workspace?.binding ?? UUID()).uuidString
+        process = (processID ?? Self.processID).uuidString
+        var config = Configuration()
+        config.foreignKeysEnabled = true
+        if let workspace {
+            queue = try DatabaseQueue(path: workspace.database.path, configuration: config)
+            try FileManager.default.setAttributes(
+                [.protectionKey: FileProtectionType.complete], ofItemAtPath: workspace.database.path)
+        } else {
+            queue = try DatabaseQueue(configuration: config)
+        }
+
+        var migrator = DatabaseMigrator()
+        migrator.registerMigration(Self.schema) { db in
+            try db.execute(
+                sql: """
+                    CREATE TABLE agent_tasks (
+                        id TEXT PRIMARY KEY,
+                        binding TEXT NOT NULL,
+                        event_key TEXT NOT NULL,
+                        fingerprint TEXT NOT NULL,
+                        state TEXT NOT NULL CHECK (state IN ('running','paused','succeeded','cancelled','failed')),
+                        total INTEGER NOT NULL CHECK (total>=0),
+                        revision INTEGER NOT NULL CHECK (revision>0),
+                        owner TEXT, lease_until INTEGER,
+                        updated_at INTEGER NOT NULL,
+                        UNIQUE(binding,event_key),
+                        CHECK ((state='running')=(owner IS NOT NULL)),
+                        CHECK ((state='running')=(lease_until IS NOT NULL))
+                    ) STRICT;
+                    CREATE TABLE agent_findings (
+                        task_id TEXT NOT NULL REFERENCES agent_tasks(id) ON DELETE CASCADE,
+                        ordinal INTEGER NOT NULL CHECK (ordinal>=0),
+                        event_id TEXT NOT NULL,
+                        kind TEXT NOT NULL CHECK (kind IN ('review','ambiguous','possibleReturn','refund','link')),
+                        transaction_id TEXT,
+                        PRIMARY KEY (task_id,ordinal),
+                        UNIQUE (task_id,event_id),
+                        CHECK ((kind IN ('refund','link'))=(transaction_id IS NOT NULL))
+                    ) STRICT;
+                    CREATE TABLE agent_events (
+                        task_id TEXT NOT NULL REFERENCES agent_tasks(id) ON DELETE CASCADE,
+                        revision INTEGER NOT NULL,
+                        state TEXT NOT NULL CHECK (state IN ('running','paused','succeeded','cancelled','failed')),
+                        created_at INTEGER NOT NULL,
+                        PRIMARY KEY (task_id,revision,state)
+                    ) STRICT;
+                    PRAGMA user_version=1;
+                    """)
+        }
+        try queue.read { db in
+            let version = try Int.fetchOne(db, sql: "PRAGMA user_version")
+            let applied = try migrator.appliedMigrations(db)
+            let objects = try Int.fetchOne(db, sql: "SELECT count(*) FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%'")
+            guard
+                (version == 0 && applied.isEmpty && objects == 0)
+                    || (version == 1 && applied == [Self.schema])
+            else { throw AgentFailure.invalidCheckpoint }
+        }
+        try migrator.migrate(queue)
+    }
+
+    func close() throws { try queue.close() }
+
+    private static func readJob(_ db: Database, row: Row) throws -> AgentJob {
+        let id: String = row["id"]
+        let total: Int = row["total"]
+        guard let state = AgentJob.State(rawValue: row["state"]) else { throw AgentFailure.invalidCheckpoint }
+        let rows = try Row.fetchAll(
+            db,
+            sql: """
+                SELECT * FROM agent_findings WHERE task_id=? ORDER BY ordinal
+                """, arguments: [id])
+        let findings = try rows.enumerated().map { index, item in
+            guard let kind = AgentFinding.Kind(rawValue: item["kind"]), item["ordinal"] as Int == index
+            else { throw AgentFailure.invalidCheckpoint }
+            return AgentFinding(eventID: item["event_id"], kind: kind, transactionID: item["transaction_id"])
+        }
+        guard findings.count <= total, state != .succeeded || total == findings.count else {
+            throw AgentFailure.invalidCheckpoint
+        }
+        return AgentJob(id: id, revision: row["revision"], state: state, total: total, findings: findings)
+    }
+
+    /// A new process can reclaim a lease immediately. Within a process a live claim
+    /// is exclusive. Changes to evidence invalidate completed and partial results.
+    func claim(key: String, fingerprint: String, total: Int, restart: Bool = false, now: Date = Date()) async throws
+        -> AgentJob
+    {
+        let time = Int64(now.timeIntervalSince1970)
+        return try await queue.write { db in
+            let row = try Row.fetchOne(
+                db,
+                sql: """
+                    SELECT * FROM agent_tasks WHERE binding=? AND event_key=?
+                    """, arguments: [binding, key])
+            if let row {
+                let job = try Self.readJob(db, row: row)
+                let current = row["fingerprint"] as String == fingerprint && job.total == total
+                if !restart && (job.state == .cancelled || (current && [.succeeded, .failed].contains(job.state))) {
+                    return job
+                }
+                if !restart && current && job.state == .running, row["owner"] as String? == process,
+                    (row["lease_until"] as Int64? ?? 0) > time
+                {
+                    throw AgentFailure.busy
+                }
+                if restart || !current {
+                    try db.execute(sql: "DELETE FROM agent_findings WHERE task_id=?", arguments: [job.id])
+                }
+                try db.execute(
+                    sql: """
+                        UPDATE agent_tasks SET fingerprint=?,state='running',total=?,revision=revision+1,
+                            owner=?,lease_until=?,updated_at=? WHERE id=?
+                        """, arguments: [fingerprint, total, process, time + 60, time, job.id])
+            } else {
+                try db.execute(
+                    sql: """
+                        INSERT INTO agent_tasks(id,binding,event_key,fingerprint,state,total,revision,owner,lease_until,updated_at)
+                        VALUES (?,?,?,?,'running',?,1,?,?,?)
+                        """, arguments: [UUID().uuidString, binding, key, fingerprint, total, process, time + 60, time])
+            }
+            guard
+                let active = try Row.fetchOne(
+                    db, sql: "SELECT * FROM agent_tasks WHERE binding=? AND event_key=?",
+                    arguments: [binding, key])
+            else { throw AgentFailure.invalidCheckpoint }
+            let job = try Self.readJob(db, row: active)
+            try Self.log(db, job, .running, time)
+            return job
+        }
+    }
+
+    /// Save a page and its lifecycle transition in one transaction. A late response
+    /// from a previous claim cannot append to a resumed or cancelled task.
+    func checkpoint(_ job: AgentJob, page: [AgentFinding], state: AgentJob.State, now: Date = Date()) async throws {
+        let time = Int64(now.timeIntervalSince1970)
+        guard job.state == .running, job.completed + page.count <= job.total,
+            state != .succeeded || job.completed + page.count == job.total
+        else { throw AgentFailure.invalidCheckpoint }
+        try await queue.write { db in
+            try db.execute(
+                sql: """
+                    UPDATE agent_tasks SET state=?,owner=?,lease_until=?,updated_at=?
+                    WHERE id=? AND binding=? AND revision=? AND owner=? AND state='running' AND lease_until>?
+                      AND (SELECT count(*) FROM agent_findings WHERE task_id=?)=?
+                    """,
+                arguments: [
+                    state.rawValue, state == .running ? process : nil, state == .running ? time + 60 : nil,
+                    time, job.id, binding, job.revision, process, time, job.id, job.completed,
+                ])
+            guard db.changesCount == 1 else { throw AgentFailure.stale }
+            for (offset, finding) in page.enumerated() {
+                try db.execute(
+                    sql: """
+                        INSERT INTO agent_findings(task_id,ordinal,event_id,kind,transaction_id) VALUES(?,?,?,?,?)
+                        """,
+                    arguments: [
+                        job.id, job.completed + offset, finding.eventID, finding.kind.rawValue, finding.transactionID,
+                    ])
+            }
+            if state != .running { try Self.log(db, job, state, time) }
+        }
+    }
+
+    private static func log(_ db: Database, _ job: AgentJob, _ state: AgentJob.State, _ time: Int64) throws {
+        try db.execute(
+            sql: """
+                INSERT INTO agent_events(task_id,revision,state,created_at) VALUES(?,?,?,?)
+                """, arguments: [job.id, job.revision, state.rawValue, time])
+    }
+}
