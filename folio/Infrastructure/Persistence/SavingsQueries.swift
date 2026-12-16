@@ -2,6 +2,27 @@ import Foundation
 import GRDB
 
 enum SavingsQueries {
+    static func total(_ db: Database) throws -> Int64 {
+        try Int64.fetchOne(db, sql: "SELECT sum(reserved_minor) FROM v_savings_positions") ?? 0
+    }
+
+    static func account(_ db: Database, id: String, day: String) throws -> LedgerAccount {
+        guard let account = try LedgerStore.cashAccounts(db, matching: id).first, account.openingDay <= day else {
+            throw LedgerError.invalidAccount
+        }
+        return account
+    }
+
+    static func reserved(_ db: Database, id: String) throws -> Int64 {
+        try Int64.fetchOne(
+            db, sql: "SELECT sum(reserved_minor) FROM v_savings_positions WHERE account_id=?", arguments: [id]) ?? 0
+    }
+
+    static func room(_ db: Database, id: String, day: String) throws -> Int64 {
+        let available = try account(db, id: id, day: day).availableToPayFen
+        return try max(0, available - reserved(db, id: id))
+    }
+
     static func book(
         _ db: Database, today: String, entries: [LedgerEntry], accounts: [LedgerAccount], hasPending: Bool
     ) throws -> SavingsBook {

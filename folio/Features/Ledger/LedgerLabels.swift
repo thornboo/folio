@@ -167,6 +167,7 @@ extension SavingsError: LocalizedError {
         case .overReserved: "取出金额超过了这个账户为当前目标存下的钱。"
         case .invalidTransfer: "这笔转账已失效、已关联或可关联金额不足，请重新选择。"
         case .allocationChanged: "原卡预留已变化，请重新核对转存和新增金额。"
+        case .otherSavings: "转出账户还有其他目标的预留未转存，请先核对那些目标的存放账户。"
         case .stale: "储蓄目标已更新，请重新打开后核对。"
         case .linked: "转账已关联储蓄，请先在「规划」的「储蓄」中撤销关联。"
         case .dependent: "这笔钱已用于后续存取或超出目标，请先核对后续记录和目标金额。"

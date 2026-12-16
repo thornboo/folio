@@ -84,8 +84,8 @@ extension LedgerStore {
                     db, field: "undoSavings", values: goal.identity + [event.id], action: "undo", undoOf: event.id)
             else { return }
             if event.kind == .withdraw {
-                let total = try Int64.fetchOne(db, sql: "SELECT sum(reserved_minor) FROM v_savings_positions") ?? 0
-                _ = try sumFen(total, event.amountFen)
+                // The user may have put this money toward a different goal since releasing it.
+                try event.checkRestoration(in: db, goal: goal, today: command.day)
             }
             try db.execute(
                 sql: """
@@ -100,6 +100,8 @@ extension LedgerStore {
     private static func bumpSavingsRevision(_ db: Database, goalID: String) throws {
         try db.execute(sql: "UPDATE savings_goals SET revision=revision+1 WHERE id=?", arguments: [goalID])
         guard db.changesCount == 1 else { throw SavingsError.stale }
+        // Do not commit an event if the same balance query used by the next snapshot would overflow.
+        _ = try SavingsQueries.total(db)
     }
 }
 
@@ -134,21 +136,22 @@ extension SavingsMovement {
     }
 
     fileprivate func event(in db: Database, command: LedgerCommand, goal: SavingsGoal) throws -> SavingsEvent {
-        func transfer(_ id: String, amount: Int64) throws -> (String, String) {
+        func transfer(_ id: String, amount: Int64) throws -> (String, String, Int64) {
             guard amount > 0 else { throw SavingsError.invalidAmount }
             guard !goal.events.contains(where: { !$0.isUndone && $0.transferID == id }),
                 let row = try Row.fetchOne(
                     db,
                     sql: """
-                        SELECT t.account_id, t.destination_id FROM v_savings_transfers t
-                        JOIN transactions j ON j.id=t.transaction_id
-                        WHERE t.transaction_id=? AND j.business_day<=? AND ?<=t.amount_minor-coalesce((
+                        SELECT t.account_id, t.destination_id, t.amount_minor-coalesce((
                             SELECT sum(amount_minor) FROM savings_events
                             WHERE transaction_id=t.transaction_id AND unlinked_by IS NULL
-                        ),0)
-                        """, arguments: [id, command.day, amount])
+                        ),0) AS remaining
+                        FROM v_savings_transfers t JOIN transactions j ON j.id=t.transaction_id
+                        WHERE t.transaction_id=? AND j.business_day<=?
+                        """, arguments: [id, command.day]),
+                let remaining: Int64 = row["remaining"], amount <= remaining
             else { throw SavingsError.invalidTransfer }
-            return (row["account_id"], row["destination_id"])
+            return (row["account_id"], row["destination_id"], remaining)
         }
         switch self {
         case .reserve(let account, let amount):
@@ -157,8 +160,13 @@ extension SavingsMovement {
                 id: command.id, day: command.day, kind: .reserve, accountID: account, destinationID: nil,
                 transferID: nil, amountFen: amount, movedFen: 0, isUndone: false)
         case .transfer(let entryID, let amount, let moved):
-            let (source, destination) = try transfer(entryID, amount: amount)
+            let (source, destination, remaining) = try transfer(entryID, amount: amount)
             guard moved == min(goal.positions[source, default: 0], amount) else { throw SavingsError.allocationChanged }
+            let account = try SavingsQueries.account(db, id: source, day: command.day)
+            let limit = try SavingsBook.transferLimit(
+                unassignedFen: remaining, source: account, reservedFen: SavingsQueries.reserved(db, id: source),
+                goal: goal)
+            guard amount <= limit else { throw SavingsError.otherSavings }
             return SavingsEvent(
                 id: command.id, day: command.day, kind: .transfer, accountID: source, destinationID: destination,
                 transferID: entryID, amountFen: amount, movedFen: moved, isUndone: false)
@@ -167,7 +175,7 @@ extension SavingsMovement {
             guard amount <= goal.positions[account, default: 0] else { throw SavingsError.overReserved }
             var destination: String?
             if let transferID {
-                let (source, target) = try transfer(transferID, amount: amount)
+                let (source, target, _) = try transfer(transferID, amount: amount)
                 guard source == account else { throw SavingsError.invalidTransfer }
                 destination = target
             }
@@ -182,15 +190,24 @@ extension SavingsEvent {
     fileprivate func checkFunding(in db: Database, goal: SavingsGoal) throws {
         guard kind != .withdraw else { return }
         let location = destinationID ?? accountID
-        guard let account = try LedgerStore.cashAccounts(db, matching: location).first, account.openingDay <= day else {
-            throw LedgerError.invalidAccount
+        guard try amountFen <= SavingsQueries.room(db, id: location, day: day) else {
+            throw SavingsError.insufficientBalance
         }
-        let held = try Int64.fetchOne(
-            db, sql: "SELECT sum(reserved_minor) FROM v_savings_positions WHERE account_id=?", arguments: [location])
-        guard amountFen <= account.availableToPayFen - (held ?? 0) else { throw SavingsError.insufficientBalance }
         guard changeFen > 0 else { return }
         guard changeFen <= (goal.draft.targetFen ?? .max) - goal.reservedFen else { throw SavingsError.overTarget }
         let plan = try PlanningQueries.plan(db, today: day)
         guard changeFen <= goal.maximumAddition(in: plan) else { throw SavingsError.insufficientRoom }
+    }
+
+    fileprivate func checkRestoration(in db: Database, goal: SavingsGoal, today: String) throws {
+        let available = try SavingsQueries.room(db, id: accountID, day: today)
+        if amountFen > available {
+            // An actual return may have emptied the savings card. Its receipt must still be unclaimed.
+            guard let destinationID,
+                try amountFen - available <= SavingsQueries.room(db, id: destinationID, day: today)
+            else { throw SavingsError.insufficientBalance }
+        }
+        let plan = try PlanningQueries.plan(db, today: today)
+        guard amountFen <= goal.maximumAddition(in: plan) else { throw SavingsError.insufficientRoom }
     }
 }

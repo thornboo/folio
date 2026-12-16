@@ -33,14 +33,17 @@ CREATE INDEX savings_by_goal ON savings_events(goal_id);
 CREATE UNIQUE INDEX savings_by_transfer ON savings_events(transaction_id,goal_id)
     WHERE transaction_id IS NOT NULL AND unlinked_by IS NULL;
 
+-- Feed each account's movements to sum in confirmation order. Summing every withdrawal
+-- before the matching transfer receipts can overflow even when every balance fits.
 CREATE VIEW v_savings_positions AS
 SELECT goal_id, account_id, sum(delta) AS reserved_minor FROM (
-    SELECT goal_id, account_id,
+    SELECT rowid AS sequence, goal_id, account_id,
            CASE kind WHEN 'reserve' THEN amount_minor WHEN 'withdraw' THEN -amount_minor ELSE -moved_minor END AS delta
     FROM savings_events WHERE unlinked_by IS NULL
     UNION ALL
-    SELECT goal_id, destination_id, amount_minor FROM savings_events
+    SELECT rowid, goal_id, destination_id, amount_minor FROM savings_events
     WHERE kind='transfer' AND unlinked_by IS NULL
+    ORDER BY sequence
 ) GROUP BY goal_id, account_id;
 
 -- Never infer a savings deposit from an amount, a date or an account name.

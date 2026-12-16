@@ -13,7 +13,7 @@ extension PlanningQueries {
         _ db: Database, today: String, cash: Int64?, accounts: [LedgerAccount], entries: [LedgerEntry]
     ) throws -> CashPlan {
         guard var window = PlanningWindow(today: today, cadence: .rolling) else { throw PlanningError.invalidDate }
-        let savings = try Int64.fetchOne(db, sql: "SELECT sum(reserved_minor) FROM v_savings_positions") ?? 0
+        let savings = try SavingsQueries.total(db)
         var preferences = PlanningSettings()
         var bills: [PlannedBill] = []
         do {

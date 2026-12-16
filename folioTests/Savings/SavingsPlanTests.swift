@@ -127,6 +127,112 @@ struct SavingsPlanTests {
         }
     }
 
+    @Test(arguments: [true, false])
+    func undoCannotReclaimMoneyAlreadyUsedByAnotherPlan(sameAccount: Bool) async throws {
+        try await withStore { store, wage, other in
+            try await store.record(.init(kind: .transfer, amountFen: 250_000, accountID: wage, destinationID: other))
+            try await store.addSavingsGoal(.init(name: "旅行"))
+            let original = try #require(try await store.snapshot().savings.goals.first)
+            try await store.applySavings(.reserve(accountID: wage, amountFen: 250_000), to: original)
+            let funded = try #require(try await store.snapshot().savings.goals.first)
+            try await store.applySavings(.withdraw(accountID: wage, amountFen: 250_000, transferID: nil), to: funded)
+            let released = try #require(try await store.snapshot().savings.goals.first)
+            let event = try #require(released.events.first)
+            if sameAccount {
+                try await store.addSavingsGoal(.init(name: "进修"))
+                let second = try #require(try await store.snapshot().savings.goals.first)
+                try await store.applySavings(.reserve(accountID: wage, amountFen: 250_000), to: second)
+            } else {
+                try await store.addWish(.init(name: "心愿", targetFen: 300_000))
+                let wish = try #require(try await store.snapshot().wishes.first)
+                try await store.adjustWish(wish, by: 300_000)
+            }
+            let request = UUID()
+            await #expect(throws: sameAccount ? SavingsError.insufficientBalance : .insufficientRoom) {
+                try await store.undoSavings(event, in: released, requestID: request)
+            }
+            let unchanged = try await store.snapshot()
+            #expect(unchanged.savings.goals.last == released)
+            if sameAccount {
+                let second = try #require(unchanged.savings.goals.first)
+                try await store.applySavings(
+                    .withdraw(accountID: wage, amountFen: 250_000, transferID: nil), to: second)
+            } else {
+                try await store.adjustWish(try #require(unchanged.wishes.first), by: -50_000)
+            }
+            try await store.undoSavings(event, in: released, requestID: request)
+            #expect(try await store.snapshot().savings.totalFen == 250_000)
+        }
+    }
+
+    @Test func missingSourceFundsStayAvailableForTheOriginalGoal() async throws {
+        try await withStore { store, wage, destination in
+            try await store.addAccount(name: "其他现金", kind: .cash, openingFen: 500_000)
+            try await store.addSavingsGoal(.init(name: "原目标"))
+            let first = try #require(try await store.snapshot().savings.goals.first)
+            try await store.applySavings(.reserve(accountID: wage, amountFen: 450_000), to: first)
+            let tx = try await store.record(
+                .init(kind: .transfer, amountFen: 500_000, accountID: wage, destinationID: destination))
+            try await store.addSavingsGoal(.init(name: "另一目标"))
+            let before = try await store.snapshot()
+            let next = try #require(before.savings.goals.first)
+            let original = try #require(before.savings.goals.last)
+            await #expect(throws: SavingsError.otherSavings) {
+                try await store.applySavings(.transfer(entryID: tx, amountFen: 50_001, movedFen: 0), to: next)
+            }
+            try await store.applySavings(.transfer(entryID: tx, amountFen: 50_000, movedFen: 0), to: next)
+            try await store.applySavings(.transfer(entryID: tx, amountFen: 450_000, movedFen: 450_000), to: original)
+            let after = try await store.snapshot()
+            #expect(after.savings.reservedFen(in: destination) == 500_000 && after.savings.reservedFen(in: wage) == 0)
+            #expect(after.plan.projection?.discretionaryFen == 500_000)
+        }
+    }
+
+    @Test func fullyReturnedFundsCanBeDetachedWithoutUnlockingANewDeduction() async throws {
+        try await withStore { store, wage, bank in
+            try await store.addSavingsGoal(.init(name: "原目标"))
+            let goal = try #require(try await store.snapshot().savings.goals.first)
+            let transfer = try await store.record(
+                .init(kind: .transfer, amountFen: 50_000, accountID: wage, destinationID: bank))
+            try await store.applySavings(.transfer(entryID: transfer, amountFen: 50_000, movedFen: 0), to: goal)
+            let funded = try #require(try await store.snapshot().savings.goals.first)
+            let back = try await store.record(
+                .init(kind: .transfer, amountFen: 50_000, accountID: bank, destinationID: wage))
+            try await store.applySavings(.withdraw(accountID: bank, amountFen: 50_000, transferID: back), to: funded)
+            let empty = try #require(try await store.snapshot().savings.goals.first)
+            try await store.undoSavings(try #require(empty.events.first), in: empty)
+            let restored = try await store.snapshot()
+            #expect(restored.savings.totalFen == 50_000 && restored.accounts.last?.balanceFen == 0)
+            let active = try #require(restored.savings.goals.first)
+            try await store.applySavings(.transfer(entryID: back, amountFen: 50_000, movedFen: 50_000), to: active)
+            let after = try await store.snapshot()
+            #expect(after.savings.goals.first?.positions == [wage: 50_000])
+            #expect(after.plan.projection?.discretionaryFen == 450_000)
+        }
+    }
+
+    @Test func repeatedLargeTransfersNeverOverflowAnIntermediateAccountSum() async throws {
+        try await withStore { store, wage, bank in
+            let amount: Int64 = 5_000_000_000_000_000_000
+            try await store.addAccount(name: "测试卡", kind: .bank, openingFen: amount)
+            try await store.addSavingsGoal(.init(name: "金额边界"))
+            let source = try #require(try await store.snapshot().accounts.last?.id)
+            for card in [source, wage] {
+                let first = try #require(try await store.snapshot().savings.goals.first)
+                let tx = try await store.record(
+                    .init(kind: .transfer, amountFen: amount, accountID: card, destinationID: bank))
+                try await store.applySavings(.transfer(entryID: tx, amountFen: amount, movedFen: 0), to: first)
+                let goal = try #require(try await store.snapshot().savings.goals.first)
+                try await store.applySavings(.withdraw(accountID: bank, amountFen: amount, transferID: nil), to: goal)
+                #expect(try await store.snapshot().savings.totalFen == 0)
+                if card == source {
+                    try await store.record(
+                        .init(kind: .transfer, amountFen: amount, accountID: bank, destinationID: wage))
+                }
+            }
+        }
+    }
+
     @Test func wishesAndSavingsCompeteForOneBudgetAndPayerGapsDoNotDeductTwice() async throws {
         try await withStore { store, wage, other in
             try await store.addSavingsGoal(.init(name: "储蓄", monthlyFen: 1_000))

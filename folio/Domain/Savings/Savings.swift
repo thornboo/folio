@@ -105,5 +105,5 @@ struct SavingsGoal: Identifiable, Equatable, Sendable {
 
 enum SavingsError: Error, Equatable {
     case invalidAmount, invalidName, invalidDate, invalidPlan, overTarget, insufficientRoom, insufficientBalance
-    case overReserved, invalidTransfer, allocationChanged, stale, linked, dependent
+    case overReserved, invalidTransfer, allocationChanged, otherSavings, stale, linked, dependent
 }

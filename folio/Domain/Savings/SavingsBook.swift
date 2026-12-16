@@ -40,6 +40,17 @@ struct SavingsBook: Sendable {
 
     func reservedFen(in accountID: String) -> Int64 { positions[accountID, default: 0] }
 
+    /// Keep enough of an outgoing transfer for money already earmarked for other goals.
+    /// If the original account can still cover them, the entire remainder is available.
+    static func transferLimit(
+        unassignedFen: Int64, source: LedgerAccount, reservedFen: Int64, goal: SavingsGoal
+    ) -> Int64 {
+        let existing = goal.positions[source.id, default: 0]
+        let others = max(0, reservedFen - existing)
+        let uncovered = max(0, others - source.availableToPayFen)
+        return min(unassignedFen, max(existing, unassignedFen - uncovered))
+    }
+
     /// Suggestions share one budget in creation order. They do not create reservations.
     func suggestionFen(for goal: SavingsGoal, in plan: CashPlan) -> Int64? {
         guard canSuggest, plan.gaps.isEmpty, var room = plan.projection?.availableToAllocateFen, room > 0 else {
