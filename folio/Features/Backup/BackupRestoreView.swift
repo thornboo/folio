@@ -102,6 +102,9 @@ struct BackupRestoreView: View {
                 }
             }.padding(.vertical, 3)
             LabeledContent("备份账本", value: "\(summary.accountCount) 个账户 · \(summary.entryCount) 笔交易")
+            if summary.savingsCount > 0 {
+                money("备份储蓄 · \(summary.savingsCount) 个目标", summary.savingsFen, id: "restore.savings")
+            }
             if summary.wishCount > 0 { LabeledContent("备份心愿", value: "\(summary.wishCount) 个") }
             if summary.importCount > 0 { LabeledContent("导入记录", value: "\(summary.importCount) 批") }
             money("可用现金", summary.cashFen, id: "restore.cash")
@@ -113,11 +116,18 @@ struct BackupRestoreView: View {
                     "当前账本",
                     value: "\(current.accounts.count + current.creditAccounts.count) 个账户 · \(current.entries.count) 笔交易"
                 )
+                if !current.savings.goals.isEmpty {
+                    money(
+                        "当前储蓄 · \(current.savings.goals.count) 个目标", current.savings.totalFen,
+                        id: "restore.originalSavings")
+                }
                 if !current.wishes.isEmpty { LabeledContent("当前心愿", value: "\(current.wishes.count) 个") }
                 money("当前可用现金", current.cashFen, id: "restore.originalCash")
                 if current.creditDebtFen != 0 { money("当前信用欠款", current.creditDebtFen, id: "restore.originalDebt") }
             }
-            if summary.accountCount == 0 && summary.entryCount == 0 && summary.wishCount == 0 {
+            if summary.accountCount == 0 && summary.entryCount == 0 && summary.wishCount == 0
+                && summary.savingsCount == 0
+            {
                 Label("这份备份中没有账户和交易。", systemImage: "exclamationmark.triangle")
                     .foregroundStyle(Color.planWarning)
             }

@@ -13,6 +13,7 @@ struct CashPlan: Sendable {
 
     var fixedPaymentsFen: Int64 { inputs.fixedPaymentsFen }
     var wishesFen: Int64 { inputs.wishesFen }
+    var savingsFen: Int64 { inputs.savingsFen }
     var livingCostFen: Int64? { inputs.remainingLivingCostFen }
     var dailyFen: Int64? { projection.map { max(0, $0.discretionaryFen) / Int64(window.days) } }
     var dueBills: [PlannedBill] { bills.filter { window.includes($0.dueOn) } }
@@ -21,7 +22,7 @@ struct CashPlan: Sendable {
     init(
         window: PlanningWindow, settings: PlanningSettings, cashFen: Int64?,
         accounts: [LedgerAccount] = [], bills: [PlannedBill] = [], payments: [CreditDue] = [],
-        debts: [SpendingPlan.Debt] = [], wishesFen: Int64 = 0, spentToday: Int64 = 0,
+        debts: [SpendingPlan.Debt] = [], wishesFen: Int64 = 0, savingsFen: Int64 = 0, spentToday: Int64 = 0,
         issue: PlanningError? = nil
     ) {
         self.window = window
@@ -32,7 +33,7 @@ struct CashPlan: Sendable {
         self.payments = payments
         var input = SpendingPlan(
             cashFen: cashFen, fixedPaymentsFen: 0, debts: debts,
-            emergencyFen: settings.emergencyFen, wishesFen: wishesFen)
+            emergencyFen: settings.emergencyFen, wishesFen: wishesFen, savingsFen: savingsFen)
         var gaps: [FundingGap] = []
         var problem = issue
         var result: SpendingPlan.Projection?

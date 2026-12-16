@@ -19,7 +19,9 @@ struct LedgerStore: Sendable {
         try LedgerStore(file: file)
     }
 
-    static let migrations = ["001_initial", "002_planning", "003_imports", "004_order_revisions", "005_wishlist"]
+    static let migrations = [
+        "001_initial", "002_planning", "003_imports", "004_order_revisions", "005_wishlist", "006_savings",
+    ]
 
     static func migrator() throws -> DatabaseMigrator {
         var migrator = DatabaseMigrator()
@@ -72,6 +74,17 @@ struct LedgerStore: Sendable {
                     "event_active_link", "link_source", "unlink_source", "protect_source", "retain_source_link",
                     "retain_evidence",
                 ]
+                if version >= 6 {
+                    required.formUnion([
+                        "savings_goals", "savings_events", "savings_by_transfer", "savings_by_goal",
+                        "v_savings_positions", "v_savings_transfers", "check_savings_event", "close_savings_event",
+                        "check_savings_undo", "retain_savings_event", "savings_target_guard",
+                        "protect_savings_transfer",
+                    ])
+                    _ = try db.makeStatement(
+                        sql: "SELECT monthly_minor,income_percent,paused,revision FROM savings_goals")
+                    _ = try db.makeStatement(sql: "SELECT reserved_minor FROM v_savings_positions")
+                }
                 if version >= 5 {
                     required.formUnion([
                         "goals", "goal_purchases", "active_goal_purchase", "one_wish_per_expense",

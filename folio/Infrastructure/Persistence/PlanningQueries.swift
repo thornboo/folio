@@ -2,10 +2,18 @@ import Foundation
 import GRDB
 
 extension PlanningQueries {
+    /// Both savings and wishes claim room from the same projection under the write lock.
+    static func plan(_ db: Database, today: String) throws -> CashPlan {
+        let cash = try Int64.fetchOne(db, sql: "SELECT cash_minor FROM v_available_cash")
+        return try plan(
+            db, today: today, cash: cash, accounts: LedgerStore.cashAccounts(db), entries: ManualJournal.entries(db))
+    }
+
     static func plan(
         _ db: Database, today: String, cash: Int64?, accounts: [LedgerAccount], entries: [LedgerEntry]
     ) throws -> CashPlan {
         guard var window = PlanningWindow(today: today, cadence: .rolling) else { throw PlanningError.invalidDate }
+        let savings = try Int64.fetchOne(db, sql: "SELECT sum(reserved_minor) FROM v_savings_positions") ?? 0
         var preferences = PlanningSettings()
         var bills: [PlannedBill] = []
         do {
@@ -27,11 +35,12 @@ extension PlanningQueries {
             let schedule = try obligations(db, window: window, protectCredit: preferences.reserveFutureCredit)
             return CashPlan(
                 window: window, settings: preferences, cashFen: cash, accounts: accounts,
-                bills: bills, payments: schedule.payments, debts: schedule.debts, wishesFen: wishes, spentToday: spent)
+                bills: bills, payments: schedule.payments, debts: schedule.debts, wishesFen: wishes,
+                savingsFen: savings, spentToday: spent)
         } catch {
             return CashPlan(
                 window: window, settings: preferences, cashFen: cash, accounts: accounts, bills: bills,
-                issue: error as? PlanningError ?? .unavailable)
+                savingsFen: savings, issue: error as? PlanningError ?? .unavailable)
         }
     }
 

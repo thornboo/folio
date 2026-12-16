@@ -67,6 +67,7 @@ extension ImportQueries {
                     SELECT 1 FROM source_links WHERE transaction_id=? AND unlinked_by IS NULL
                     UNION ALL SELECT 1 FROM cash_commitments WHERE settled_by=?
                     UNION ALL SELECT 1 FROM goal_purchases WHERE transaction_id=? AND unlinked_by IS NULL
+                    UNION ALL SELECT 1 FROM savings_events WHERE transaction_id=? AND unlinked_by IS NULL
                     UNION ALL SELECT 1 FROM installments WHERE id=? AND statement_id IS NOT NULL
                     UNION ALL SELECT 1 FROM transactions t WHERE t.related_id=? AND t.status='posted'
                         AND NOT EXISTS (SELECT 1 FROM transactions r WHERE r.related_id=t.id AND r.status='posted' AND r.kind='reversal')
@@ -74,7 +75,7 @@ extension ImportQueries {
                         WHERE p.transaction_id=? AND d.operation_id<>p.transaction_id
                     UNION ALL SELECT 1 FROM v_reserves WHERE plan_id=? AND reserved_minor<>0
                 )
-                """, arguments: [entryID, entryID, entryID, entryID, entryID, entryID, entryID]) == true
+                """, arguments: [entryID, entryID, entryID, entryID, entryID, entryID, entryID, entryID]) == true
     }
 }
 

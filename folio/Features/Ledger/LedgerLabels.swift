@@ -154,7 +154,28 @@ extension PlanningError: LocalizedError {
     }
 }
 
+extension SavingsError: LocalizedError {
+    var errorDescription: String? {
+        switch self {
+        case .invalidAmount: "请填写大于零的金额。"
+        case .invalidName: "请输入 1 至 80 个字的目标名称。"
+        case .invalidDate: "请核对目标日期。"
+        case .invalidPlan: "请设置每月固定金额，或填入 1 至 100 的整数百分比。"
+        case .overTarget: "储蓄余额不能超过目标金额。请调整金额或提高目标。"
+        case .insufficientRoom: "预留必要开支后，可分配的钱不够了。请核对资金计划。"
+        case .insufficientBalance: "这个账户可用于储蓄的余额不足，请核对账户和已有预留。"
+        case .overReserved: "取出金额超过了这个账户为当前目标存下的钱。"
+        case .invalidTransfer: "这笔转账已失效、已关联或可关联金额不足，请重新选择。"
+        case .allocationChanged: "原卡预留已变化，请重新核对转存和新增金额。"
+        case .stale: "储蓄目标已更新，请重新打开后核对。"
+        case .linked: "转账已关联储蓄，请先在「规划」的「储蓄」中撤销关联。"
+        case .dependent: "这笔钱已用于后续存取或超出目标，请先核对后续记录和目标金额。"
+        }
+    }
+}
+
 func messageForLedgerError(_ error: Error) -> String {
+    if let message = (error as? SavingsError)?.errorDescription { return message }
     if let message = (error as? WishError)?.errorDescription { return message }
     if let message = (error as? ImportError)?.errorDescription { return message }
     if error is SpendingPlan.Failure { return "金额超出可计算范围，请核对计划设置。" }

@@ -10,11 +10,15 @@ extension LedgerStore {
             let cash = try Int64.fetchOne(db, sql: "SELECT cash_minor FROM v_available_cash")
             let entries = try ManualJournal.entries(db)
             let expenses = try ManualJournal.spending(db, on: today)
+            let imports = try ImportQueries.inbox(db)
+            let savings = try SavingsQueries.book(
+                db, today: today, entries: entries, accounts: accounts, hasPending: !imports.pending.isEmpty)
             return LedgerSnapshot(
                 accounts: accounts, creditAccounts: try CreditQueries.accounts(db), entries: entries, cashFen: cash,
                 todayExpenseFen: expenses,
-                imports: try ImportQueries.inbox(db),
+                imports: imports,
                 wishes: try WishQueries.all(db),
+                savings: savings,
                 plan: try PlanningQueries.plan(db, today: today, cash: cash, accounts: accounts, entries: entries))
         }
     }
@@ -77,6 +81,10 @@ enum ManualJournal {
                    c.name AS category, undo.occurred_at AS reversed_at, item.statement_id,
                    bill.id AS bill_id, bill.name AS bill_name, bill.due_on AS bill_due,
                    g.id AS wish_id, g.name AS wish_name,
+                   CASE WHEN t.kind='transfer' THEN coalesce((
+                       SELECT sum(s.amount_minor) FROM savings_events s
+                       WHERE s.transaction_id=t.id AND s.unlinked_by IS NULL
+                   ),0) ELSE 0 END AS savings_linked,
                    t.related_id, \(returnedAmount) AS refunded_minor, t.business_day < src.known_from AS historical
             FROM transactions t
             JOIN operations o ON o.id = t.operation_id AND o.actor = 'user' AND o.action = 'record'
@@ -123,7 +131,8 @@ enum ManualJournal {
                     .init(id: $0, name: row["bill_name"], dueOn: row["bill_due"])
                 }, originalExpenseID: row["related_id"], refundedFen: row["refunded_minor"],
                 historical: row["historical"] ?? false,
-                linkedWish: (row["wish_id"] as String?).map { .init(id: $0, name: row["wish_name"]) })
+                linkedWish: (row["wish_id"] as String?).map { .init(id: $0, name: row["wish_name"]) },
+                savingsLinkedFen: row["savings_linked"])
         }
     }
 }

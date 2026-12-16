@@ -4,6 +4,61 @@ import Testing
 @testable import folio
 
 struct BackupLedgerRoundTripTests {
+    @Test func restoringMixedSavingsKeepsOneReserveAndAnUndoableTransferLink() async throws {
+        let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let source = try await LedgerStore.open(at: directory.appending(path: "source/ledger.sqlite"))
+        let bank = try await source.addAccount(name: "工资卡", kind: .bank, openingFen: 500_000)
+        let other = try await source.addAccount(name: "储蓄卡", kind: .bank, openingFen: 0)
+        try await source.savePlanning(.init(emergencyFen: 300_000, dailyFloorFen: 1000))
+        let draft = SavingsDraft(name: "长期储蓄", targetFen: 100_000, monthlyFen: 30_000, paused: true)
+        let id = try await source.addSavingsGoal(draft)
+        let empty = try #require(try await source.snapshot().savings.goals.first)
+        try await source.applySavings(.reserve(accountID: bank, amountFen: 50_000), to: empty)
+        let transfer = try await source.record(
+            .init(kind: .transfer, amountFen: 80_000, accountID: bank, destinationID: other))
+        let held = try #require(try await source.snapshot().savings.goals.first)
+        try await source.applySavings(.transfer(entryID: transfer, amountFen: 70_000, movedFen: 50_000), to: held)
+        let returned = try await source.record(
+            .init(kind: .transfer, amountFen: 10_000, accountID: other, destinationID: bank))
+        let saved = try #require(try await source.snapshot().savings.goals.first)
+        try await source.applySavings(.withdraw(accountID: other, amountFen: 10_000, transferID: returned), to: saved)
+        let password = UUID().uuidString
+        let data = try await LedgerBackup.export(source, password: password)
+        try await source.close()
+
+        let preview = try await LedgerBackup.preview(data, password: password)
+        #expect(preview.savingsCount == 1 && preview.savingsFen == 60_000)
+        #expect(preview.cashFen == 500_000 && preview.entryCount == 2)
+        let file = directory.appending(path: "destination/ledger.sqlite")
+        let destination = try await LedgerStore.open(at: file)
+        try await LedgerBackup.restore(
+            data, password: password, to: destination, recovery: RecoveryVault(ledgerFile: file))
+        try await destination.close()
+
+        let store = try await LedgerStore.open(at: file)
+        let restored = try await store.snapshot()
+        let goal = try #require(restored.savings.goals.first)
+        #expect(goal.id == id && goal.draft == draft && goal.positions == [other: 60_000])
+        #expect(restored.plan.projection?.discretionaryFen == 140_000 && restored.todayExpenseFen == 0)
+        let withdrawal = try #require(goal.events.first { $0.transferID == returned })
+        try await store.undoSavings(withdrawal, in: goal)
+        try await store.reverse(transactionID: returned)
+        let reopened = try await store.snapshot()
+        let funded = try #require(reopened.savings.goals.first)
+        #expect(funded.positions == [other: 70_000] && reopened.plan.projection?.discretionaryFen == 130_000)
+        let link = try #require(funded.events.first { $0.transferID == transfer })
+        #expect(link.movedFen == 50_000 && link.changeFen == 20_000)
+        try await store.undoSavings(link, in: funded)
+        try await store.reverse(transactionID: transfer)
+        let undone = try await store.snapshot()
+        #expect(undone.savings.goals.first?.positions[bank] == 50_000 && undone.cashFen == 500_000)
+        #expect(undone.plan.projection?.discretionaryFen == 150_000)
+        let corrected = try await LedgerBackup.export(store, password: password)
+        #expect(try await LedgerBackup.preview(corrected, password: password).savingsFen == 50_000)
+        try await store.close()
+    }
+
     @Test func restoringAndReopeningKeepsPaidDebtPlanningAndImportHistory() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }

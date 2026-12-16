@@ -194,6 +194,7 @@ extension LedgerStore {
             guard original.statementID == nil else { throw CreditError.billedPurchase }
             guard original.linkedBill == nil else { throw PlanningError.linkedExpense }
             guard original.linkedWish == nil else { throw WishError.linked }
+            guard original.savingsLinkedFen == 0 else { throw SavingsError.linked }
             let hasSources = try Bool.fetchOne(
                 db, sql: "SELECT EXISTS(SELECT 1 FROM source_links WHERE transaction_id = ? AND unlinked_by IS NULL)",
                 arguments: [original.id])
@@ -233,6 +234,7 @@ extension LedgerStore {
         }
         guard !original.isReversed else { throw LedgerError.alreadyReversed }
         guard original.refundedFen == 0 else { throw LedgerError.dependentRefund }
+        guard original.savingsLinkedFen == 0 else { throw SavingsError.linked }
         guard command.seconds >= Int64(original.occurredAt.timeIntervalSince1970) else {
             throw LedgerError.invalidDate
         }

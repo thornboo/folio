@@ -8,6 +8,8 @@ struct BackupSummary: Sendable, Equatable {
     let entryCount: Int
     let importCount: Int
     let wishCount: Int
+    let savingsCount: Int
+    let savingsFen: Int64
     let cashFen: Int64?
     let debtFen: Int64?
 
@@ -18,6 +20,8 @@ struct BackupSummary: Sendable, Equatable {
         entryCount = snapshot.entries.count
         importCount = snapshot.imports.batches.count
         wishCount = snapshot.wishes.count
+        savingsCount = snapshot.savings.goals.count
+        savingsFen = snapshot.savings.totalFen
         cashFen = snapshot.cashFen
         debtFen = snapshot.creditDebtFen
     }
@@ -124,8 +128,12 @@ enum LedgerBackup {
     private static func checkedSnapshot(_ store: LedgerStore) async throws -> LedgerSnapshot {
         let snapshot = try await store.snapshot()
         let accountIDs = snapshot.accounts.map(\.id) + snapshot.creditAccounts.map(\.id)
+        let savingsEventIDs = snapshot.savings.goals.flatMap { $0.events.map(\.id) }
         guard Set(accountIDs).count == accountIDs.count,
             Set(snapshot.wishes.map(\.id)).count == snapshot.wishes.count,
+            Set(snapshot.savings.goals.map(\.id)).count == snapshot.savings.goals.count,
+            Set(savingsEventIDs).count == savingsEventIDs.count,
+            snapshot.plan.savingsFen == snapshot.savings.totalFen,
             Set(snapshot.entries.map(\.id)).count == snapshot.entries.count
         else { throw BackupError.invalid }
         return snapshot

@@ -31,6 +31,7 @@ enum BackupValidation {
             if version >= 2 { try checkScheduleSize(db) }
             if version >= 3 { try checkImportLinks(db) }
             if version >= 5 { try checkWishLinks(db) }
+            if version >= 6 { try checkSavings(db) }
             return version
         }
     }
@@ -66,6 +67,42 @@ enum BackupValidation {
         guard actual == reference,
             try migrator.appliedIdentifiers(db) == Set(LedgerStore.migrations.prefix(version))
         else { throw BackupError.invalid }
+    }
+
+    // The staged snapshot replays every goal to verify moved amounts. Also check all links
+    // together since two valid goals could otherwise claim more than a single transfer.
+    private static func checkSavings(_ db: Database) throws {
+        let invalid = try Row.fetchOne(
+            db,
+            sql: """
+                SELECT 1 FROM savings_goals g JOIN operations o ON o.id=g.id
+                WHERE o.actor<>'user' OR o.action<>'plan'
+                UNION ALL
+                SELECT 1 FROM savings_events e
+                JOIN operations o ON o.id=e.operation_id
+                LEFT JOIN operations u ON u.undo_of=e.operation_id
+                LEFT JOIN transactions j ON j.id=e.transaction_id
+                JOIN accounts a ON a.id=e.account_id
+                WHERE o.actor<>'user' OR o.action<>CASE e.kind
+                        WHEN 'reserve' THEN 'reserve' WHEN 'withdraw' THEN 'release' ELSE 'plan' END
+                    OR u.id IS NOT e.unlinked_by OR u.actor<>'user'
+                    OR j.kind<>'transfer' OR j.business_day>e.business_day
+                    OR a.is_spendable<>1 OR a.known_from IS NULL OR e.business_day<a.known_from
+                    OR (e.unlinked_by IS NULL AND a.archived_at IS NOT NULL)
+                UNION ALL
+                SELECT 1 FROM savings_events e
+                LEFT JOIN v_savings_transfers t ON t.transaction_id=e.transaction_id
+                    AND t.account_id=e.account_id AND t.destination_id=e.destination_id
+                WHERE e.transaction_id IS NOT NULL AND e.unlinked_by IS NULL
+                GROUP BY e.transaction_id
+                HAVING count(t.transaction_id)<>count(*) OR sum(e.amount_minor)>max(t.amount_minor)
+                UNION ALL
+                SELECT 1 FROM v_savings_positions p JOIN savings_goals g ON g.id=p.goal_id
+                GROUP BY p.goal_id
+                HAVING min(p.reserved_minor)<0 OR sum(p.reserved_minor)>g.target_minor
+                LIMIT 1
+                """)
+        guard invalid == nil else { throw BackupError.invalid }
     }
 
     private static func checkWishLinks(_ db: Database) throws {

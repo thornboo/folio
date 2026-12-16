@@ -79,7 +79,7 @@ extension LedgerStore {
             if amountFen > 0 {
                 guard wish.status != .paused else { throw WishError.paused }
                 guard amountFen <= wish.remainingFen else { throw WishError.overTarget }
-                let plan = try WishQueries.plan(db, today: command.day)
+                let plan = try PlanningQueries.plan(db, today: command.day)
                 guard plan.projection != nil else { throw WishError.noProjection }
                 guard amountFen <= wish.maximumAddition(in: plan) else { throw WishError.insufficientRoom }
             } else if -amountFen > wish.reservedFen {

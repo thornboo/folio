@@ -13,7 +13,7 @@ extension LedgerStore {
                     action: proposal.releasing ? "release" : "reserve")
             else { return }
             let latest = try WishAllocation(
-                wishes: WishQueries.all(db, history: false), plan: WishQueries.plan(db, today: command.day),
+                wishes: WishQueries.all(db, history: false), plan: PlanningQueries.plan(db, today: command.day),
                 hasPending: !ImportQueries.inbox(db).pending.isEmpty, limitFen: proposal.totalFen)
             guard latest == proposal else { throw WishError.allocationChanged }
             for line in proposal.lines {

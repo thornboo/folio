@@ -49,6 +49,7 @@ struct SpendingPlan: Sendable {
     var debts: [Debt] = []
     var emergencyFen: Int64 = 0
     var wishesFen: Int64 = 0
+    var savingsFen: Int64 = 0
     var remainingLivingCostFen: Int64?
 
     func project() throws -> Projection {
@@ -68,7 +69,8 @@ struct SpendingPlan: Sendable {
             extra = try sumFen(extra, coverage.extra)
         }
         let commitments = try sumFen(fixedPaymentsFen, due)
-        let protected = try sumFen(commitments, extra, emergencyFen, wishesFen)
+        // Transfers only move cash between accounts. Protect the outstanding savings balance once.
+        let protected = try sumFen(commitments, extra, emergencyFen, wishesFen, savingsFen)
         let (discretionary, overflow) = cashFen.subtractingReportingOverflow(protected)
         guard !overflow else { throw Failure.amountOverflow }
         return Projection(

@@ -50,6 +50,11 @@ struct LedgerEntry: Identifiable, Sendable {
     let refundedFen: Int64
     let historical: Bool
     var linkedWish: WishLink?
+    var savingsLinkedFen: Int64 = 0
+
+    var unassignedTransferFen: Int64 {
+        kind == .transfer && !isReversed && !historical ? max(0, amountFen - savingsLinkedFen) : 0
+    }
 
     var kind: EntryKind { draft.kind }
     var amountFen: Int64 { draft.amountFen }
@@ -69,6 +74,7 @@ struct LedgerEntry: Identifiable, Sendable {
             && statementID == nil
             && linkedBill == nil
             && linkedWish == nil
+            && savingsLinkedFen == 0
             && sources.isEmpty
     }
 
@@ -86,6 +92,7 @@ struct LedgerSnapshot: Sendable {
     let todayExpenseFen: Int64
     let imports: ImportInbox
     let wishes: [Wish]
+    let savings: SavingsBook
     let plan: CashPlan
 
     var isEmpty: Bool { accounts.isEmpty && creditAccounts.isEmpty }

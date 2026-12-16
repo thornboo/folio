@@ -56,11 +56,4 @@ enum WishQueries {
             latest.status == wish.status, latest.purchaseID == wish.purchaseID
         else { throw WishError.stale }
     }
-
-    /// Repeat the projection inside the same write transaction that spends its room.
-    static func plan(_ db: Database, today: String) throws -> CashPlan {
-        let cash = try Int64.fetchOne(db, sql: "SELECT cash_minor FROM v_available_cash")
-        return try PlanningQueries.plan(
-            db, today: today, cash: cash, accounts: LedgerStore.cashAccounts(db), entries: ManualJournal.entries(db))
-    }
 }

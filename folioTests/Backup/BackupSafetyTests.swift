@@ -25,6 +25,13 @@ struct BackupSafetyTests {
         try BackupCipher.seal(Data(count: 8) + Data(contentsOf: file), password: password)
     }
 
+    // Build an inconsistent image while preserving the exact expected schema.
+    private func skipping(_ trigger: String, _ update: String) throws -> String {
+        let definition = try TestDatabase().text(
+            "SELECT sql FROM sqlite_schema WHERE type='trigger' AND name='\(trigger)'")
+        return "DROP TRIGGER \(trigger); \(update); \(definition);"
+    }
+
     @Test func fileReadIsBoundedAndNeverExportsRawNames() async throws {
         try await withFolder { folder in
             let ledger = folder.appending(path: "ledger.sqlite")
@@ -79,6 +86,60 @@ struct BackupSafetyTests {
             await #expect(throws: BackupError.invalid) {
                 try await LedgerBackup.preview(tampered, password: password)
             }
+        }
+    }
+
+    @Test func savingsLinksMustMatchTheTransferDirectionAndCombinedAmount() async throws {
+        try await withFolder { folder in
+            let file = folder.appending(path: "ledger.sqlite")
+            let store = try await LedgerStore.open(at: file)
+            let bank = try await store.addAccount(name: "工资卡", kind: .bank, openingFen: 500_000)
+            let other = try await store.addAccount(name: "储蓄卡", kind: .bank, openingFen: 0)
+            try await store.savePlanning(.init(dailyFloorFen: 1000))
+            for name in ["旅行", "长期储蓄"] {
+                let id = try await store.addSavingsGoal(.init(name: name))
+                let state = try await store.snapshot()
+                let goal = try #require(state.savings.goals.first { $0.id == id })
+                try await store.applySavings(.reserve(accountID: bank, amountFen: 10_000), to: goal)
+            }
+            let transfer = try await store.record(
+                .init(kind: .transfer, amountFen: 80_000, accountID: bank, destinationID: other))
+            for goal in try await store.snapshot().savings.goals {
+                try await store.applySavings(
+                    .transfer(entryID: transfer, amountFen: 35_000, movedFen: 10_000), to: goal)
+            }
+            let original = try await LedgerBackup.export(store, password: password)
+            let image = try BackupCipher.open(original, password: password).dropFirst(8)
+            let staging = folder.appending(path: "staging.sqlite")
+            let vault = RecoveryVault(ledgerFile: file)
+            let mutations = [
+                // Each link still fits by itself after reducing the transfer from 800 to 600 yuan.
+                try skipping(
+                    "line_update_guard",
+                    "UPDATE postings SET amount_minor=amount_minor/4*3 WHERE transaction_id='\(transfer)'"),
+                try skipping(
+                    "line_update_guard",
+                    "UPDATE postings SET amount_minor=-amount_minor WHERE transaction_id='\(transfer)'"),
+                // Leaving the original reserve in place would count the same money twice.
+                try skipping("close_savings_event", "UPDATE savings_events SET moved_minor=0 WHERE kind='transfer'"),
+                try skipping(
+                    "close_savings_event", "UPDATE savings_events SET moved_minor=amount_minor WHERE kind='transfer'"),
+                """
+                INSERT INTO operations(id,actor,action,created_at,undo_of)
+                SELECT 'unpaired','user','undo',1,operation_id FROM savings_events LIMIT 1;
+                """,
+            ]
+            for sql in mutations {
+                try image.write(to: staging)
+                try execute(sql, in: staging)
+                let tampered = try encryptDatabase(staging)
+                await #expect(throws: BackupError.invalid) {
+                    try await LedgerBackup.restore(tampered, password: password, to: store, recovery: vault)
+                }
+            }
+            #expect(try vault.copies().isEmpty)
+            #expect(try await store.snapshot().savings.totalFen == 70_000)
+            try await store.close()
         }
     }
 
@@ -143,6 +204,13 @@ struct BackupSafetyTests {
                 ),
                 (
                     """
+                    INSERT INTO operations(id,actor,action,created_at)
+                    VALUES ('é','user','plan',1),('e\u{301}','user','plan',1);
+                    INSERT INTO savings_goals(id,name) VALUES ('é','旅行'),('e\u{301}','长期储蓄');
+                    """, .invalid
+                ),
+                (
+                    """
                     INSERT INTO cash_commitments(id,name,direction,due_on,amount_minor,monthly_day)
                     VALUES ('1','A','out','0001-01-01',1,1),('2','B','out','0001-01-01',1,1),('3','C','out','0001-01-01',1,1)
                     """, .invalid
@@ -167,16 +235,8 @@ struct BackupSafetyTests {
                     .invalid
                 ),
                 (
-                    """
-                    DROP TRIGGER line_update_guard;
-                    UPDATE postings SET amount_minor=100 WHERE amount_minor>0;
-                    CREATE TRIGGER line_update_guard BEFORE UPDATE ON postings
-                    WHEN OLD.id <> NEW.id
-                      OR EXISTS (SELECT 1 FROM transactions WHERE id IN (OLD.transaction_id, NEW.transaction_id) AND status = 'posted')
-                    BEGIN
-                        SELECT RAISE(ABORT, 'cannot edit or reparent a posted line');
-                    END;
-                    """, .invalid
+                    try skipping("line_update_guard", "UPDATE postings SET amount_minor=100 WHERE amount_minor>0"),
+                    .invalid
                 ),
             ]
             for (sql, error) in mutations {
@@ -297,10 +357,31 @@ struct BackupSafetyTests {
                             WHERE direction = 'out' AND settled_by IS NOT NULL;
                         """, in: file)
                 }
+                if name == "005_wishlist" {
+                    try execute(
+                        """
+                        INSERT INTO goals(id,name,target_minor,status) VALUES ('book','图书',8000,'saving');
+                        INSERT INTO operations(id,actor,action,created_at) VALUES ('hold','user','reserve',1);
+                        INSERT INTO reserve_events(id,operation_id,purpose,goal_id,amount_minor)
+                        VALUES ('original','hold','goal','book',2000);
+                        """, in: file)
+                }
                 let original = try Data(contentsOf: file)
                 let encrypted = try encryptDatabase(file)
                 let summary = try await LedgerBackup.preview(encrypted, password: password)
                 #expect(summary.accountCount == 1 && summary.version == index + 1)
+                #expect(summary.savingsCount == 0 && summary.savingsFen == 0)
+                if name == "005_wishlist" {
+                    let destination = folder.appending(path: "live.sqlite")
+                    let store = try await LedgerStore.open(at: destination)
+                    try await LedgerBackup.restore(
+                        encrypted, password: password, to: store, recovery: RecoveryVault(ledgerFile: destination))
+                    let restored = try await store.snapshot()
+                    #expect(restored.accounts.map(\.id) == ["a"])
+                    #expect(restored.wishes.first?.reservedFen == 2000 && restored.plan.wishesFen == 2000)
+                    #expect(restored.savings.goals.isEmpty && restored.plan.savingsFen == 0)
+                    try await store.close()
+                }
                 #expect(try Data(contentsOf: file) == original)
             }
         }
