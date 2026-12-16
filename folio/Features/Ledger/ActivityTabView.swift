@@ -115,6 +115,7 @@ struct ActivityTabView: View {
                 }
 
                 if search.isEmpty {
+                    AgentReviewEntry(demo: false, pending: hidden ? 0 : snapshot.imports.pending.count) { push(.agent) }
                     monthlySummaryCard
                 }
 

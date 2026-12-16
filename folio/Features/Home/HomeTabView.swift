@@ -75,6 +75,8 @@ struct OnboardingHomeView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("home.wishes")
+
+                AgentReviewEntry(demo: true) { push(.agentDemo) }
             }
             .frame(maxWidth: 640)
             .padding(.horizontal, 16)

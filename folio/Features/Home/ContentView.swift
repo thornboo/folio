@@ -6,6 +6,8 @@ enum LedgerDestination: Hashable {
     case wishlist
     case wish(String)
     case imports
+    case agent
+    case agentDemo
     case backup
     case settings
     case smallSpending(String?)
@@ -63,6 +65,8 @@ enum LedgerSheet: Identifiable {
 
 struct ContentView: View {
     let snapshot: LedgerSnapshot
+    @Environment(LedgerSession.self) private var session
+    @Environment(\.scenePhase) private var phase
     @AppStorage("maskAmounts") private var hidden = false
     @AppStorage("smallExpenseLimitFen") private var smallLimit = SmallSpending.defaultLimit
 
@@ -73,6 +77,24 @@ struct ContentView: View {
     @State private var activityPath: [LedgerDestination] = []
     @State private var planPath: [LedgerDestination] = []
     @State private var walletPath: [LedgerDestination] = []
+    @State private var retry = 0
+    @State private var lastRetry = 0
+
+    private struct ReviewRequest: Equatable {
+        let revision: UUID
+        let limit: Int
+        let manual: Bool
+        let retry: Int
+    }
+
+    private var reviewRequest: ReviewRequest? {
+        guard phase == .active, !hidden, !session.saving, !snapshot.isEmpty,
+            activityPath.last != .agentDemo
+        else { return nil }
+        let manual = activityPath.last == .agent
+        guard manual || snapshot.imports.batches.contains(where: { !$0.undone }) else { return nil }
+        return ReviewRequest(revision: snapshot.revision, limit: smallLimit, manual: manual, retry: retry)
+    }
 
     var body: some View {
         Group {
@@ -89,6 +111,23 @@ struct ContentView: View {
                 }
             } else {
                 nativeTabView
+            }
+        }
+        .task(id: reviewRequest) {
+            guard !Task.isCancelled else { return }
+            guard let request = reviewRequest else {
+                session.agent.clear()
+                return
+            }
+            do {
+                let workspace = try session.reviewWorkspace(for: request.revision)
+                let restart = request.manual && lastRetry != request.retry
+                lastRetry = request.retry
+                await session.agent.run(
+                    .ledger(snapshot, workspace, includingHistory: request.manual),
+                    limitFen: Int64(request.limit), restart: restart)
+            } catch {
+                session.agent.unavailable()
             }
         }
         .sheet(item: $route) { selection in
@@ -179,6 +218,15 @@ struct ContentView: View {
             }
         case .imports:
             ImportCenter(snapshot: snapshot, hidden: $hidden)
+        case .agent:
+            AmountVisibilityGate {
+                AgentReviewView(
+                    agent: session.agent, liveRevision: snapshot.revision, retry: { retry += 1 },
+                    demo: { path.wrappedValue.append(.agentDemo) }
+                )
+            }
+        case .agentDemo:
+            AmountVisibilityGate { AgentDemoView() }
         case .backup:
             BackupCenter(snapshot: snapshot)
         case .settings:
