@@ -248,6 +248,8 @@ struct EntryDetail: View {
     let entry: LedgerEntry
     let hidden: Bool
     let sources: [ImportEvidence]
+    let snapshot: LedgerSnapshot
+    let onOpenSavings: ((String?) -> Void)?
     var onEdit: ((Bool) -> Void)? = nil
 
     @State private var confirming = false
@@ -338,6 +340,11 @@ struct EntryDetail: View {
                         }
                     }
 
+                    if entry.kind == .transfer && !entry.isReversed && !entry.historical, let onOpenSavings {
+                        SavingsTransferSection(
+                            entry: entry, snapshot: snapshot, hidden: hidden, onOpenSavings: onOpenSavings)
+                    }
+
                     if !sources.isEmpty {
                         FolioCard(padding: 16) {
                             VStack(alignment: .leading, spacing: 12) {
@@ -399,7 +406,7 @@ struct EntryDetail: View {
                             .font(.footnote).foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, 6)
-                    } else if !entry.isReversed {
+                    } else if !entry.isReversed && entry.savingsLinkedFen == 0 {
                         Button(role: .destructive) {
                             confirming = true
                         } label: {

@@ -1,0 +1,302 @@
+import SwiftUI
+
+struct SavingsMoneyEditor: View {
+    enum Mode: String {
+        case reserve = "原卡预留"
+        case transfer = "关联已有转账"
+        case withdraw = "取出储蓄"
+
+        var saveTitle: String {
+            switch self {
+            case .reserve: "确认预留"
+            case .transfer: "确认关联"
+            case .withdraw: "确认取出"
+            }
+        }
+    }
+
+    let goal: SavingsGoal
+    let snapshot: LedgerSnapshot
+    let mode: Mode
+    private let accounts: [LedgerAccount]
+    private let transfers: [LedgerEntry]
+    private let fixedTransfer: Bool
+    @State private var accountID: String
+    @State private var transferID = ""
+    @State private var amount: String
+    @State private var request = UUID()
+
+    init(
+        goal: SavingsGoal, snapshot: LedgerSnapshot, mode: Mode, initialFen: Int64? = nil,
+        entry: LedgerEntry? = nil
+    ) {
+        self.goal = goal
+        self.snapshot = snapshot
+        self.mode = mode
+        accounts = snapshot.accounts.filter { mode != .withdraw || goal.positions[$0.id] != nil }
+        fixedTransfer = entry != nil
+        transfers = entry.map { [$0] } ?? (mode == .reserve ? [] : snapshot.savings.transfers(for: goal, in: snapshot))
+        let preferred = accounts.first {
+            mode == .withdraw || $0.availableToPayFen - snapshot.savings.reservedFen(in: $0.id) >= (initialFen ?? 1)
+        }
+        _accountID = State(initialValue: entry?.draft.accountID ?? (preferred ?? accounts.first)?.id ?? "")
+        _transferID = State(initialValue: entry?.id ?? "")
+        _amount = State(initialValue: initialFen.map(Yuan.input) ?? "")
+    }
+
+    private var options: [LedgerEntry] {
+        mode == .withdraw ? transfers.filter { $0.draft.accountID == accountID } : transfers
+    }
+
+    private var transfer: LedgerEntry? { options.first { $0.id == transferID } }
+
+    private var existing: Int64 {
+        let source = mode == .transfer ? transfer?.draft.accountID : accountID
+        return source.flatMap { goal.positions[$0] } ?? 0
+    }
+
+    private var accountRoom: Int64 {
+        let destination = mode == .transfer ? transfer?.draft.destinationID : accountID
+        guard let account = accounts.first(where: { $0.id == destination }) else { return 0 }
+        return max(0, account.availableToPayFen - snapshot.savings.reservedFen(in: account.id))
+    }
+
+    private var transferLimit: Int64 {
+        guard let transfer, let source = snapshot.accounts.first(where: { $0.id == transfer.draft.accountID }) else {
+            return 0
+        }
+        return SavingsBook.transferLimit(
+            unassignedFen: transfer.unassignedTransferFen, source: source,
+            reservedFen: snapshot.savings.reservedFen(in: source.id), goal: goal)
+    }
+
+    private var maximum: Int64 {
+        switch mode {
+        case .withdraw:
+            return min(existing, transfer?.unassignedTransferFen ?? existing)
+        case .reserve:
+            return min(accountRoom, goal.maximumAddition(in: snapshot.plan))
+        case .transfer:
+            let room = min(accountRoom, transferLimit)
+            let moved = min(room, existing)
+            return moved + min(room - moved, goal.maximumAddition(in: snapshot.plan))
+        }
+    }
+
+    private var validAmount: Int64? {
+        guard let value = Yuan.parse(amount), value > 0, value <= maximum else { return nil }
+        return value
+    }
+
+    var body: some View {
+        LedgerForm(title: mode.rawValue, canSave: validAmount != nil, saveTitle: mode.saveTitle) {
+            Section {
+                if mode != .transfer && !fixedTransfer {
+                    Picker(mode == .reserve ? "存放账户" : "从哪里取出", selection: $accountID) {
+                        ForEach(accounts) { Text($0.name).tag($0.id) }
+                    }
+                    .accessibilityIdentifier("savings.account")
+                    .onChange(of: accountID) { transferID = "" }
+                }
+                if mode != .reserve {
+                    transferPicker
+                        .onChange(of: transferID, initial: true) {
+                            guard transfer != nil else { return }
+                            let value = mode == .transfer && existing > 0 ? min(existing, maximum) : maximum
+                            amount = value > 0 ? Yuan.input(value) : ""
+                        }
+                }
+            } header: {
+                Text(goal.draft.name)
+            } footer: {
+                Text(instructions)
+            }
+            if mode != .transfer || transfer != nil {
+                Section {
+                    AmountInput(text: $amount, id: "savings.amount")
+                    HStack {
+                        Text("最多 \(Yuan.format(maximum))").font(.subheadline).foregroundStyle(.secondary)
+                        Spacer()
+                        Button("全部") { amount = Yuan.input(maximum) }
+                            .accessibilityIdentifier("savings.maximum")
+                            .disabled(maximum == 0)
+                    }
+                } header: {
+                    Text(mode == .transfer ? "本次关联金额" : (mode == .reserve ? "预留金额" : "取出金额"))
+                } footer: {
+                    if let note = amountNote {
+                        Text(note).foregroundStyle(FolioTheme.warning)
+                    }
+                }
+                if let value = validAmount { preview(value) }
+            }
+        } save: { store in
+            guard let value = validAmount else { throw SavingsError.invalidAmount }
+            let movement: SavingsMovement
+            switch mode {
+            case .reserve: movement = .reserve(accountID: accountID, amountFen: value)
+            case .transfer:
+                guard let transfer else { throw SavingsError.invalidTransfer }
+                movement = .transfer(entryID: transfer.id, amountFen: value, movedFen: min(existing, value))
+            case .withdraw: movement = .withdraw(accountID: accountID, amountFen: value, transferID: transfer?.id)
+            }
+            try await store.applySavings(movement, to: goal, requestID: request)
+        }
+    }
+
+    @ViewBuilder
+    private var transferPicker: some View {
+        if fixedTransfer, let transfer {
+            SavingsTransferLabel(entry: transfer)
+        } else if options.isEmpty {
+            Text(mode == .transfer ? "暂无可关联的转账" : "该账户暂无可关联的转回流水")
+                .foregroundStyle(.secondary)
+        } else {
+            NavigationLink {
+                SavingsTransferPicker(entries: options, withdrawal: mode == .withdraw, selectedID: $transferID)
+            } label: {
+                if let transfer {
+                    SavingsTransferLabel(entry: transfer)
+                } else {
+                    LabeledContent(
+                        mode == .transfer ? "转账流水" : "转回流水（选填）", value: mode == .transfer ? "请选择" : "不关联")
+                }
+            }
+            .accessibilityIdentifier("savings.pickTransfer")
+        }
+    }
+
+    private var instructions: String {
+        switch mode {
+        case .reserve:
+            "钱留在原账户，预留金额会从可支配金额中扣除。"
+        case .transfer:
+            if transfer != nil {
+                "优先转存本目标在转出账户的已有预留，超出的部分才算新增储蓄。"
+            } else if options.isEmpty {
+                "请先在账本中记录或导入一次账户间转账。已关联本目标的流水可在存取记录中核对。"
+            } else {
+                "请选择已经记过的转账，可只关联其中一部分。"
+            }
+        case .withdraw:
+            "取出会恢复可支配金额，不计入收入。若钱已转回，选取对应流水即可。"
+        }
+    }
+
+    private var amountNote: String? {
+        if mode == .transfer, let transfer, transferLimit < transfer.unassignedTransferFen {
+            return SavingsError.otherSavings.errorDescription
+        }
+        if maximum == 0 {
+            if accountRoom == 0 && mode != .withdraw { return "该账户可用于储蓄的余额不足，请核对账户和已有预留。" }
+            if goal.reservedFen == goal.draft.targetFen { return "已达成目标，可先调整目标金额。" }
+            return "没有可新增的储蓄额度，请核对资金计划。"
+        }
+        if let value = Yuan.parse(amount), value <= 0 || value > maximum {
+            return "请填写大于零且不超过 \(Yuan.format(maximum)) 的金额。"
+        }
+        return nil
+    }
+
+    private func preview(_ value: Int64) -> some View {
+        let moved = mode == .transfer ? min(existing, value) : 0
+        let change = mode == .withdraw ? -value : value - moved
+        return Section {
+            if let plan = snapshot.plan.projection {
+                LabeledContent("操作后可支配", value: Yuan.format(plan.discretionaryFen - change))
+                    .fontWeight(.semibold).accessibilityIdentifier("savings.after")
+            }
+            if let transfer {
+                if mode == .transfer {
+                    LabeledContent("已有预留转存", value: Yuan.format(moved)).accessibilityIdentifier("savings.moved")
+                    LabeledContent("新增储蓄", value: Yuan.format(change)).accessibilityIdentifier("savings.added")
+                }
+                if value < transfer.unassignedTransferFen {
+                    LabeledContent("保留普通转账", value: Yuan.format(transfer.unassignedTransferFen - value))
+                        .accessibilityIdentifier("savings.remainder")
+                }
+            }
+            LabeledContent("操作后已存", value: Yuan.format(goal.reservedFen + change))
+        } header: {
+            Text("确认变化")
+        } footer: {
+            if change == 0 {
+                Text("仅更新存放账户，可支配金额不变。")
+            } else if let plan = snapshot.plan.projection {
+                let direction = change > 0 ? "减少" : "增加"
+                Text("当前可支配 \(Yuan.format(plan.discretionaryFen))，本次\(direction) \(Yuan.format(abs(change)))。")
+                if change > 0 && snapshot.plan.livingCostFen == nil {
+                    Text("尚未设置基本生活费，请为日常开销留足余量。")
+                }
+            } else {
+                Text("只更新账本中的储蓄记录，不会操作银行卡。")
+            }
+        }
+    }
+}
+
+private struct SavingsTransferPicker: View {
+    let entries: [LedgerEntry]
+    let withdrawal: Bool
+    @Binding var selectedID: String
+    @Environment(\.dismiss) private var dismiss
+    @State private var search = ""
+
+    private var filtered: [LedgerEntry] {
+        guard !search.isEmpty else { return entries }
+        return entries.filter {
+            [$0.subtitle, $0.memo ?? "", $0.businessDay, Yuan.input($0.amountFen)]
+                .contains { $0.localizedCaseInsensitiveContains(search) }
+        }
+    }
+
+    var body: some View {
+        List {
+            if withdrawal {
+                Button("不关联转回流水") { select("") }.accessibilityIdentifier("savings.noTransfer")
+            }
+            ForEach(filtered) { entry in
+                Button {
+                    select(entry.id)
+                } label: {
+                    HStack {
+                        SavingsTransferLabel(entry: entry)
+                        Spacer()
+                        if selectedID == entry.id { Image(systemName: "checkmark").foregroundStyle(FolioTheme.accent) }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("savings.candidate.\(entry.id)")
+            }
+            if filtered.isEmpty { Text("没有符合条件的转账").foregroundStyle(.secondary) }
+        }
+        .navigationTitle(withdrawal ? "选择转回流水" : "选择已有转账")
+        .navigationBarTitleDisplayMode(.inline)
+        .searchable(text: $search, prompt: "搜索账户、金额、日期或备注")
+    }
+
+    private func select(_ id: String) {
+        selectedID = id
+        dismiss()
+    }
+}
+
+private struct SavingsTransferLabel: View {
+    let entry: LedgerEntry
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(entry.subtitle).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
+            Text("\(entry.localTimeLabel) · \(Yuan.format(entry.amountFen))")
+                .font(.footnote).foregroundStyle(.secondary)
+            if let memo = entry.memo { Text(memo).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
+            if entry.savingsLinkedFen > 0 {
+                Text("还可关联 \(Yuan.format(entry.unassignedTransferFen))")
+                    .font(.caption.weight(.medium)).foregroundStyle(FolioTheme.accent)
+            }
+        }
+        .padding(.vertical, 3)
+        .privacySensitive()
+    }
+}

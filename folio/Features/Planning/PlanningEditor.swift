@@ -105,7 +105,7 @@ struct PlanningEditor: View {
             } header: {
                 Text("基本生活费")
             } footer: {
-                Text("用于估算留足日常吃行后，还能额外给心愿单安排多少钱。")
+                Text("留足日常吃行后，再估算还有多少钱可以分给储蓄和心愿。")
             }
         } save: { store in
             guard let settings else { throw PlanningError.invalidAmount }

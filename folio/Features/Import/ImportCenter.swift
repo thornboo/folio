@@ -282,7 +282,7 @@ private struct ImportBatchCard: View {
                 VStack(alignment: .leading, spacing: 8) {
                     FolioDivider(inset: 0).padding(.vertical, 4)
                     if batch.undone {
-                        Text(batch.retained > 0 ? "保留了 \(batch.retained) 笔已有其他来源或已核销的账单。" : "这批导入已撤销。")
+                        Text(batch.retained > 0 ? "保留了 \(batch.retained) 笔已有其他来源、已关联储蓄或已核销的账单。" : "这批导入已撤销。")
                             .font(.caption).foregroundStyle(.secondary)
                     } else {
                         LabeledContent("已入账", value: "\(batch.added) 笔").font(.caption)
@@ -306,7 +306,7 @@ private struct ImportBatchCard: View {
                                 }
                                 Button("取消", role: .cancel) {}
                             } message: {
-                                Text("撤销本批独立新增的账单，已出账或已有其他来源关联的记录会保留。")
+                                Text("撤销本批独立新增的账单，已出账、已关联储蓄或已有其他来源的记录会保留。")
                             }
                     }
                 }

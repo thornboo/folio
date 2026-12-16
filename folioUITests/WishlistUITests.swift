@@ -11,7 +11,9 @@ final class WishlistUITests: LedgerAppTests {
 
     private func openWishes(_ app: XCUIApplication) {
         openTab("tab.plan", in: app)
-        let seg = app.segmentedControls["plan.segment"].buttons.element(boundBy: 1)
+        let seg = app.segmentedControls["plan.segment"].buttons.matching(
+            NSPredicate(format: "label BEGINSWITH %@", "心愿单")
+        ).firstMatch
         tap(seg)
         XCTAssertTrue(app.buttons["wishes.add"].waitForExistence(timeout: 6))
     }

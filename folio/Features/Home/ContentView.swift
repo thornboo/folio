@@ -2,6 +2,7 @@ import SwiftUI
 
 enum LedgerDestination: Hashable {
     case plan
+    case savingsGoal(String)
     case wishlist
     case wish(String)
     case imports
@@ -15,6 +16,7 @@ enum LedgerDestination: Hashable {
 
 enum PlanSegment: String, CaseIterable, Hashable {
     case budget = "资金计划"
+    case savings = "储蓄"
     case wishes = "心愿单"
 }
 
@@ -183,6 +185,10 @@ struct ContentView: View {
             SettingsView(snapshot: snapshot, hidden: $hidden, smallLimit: $smallLimit) { route = $0 }
         case .wishlist:
             WishlistView(snapshot: snapshot, hidden: $hidden)
+        case .savingsGoal(let id):
+            if let goal = snapshot.savings.goals.first(where: { $0.id == id }) {
+                SavingsGoalDetail(goal: goal, snapshot: snapshot, hidden: $hidden) { route = .detail($0) }
+            }
         case .wish(let id):
             if let wish = snapshot.wishes.first(where: { $0.id == id }) {
                 WishDetail(wish: wish, snapshot: snapshot, hidden: $hidden) { route = .detail($0) }
@@ -253,10 +259,17 @@ struct ContentView: View {
             if let card = credit(id), let bill = card.statements.first(where: { $0.id == statementID }) {
                 RepaymentEditor(card: card, bill: bill, accounts: snapshot.accounts)
             }
-        case .detail(let entry):
+        case .detail(let original):
+            let entry = snapshot.entries.first { $0.id == original.id } ?? original
             let sources = snapshot.imports.linked[entry.id] ?? []
             EntryDetail(
-                entry: entry, hidden: hidden, sources: sources,
+                entry: entry, hidden: hidden, sources: sources, snapshot: snapshot,
+                onOpenSavings: { id in
+                    route = nil
+                    planSegment = .savings
+                    planPath = id.map { [.savingsGoal($0)] } ?? []
+                    selectedTab = .plan
+                },
                 onEdit: { full in
                     route = .editEntry(entry, full)
                 }

@@ -174,7 +174,7 @@ struct PlanContent: View {
     private func funnelCard(_ result: SpendingPlan.Projection) -> some View {
         let totalCash = max(snapshot.cashFen ?? 0, 1)
         let billsAndDebt = max(Int64(0), plan.fixedPaymentsFen + result.dueFen)
-        let reserves = max(Int64(0), result.extraDebtReserveFen + plan.wishesFen + plan.settings.emergencyFen)
+        let reserves = result.extraDebtReserveFen + plan.wishesFen + plan.settings.emergencyFen + plan.savingsFen
         let free = max(Int64(0), result.discretionaryFen)
 
         return FolioCard(padding: 18) {
@@ -185,7 +185,7 @@ struct PlanContent: View {
                     Spacer()
                     FolioHelpTip(
                         title: "钱是怎么算出来的",
-                        message: "从可用现金里依次减去本期固定待付、信用卡待还、应急金和心愿预留，剩下的就是可自由支配的钱。"
+                        message: "从可用现金中扣除固定待付、待还款和各项预留。已预留的钱转入储蓄卡时，只改变存放账户。"
                     )
                 }
 
@@ -214,7 +214,7 @@ struct PlanContent: View {
 
                         HStack(spacing: 14) {
                             legendDot("待付/还款", color: Color(red: 0.96, green: 0.47, blue: 0.18))
-                            legendDot("应急/心愿", color: Color(red: 0.55, green: 0.35, blue: 0.95))
+                            legendDot("各项预留", color: Color(red: 0.55, green: 0.35, blue: 0.95))
                             legendDot("自由支配", color: FolioTheme.positive)
                             Spacer()
                         }
@@ -235,6 +235,10 @@ struct PlanContent: View {
                     breakdownRow("扣完待付还剩", amount: result.projectedCashFen, emphasis: true)
                     if result.extraDebtReserveFen > 0 {
                         breakdownRow("下期信用预留", amount: -result.extraDebtReserveFen)
+                    }
+                    if plan.savingsFen > 0 {
+                        breakdownRow("储蓄预留", amount: -plan.savingsFen)
+                            .accessibilityIdentifier("plan.savings")
                     }
                     if plan.wishesFen > 0 {
                         breakdownRow("心愿预留", amount: -plan.wishesFen)
