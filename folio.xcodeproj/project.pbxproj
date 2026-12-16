@@ -191,10 +191,12 @@
 		1BD775D5A9F7E7C943790DCA /* backup.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = backup.md; sourceTree = "<group>"; };
 		1C6E75962C5A21DBE6FBBBF4 /* FolioApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FolioApp.swift; sourceTree = "<group>"; };
 		1E80167360EF20492AF03CA9 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+		1F41374FBA69B892CE55AA7F /* agent-storage.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "agent-storage.md"; sourceTree = "<group>"; };
 		20222DB71E882B41966E1ECA /* WishPurchaseTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WishPurchaseTests.swift; sourceTree = "<group>"; };
 		208A04B9CC31B8A5A1E94216 /* BackupExportView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupExportView.swift; sourceTree = "<group>"; };
 		229DB65618B8762776266596 /* LoanTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoanTests.swift; sourceTree = "<group>"; };
 		233C3FA40BC2076F17EF5CC7 /* DelimitedReaderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DelimitedReaderTests.swift; sourceTree = "<group>"; };
+		24A499C197570FBB877DDF29 /* agent-tools.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "agent-tools.md"; sourceTree = "<group>"; };
 		27BFB261597A3ABE0072ADEF /* AccountSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountSettings.swift; sourceTree = "<group>"; };
 		27CBB75D00B74E72890421DC /* AccountKind.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountKind.swift; sourceTree = "<group>"; };
 		281822B488B42BF44DFE5A2A /* SmallSpendingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SmallSpendingView.swift; sourceTree = "<group>"; };
@@ -294,6 +296,7 @@
 		C1C2FC8E64F86EF483D39853 /* SavingsPlanTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SavingsPlanTests.swift; sourceTree = "<group>"; };
 		C2FA6798905B83A49B09DACD /* XLSXArchive.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = XLSXArchive.swift; sourceTree = "<group>"; };
 		C32025FF093F5734195FE891 /* FolioDesign.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FolioDesign.swift; sourceTree = "<group>"; };
+		C42E62BC693D981B48F19A24 /* agent.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = agent.md; sourceTree = "<group>"; };
 		C839EEC3BFA728F10B97F156 /* Yuan.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Yuan.swift; sourceTree = "<group>"; };
 		CBC79A1C004E5047A8D7B2F5 /* PlanningSettingsStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlanningSettingsStore.swift; sourceTree = "<group>"; };
 		CEA90734B482464AB50AC60F /* 004_order_revisions.sql */ = {isa = PBXFileReference; path = 004_order_revisions.sql; sourceTree = "<group>"; };
@@ -331,6 +334,7 @@
 		FDA50105D0B49A8AEC6B3138 /* TestDatabase.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TestDatabase.swift; sourceTree = "<group>"; };
 		FE4F50589868C316D4EE2A74 /* BackupSafetyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupSafetyTests.swift; sourceTree = "<group>"; };
 		FE6998B52D833A2AB7D75375 /* ImportResolution.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImportResolution.swift; sourceTree = "<group>"; };
+		FF0CC1E16B83AA9B2FDB3E1C /* agent-swift.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "agent-swift.md"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -461,6 +465,10 @@
 		54A79E9097ADE78FE3303094 /* architecture */ = {
 			isa = PBXGroup;
 			children = (
+				1F41374FBA69B892CE55AA7F /* agent-storage.md */,
+				FF0CC1E16B83AA9B2FDB3E1C /* agent-swift.md */,
+				24A499C197570FBB877DDF29 /* agent-tools.md */,
+				C42E62BC693D981B48F19A24 /* agent.md */,
 				1BD775D5A9F7E7C943790DCA /* backup.md */,
 				3B0596D502D3BE4D607FB1C7 /* database.md */,
 				DE16C4442FA2C3B724D17F47 /* imports.md */,

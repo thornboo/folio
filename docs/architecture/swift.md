@@ -4,6 +4,8 @@
 
 继续使用一个 SwiftUI App、一个单元测试目标和一个 UI 测试目标。Swift 6 语言模式，最低 iOS 18。先按职责分目录，日常开发只需打开 `folio.xcodeproj` 的 `folio` scheme。根目录的 `project.yml` 是工程配置来源。
 
+[Agent 的 Swift 模块和验收](agent-swift.md)描述拟议接口及后续接入顺序。当前 Agent 部分仅包含设计文档。
+
 ## 已落地的目录
 
 ```text
@@ -15,6 +17,10 @@ folio/
 ├── folio.xcodeproj/
 ├── docs/architecture/
 │   ├── README.md
+│   ├── agent.md
+│   ├── agent-storage.md
+│   ├── agent-swift.md
+│   ├── agent-tools.md
 │   ├── backup.md
 │   ├── database.md
 │   ├── imports.md

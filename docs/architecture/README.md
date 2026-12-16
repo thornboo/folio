@@ -2,6 +2,8 @@
 
 从这些场景开始读。
 
+**下一阶段的设计**见 [财务 Agent v1](agent.md)。从一次跨平台账单核对开始，了解[数据存在哪里](agent-storage.md)、[模型能调用哪些工具](agent-tools.md)以及 [Swift 接入顺序与验收](agent-swift.md)。下面列出的是当前 App 已实现的功能。
+
 | 想了解什么 | 对应设计 | 可运行的依据 |
 | --- | --- | --- |
 | 原卡留钱和真实转账怎么只算一次 | [储蓄](savings.md) | [存取和部分关联](../../folioTests/Savings/SavingsTests.swift) · [跨月与防止重复占用](../../folioTests/Savings/SavingsPlanTests.swift) · [界面测试](../../folioUITests/SavingsUITests.swift) |
