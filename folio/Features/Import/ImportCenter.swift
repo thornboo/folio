@@ -20,29 +20,34 @@ struct ImportCenter: View {
     ].compactMap { $0 }
 
     var body: some View {
-        List {
-            if hidden {
-                ContentUnavailableView {
-                    Label("金额已隐藏", systemImage: "eye.slash")
-                } description: {
-                    Text("显示金额后可以预览、核对和撤销导入。")
-                } actions: {
-                    Button("显示金额") { hidden = false }.buttonStyle(.borderedProminent)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                if !inbox.pending.isEmpty {
+                    pendingCard
                 }
-                .listRowBackground(Color.clear)
-            } else {
-                if !inbox.pending.isEmpty { pending }
-                input
+
+                importCard
+
                 if !inbox.batches.isEmpty {
-                    Section("导入记录") {
-                        ForEach(inbox.batches) { batch in
-                            ImportBatchRow(batch: batch) { issue = $0 }
+                    VStack(alignment: .leading, spacing: 10) {
+                        FolioSectionHeader("导入记录", subtitle: "\(inbox.batches.count) 批")
+                        VStack(spacing: 10) {
+                            ForEach(inbox.batches) { batch in
+                                ImportBatchCard(batch: batch) { issue = $0 }
+                            }
                         }
                     }
                 }
-                help
+
+                helpCard
             }
+            .frame(maxWidth: 640)
+            .padding(.horizontal, 16)
+            .padding(.top, 10)
+            .padding(.bottom, 32)
+            .frame(maxWidth: .infinity)
         }
+        .folioCanvasBackground()
         .navigationTitle("账单导入")
         .navigationBarTitleDisplayMode(.large)
         .scrollDismissesKeyboard(.interactively)
@@ -69,93 +74,156 @@ struct ImportCenter: View {
         .onDisappear { reading?.cancel() }
     }
 
-    private var pending: some View {
-        Section {
-            ForEach(inbox.pending.prefix(showAll ? inbox.pending.count : 3)) { event in
-                Button {
-                    review = event
-                } label: {
-                    HStack(spacing: 12) {
-                        Image(systemName: event.line.symbol)
-                            .font(.title3).foregroundStyle(.blue).frame(width: 26)
-                        VStack(alignment: .leading, spacing: 5) {
-                            Text(event.line.merchant).fontWeight(.medium).lineLimit(1)
-                            Text(event.reason?.title ?? "核对账单")
-                                .font(.caption).foregroundStyle(.secondary)
+    private var pendingCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            FolioSectionHeader("待确认流水", subtitle: "\(inbox.pending.count) 笔 · 核对后入账")
+            FolioCard(padding: 6, cornerRadius: 22) {
+                VStack(spacing: 0) {
+                    let items = Array(inbox.pending.prefix(showAll ? inbox.pending.count : 3))
+                    ForEach(Array(items.enumerated()), id: \.element.id) { index, event in
+                        Button {
+                            review = event
+                        } label: {
+                            HStack(spacing: 12) {
+                                FolioIconBadge(symbol: event.line.symbol, color: FolioTheme.accent, size: 38)
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(event.line.merchant)
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(.primary)
+                                        .lineLimit(1)
+                                    Text(event.reason?.title ?? "核对账单")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer(minLength: 6)
+                                VStack(alignment: .trailing, spacing: 3) {
+                                    Text(hidden ? "••••" : Yuan.format(event.line.amountFen))
+                                        .font(.subheadline.weight(.bold))
+                                        .monospacedDigit()
+                                        .foregroundStyle(.primary)
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.65)
+                                        .privacySensitive()
+                                    Text(event.source.name + " · " + event.line.shortDay)
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                }
+                                .layoutPriority(1)
+                                Image(systemName: "chevron.right")
+                                    .font(.caption2.bold())
+                                    .foregroundStyle(.tertiary)
+                            }
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 11)
+                            .contentShape(Rectangle())
                         }
-                        Spacer(minLength: 4)
-                        VStack(alignment: .trailing, spacing: 5) {
-                            Text(Yuan.format(event.line.amountFen)).monospacedDigit()
-                                .lineLimit(1).minimumScaleFactor(0.65).fontWeight(.medium)
-                            Text(event.source.name + " · " + event.line.shortDay).font(.caption).foregroundStyle(
-                                .secondary)
-                        }.layoutPriority(1)
-                        Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(.tertiary)
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("imports.review.\(event.line.merchant)")
+
+                        if index < items.count - 1 {
+                            FolioDivider(inset: 62)
+                        }
                     }
-                    .padding(.vertical, 4).contentShape(Rectangle())
+
+                    if inbox.pending.count > 3 {
+                        FolioDivider(inset: 0)
+                        Button(showAll ? "收起" : "查看全部 \(inbox.pending.count) 笔") {
+                            withAnimation(.snappy(duration: 0.2)) { showAll.toggle() }
+                        }
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(FolioTheme.accent)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 10)
+                    }
+                }
+            }
+        }
+    }
+
+    private var importCard: some View {
+        FolioCard(padding: 18, cornerRadius: 24) {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack {
+                    Text("从文件导入").font(.headline.weight(.bold))
+                    Spacer()
+                    Label("仅本机解析", systemImage: "lock.fill")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(FolioTheme.positive)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(FolioTheme.positive.opacity(0.12), in: Capsule())
+                }
+
+                HStack {
+                    Text("账单来源").font(.subheadline)
+                    Spacer()
+                    Picker("账单来源", selection: $source) {
+                        Text("自动识别").tag(nil as StatementSource?)
+                        ForEach(StatementSource.allCases, id: \.self) { Text($0.name).tag(Optional($0)) }
+                    }
+                    .labelsHidden()
+                    .accessibilityIdentifier("imports.source")
+                }
+
+                FolioDivider(inset: 0)
+
+                DisclosureGroup(cleaned(alias).map { "账号别名 · \($0)" } ?? "同一平台有多个账号？（可选）") {
+                    VStack(alignment: .leading, spacing: 6) {
+                        TextField("例如：个人、家庭", text: $alias)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .padding(10)
+                            .background(FolioTheme.cardSecondary, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .accessibilityIdentifier("imports.alias")
+                        Text("通常留空。同一平台区分不同账号时使用固定别名即可。")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.top, 6)
+                }
+                .font(.subheadline)
+
+                Button(action: choose) {
+                    HStack(spacing: 8) {
+                        if reading != nil {
+                            ProgressView().tint(.white)
+                        } else {
+                            Image(systemName: "folder.fill")
+                        }
+                        Text(reading == nil ? "选择账单文件（CSV / TSV / XLSX）" : "正在读取账单")
+                            .font(.subheadline.weight(.semibold))
+                    }
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity, minHeight: 46)
+                    .background(FolioTheme.accent, in: Capsule())
                 }
                 .buttonStyle(.plain)
-                .accessibilityIdentifier("imports.review.\(event.line.merchant)")
+                .accessibilityIdentifier("imports.choose")
             }
-            if inbox.pending.count > 3 {
-                Button(showAll ? "收起" : "查看全部 \(inbox.pending.count) 笔") { showAll.toggle() }
-            }
-        } header: {
-            Text("待确认 · \(inbox.pending.count) 笔")
-        } footer: {
-            Text("待确认的流水暂不改变余额和收支。")
         }
     }
 
-    private var input: some View {
-        Section {
-            Picker("账单来源", selection: $source) {
-                Text("自动识别").tag(nil as StatementSource?)
-                ForEach(StatementSource.allCases, id: \.self) { Text($0.name).tag(Optional($0)) }
-            }.accessibilityIdentifier("imports.source")
-            DisclosureGroup(cleaned(alias).map { "来源别名 · \($0)" } ?? "同平台有多个账号？") {
-                TextField("来源别名，例如个人、家庭", text: $alias)
-                    .textInputAutocapitalization(.never).autocorrectionDisabled()
-                    .accessibilityIdentifier("imports.alias")
-                Text("一般留空。同一平台有多个账号时，每次导入同一账号请用相同别名。无需填写账号或卡号。")
-                    .font(.footnote).foregroundStyle(.secondary)
-            }
-            Button(action: choose) {
-                HStack {
-                    if reading != nil { ProgressView().tint(.white) } else { Image(systemName: "folder") }
-                    Text(reading == nil ? "选择账单文件" : "正在读取").fontWeight(.semibold)
+    private var helpCard: some View {
+        FolioCard(padding: 16, cornerRadius: 22) {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("导入帮助").font(.subheadline.weight(.bold))
+                DisclosureGroup("支持哪些账单文件？") {
+                    Text("支付宝、微信支付导出的个人对账单（先解压邮件附件）以及银行/云闪付的 CSV、TSV 或 XLSX 文件，单份上限 16 MB / 10,000 笔。")
+                        .font(.caption).foregroundStyle(.secondary).padding(.top, 4)
                 }
-                .frame(maxWidth: .infinity, minHeight: 36)
-            }
-            .buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
-            .padding(.vertical, 4)
-            .accessibilityIdentifier("imports.choose")
-        } header: {
-            Text("从文件导入")
-        } footer: {
-            Label("仅在本机处理，确认导入后才会写入账本。", systemImage: "lock.fill")
-        }
-    }
-
-    private var help: some View {
-        Section("导入说明") {
-            DisclosureGroup("如何准备账单文件？") {
-                Text(
-                    "支付宝、微信支付请选择个人对账文件。先解压邮件附件，再选择 CSV、TSV 或 XLSX。每份最多 16 MB、10,000 笔。Excel 只读取首张有内容的可见工作表，含公式或加密的文件请改用 CSV。"
-                )
-            }
-            DisclosureGroup("云闪付和银行支持哪些列？") {
-                Text("可手选来源，使用通用表头。建议依次提供交易时间、商户、收支、金额、支付方式、交易状态、流水号。金额单位为元，时间可用 2025-01-02 09:30:00 这样的格式。")
-            }
-            DisclosureGroup("如何避免重复扣款？") {
-                Text("请为每种支付方式选择实际使用的卡或钱包。相同订单会跳过，有把握的跨平台流水只关联一次。开账日要填当天开始时的余额。更早的现金收支可以只补历史，不改变余额。")
+                .font(.subheadline)
+                FolioDivider(inset: 0)
+                DisclosureGroup("会重复扣款或漏算吗？") {
+                    Text("导入前会完整预览，相同订单自动去重，跨平台（如支付宝+银行卡）流水可合并关联为一笔消费，不重复记账。")
+                        .font(.caption).foregroundStyle(.secondary).padding(.top, 4)
+                }
+                .font(.subheadline)
             }
         }
     }
 
     private func choose() {
         #if DEBUG
-            // Isolated UI tests use the same file reader without depending on the system picker's last folder.
             let env = ProcessInfo.processInfo.environment
             if env["FOLIO_TEST_LEDGER"].flatMap(UUID.init(uuidString:)) != nil,
                 let fixture = env["FOLIO_TEST_STATEMENT"], let data = Data(base64Encoded: fixture)
@@ -193,7 +261,7 @@ struct ImportCenter: View {
     }
 }
 
-private struct ImportBatchRow: View {
+private struct ImportBatchCard: View {
     @Environment(LedgerSession.self) private var session
     let batch: ImportBatch
     let onFailure: (String) -> Void
@@ -201,42 +269,53 @@ private struct ImportBatchRow: View {
     @State private var request = UUID()
 
     var body: some View {
-        DisclosureGroup {
-            if batch.undone {
-                Text(batch.retained > 0 ? "保留 \(batch.retained) 笔已有其他来源或已核销的账单。" : "这次导入已撤销。")
-                    .font(.subheadline).foregroundStyle(.secondary)
-            } else {
-                LabeledContent("已入账", value: "\(batch.added) 笔")
-                LabeledContent("关联已有", value: "\(batch.matched) 笔")
-                LabeledContent("待确认", value: "\(batch.pending) 笔")
-                LabeledContent("已忽略", value: "\(batch.ignored) 笔")
-                LabeledContent("重复 / 跳过", value: "\(batch.duplicate) / \(batch.skipped) 笔")
-                Button("撤销这次导入", role: .destructive) { confirming = true }
-                    .accessibilityIdentifier("imports.undo")
-                    .confirmationDialog("撤销这次导入？", isPresented: $confirming, titleVisibility: .visible) {
-                        Button("确认撤销", role: .destructive) {
-                            Task {
-                                do {
-                                    try await session.save { try await $0.undoImport(batch.id, requestID: request) }
-                                } catch { onFailure(messageForLedgerError(error)) }
+        FolioCard(padding: 15, cornerRadius: 20) {
+            DisclosureGroup {
+                VStack(alignment: .leading, spacing: 8) {
+                    FolioDivider(inset: 0).padding(.vertical, 4)
+                    if batch.undone {
+                        Text(batch.retained > 0 ? "保留了 \(batch.retained) 笔已有其他来源或已核销的账单。" : "这批导入已撤销。")
+                            .font(.caption).foregroundStyle(.secondary)
+                    } else {
+                        LabeledContent("已入账", value: "\(batch.added) 笔").font(.caption)
+                        LabeledContent("关联已有", value: "\(batch.matched) 笔").font(.caption)
+                        LabeledContent("待确认", value: "\(batch.pending) 笔").font(.caption)
+                        LabeledContent("已忽略", value: "\(batch.ignored) 笔").font(.caption)
+                        LabeledContent("重复 / 跳过", value: "\(batch.duplicate) / \(batch.skipped) 笔").font(.caption)
+                        Button("撤销这批导入", role: .destructive) { confirming = true }
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(FolioTheme.danger)
+                            .padding(.top, 4)
+                            .accessibilityIdentifier("imports.undo")
+                            .confirmationDialog("撤销这批导入？", isPresented: $confirming, titleVisibility: .visible) {
+                                Button("确认撤销", role: .destructive) {
+                                    Task {
+                                        do {
+                                            try await session.save { try await $0.undoImport(batch.id, requestID: request) }
+                                        } catch { onFailure(messageForLedgerError(error)) }
+                                    }
+                                }
+                                Button("取消", role: .cancel) {}
+                            } message: {
+                                Text("撤销本批独立新增的账单，已出账或已有其他来源关联的记录会保留。")
                             }
-                        }
-                        Button("取消", role: .cancel) {}
-                    } message: {
-                        Text("撤销本批独立新增的账单，保留已有账单、其他来源证实的记录、已出账或已核销的消费。操作历史会保留。")
                     }
-            }
-        } label: {
-            HStack {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(batch.source.name).fontWeight(.medium)
-                    Text(batch.createdAt, format: .dateTime.month().day().hour().minute().second())
-                        .font(.caption).foregroundStyle(.secondary)
                 }
-                Spacer()
-                Text(batch.undone ? "已撤销" : "入账 \(batch.added) · 待确认 \(batch.pending)")
-                    .foregroundStyle(.secondary).font(.subheadline).monospacedDigit()
-            }.padding(.vertical, 3).accessibilityIdentifier("imports.batch.\(batch.source.rawValue)")
+            } label: {
+                HStack {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(batch.source.name).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
+                        Text(batch.createdAt, format: .dateTime.month().day().hour().minute())
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Text(batch.undone ? "已撤销" : "入账 \(batch.added) · 待确认 \(batch.pending)")
+                        .font(.caption.weight(.medium))
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                }
+                .accessibilityIdentifier("imports.batch.\(batch.source.rawValue)")
+            }
         }
     }
 }

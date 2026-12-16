@@ -56,6 +56,8 @@ struct ImportPreviewView: View {
                     }
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(FolioTheme.canvas.ignoresSafeArea())
             .disabled(session.saving)
             .navigationTitle("导入预览")
             .navigationBarTitleDisplayMode(.inline)
@@ -293,6 +295,8 @@ private struct ImportLineEditor: View {
                     }
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(FolioTheme.canvas.ignoresSafeArea())
             .navigationTitle("流水详情")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

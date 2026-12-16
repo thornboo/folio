@@ -25,6 +25,8 @@ struct BackupRestoreView: View {
                     credentials
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(FolioTheme.canvas.ignoresSafeArea())
             .scrollDismissesKeyboard(.interactively)
             .navigationTitle(review == nil ? "从备份恢复" : "确认恢复").navigationBarTitleDisplayMode(.inline)
             .toolbar {

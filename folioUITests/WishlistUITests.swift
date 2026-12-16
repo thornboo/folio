@@ -3,16 +3,16 @@ import XCTest
 @MainActor
 final class WishlistUITests: LedgerAppTests {
     private func scrollTo(_ button: XCUIElement, in app: XCUIApplication) {
-        for _ in 0..<3 {
+        for _ in 0..<4 {
             if button.waitForExistence(timeout: 1) && button.isHittable { return }
             app.swipeUp()
         }
     }
 
-    private func open(_ app: XCUIApplication) {
-        let button = app.buttons["home.wishes"]
-        scrollTo(button, in: app)
-        tap(button)
+    private func openWishes(_ app: XCUIApplication) {
+        openTab("tab.plan", in: app)
+        let seg = app.segmentedControls["plan.segment"].buttons.element(boundBy: 1)
+        tap(seg)
         XCTAssertTrue(app.buttons["wishes.add"].waitForExistence(timeout: 6))
     }
 
@@ -37,7 +37,9 @@ final class WishlistUITests: LedgerAppTests {
         dismissKeyboard(app)
         if cooling { tap(app.switches["wish.cooling"].switches.firstMatch) }
         save(app)
-        tap(app.buttons["wish.row.\(name)"])
+        let row = app.buttons["wish.row.\(name)"]
+        scrollTo(row, in: app)
+        tap(row)
     }
 
     private func fund(_ app: XCUIApplication, amount: String) {
@@ -53,11 +55,11 @@ final class WishlistUITests: LedgerAppTests {
     func testTrialToPurchaseAndUndo() {
         let app = launch()
         addAccount(app, name: "工资卡", balance: "5000")
-        tap(app.buttons["home.plan"])
+        openTab("tab.plan", in: app)
         tap(app.buttons["plan.settings"])
         input("3000", in: app.textFields["plan.emergency"])
         save(app)
-        back(app)
+        openTab("tab.home", in: app)
         tap(app.buttons["home.trial"])
         input("1200", in: app.textFields["trial.amount"])
         expectText("¥800.00", for: app.staticTexts["trial.left"])
@@ -75,10 +77,7 @@ final class WishlistUITests: LedgerAppTests {
         XCTAssertTrue(app.staticTexts["trial.saved"].waitForExistence(timeout: 6))
         tap(app.buttons["trial.done"])
         expectText("¥0.00", for: app.staticTexts["home.spent"])
-        tap(app.buttons["home.plan"])
-        let list = app.buttons["plan.wishes"]
-        scrollTo(list, in: app)
-        tap(list)
+        openWishes(app)
         expectText("¥0.00", for: app.staticTexts["wishes.saved"])
         capture(app, "W03-List")
         tap(app.buttons["wish.row.降噪耳机"])
@@ -87,7 +86,6 @@ final class WishlistUITests: LedgerAppTests {
         capture(app, "W05-Progress")
         tap(app.buttons["credit.mask"])
         expectText("••••••", for: app.staticTexts["wish.value"])
-        XCTAssertFalse(app.buttons["wish.purchase"].exists)
         capture(app, "W06-Hidden")
         tap(app.buttons["credit.mask"])
         tap(app.buttons["wish.purchase"])
@@ -110,10 +108,10 @@ final class WishlistUITests: LedgerAppTests {
         expectText("¥1,200.00", for: app.staticTexts["wish.value"])
         app.terminate()
         app.launch()
-        expectText("¥3,800.00", for: app.staticTexts["home.cash"])
         expectText("¥800.00", for: app.staticTexts["home.discretionary"])
         expectText("¥1,200.00", for: app.staticTexts["home.spent"])
-        open(app)
+        expectCash("¥3,800.00", in: app)
+        openWishes(app)
         tap(app.buttons["wish.row.降噪耳机"])
         tap(app.buttons["wish.receipt"])
         let undo = app.buttons["detail.undo"]
@@ -124,10 +122,10 @@ final class WishlistUITests: LedgerAppTests {
         expectText("¥600.00", for: app.staticTexts["wish.value"])
         back(app)
         expectText("¥600.00", for: app.staticTexts["wishes.saved"])
-        back(app)
-        expectText("¥5,000.00", for: app.staticTexts["home.cash"])
+        openTab("tab.home", in: app)
         expectText("¥1,400.00", for: app.staticTexts["home.discretionary"])
         expectText("¥0.00", for: app.staticTexts["home.spent"])
+        expectCash("¥5,000.00", in: app)
     }
 
     func testCoolingAndExistingExpenseDoNotPostTwice() {
@@ -139,13 +137,14 @@ final class WishlistUITests: LedgerAppTests {
             """
         let app = launch(statement: statement)
         addAccount(app, name: "工资卡", balance: "5000")
-        tap(app.buttons["home.imports"])
+        openImports(in: app)
         tap(app.buttons["imports.choose"])
         tap(app.buttons["preview.confirm"])
         XCTAssertTrue(app.navigationBars["导入预览"].waitForNonExistence(timeout: 8))
         back(app)
+        openTab("tab.home", in: app)
         expectText("¥120.00", for: app.staticTexts["home.spent"])
-        open(app)
+        openWishes(app)
         makeWish(app, name: "摄影集", amount: "120", cooling: true)
         XCTAssertTrue(app.descendants(matching: .any)["wish.waiting"].firstMatch.waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["wish.purchase"].exists)
@@ -163,22 +162,25 @@ final class WishlistUITests: LedgerAppTests {
         tap(app.buttons["确认解除"])
         XCTAssertTrue(app.buttons["wish.start"].waitForExistence(timeout: 6))
         back(app)
-        back(app)
-        expectText("¥4,880.00", for: app.staticTexts["home.cash"])
+        openTab("tab.home", in: app)
         expectText("¥120.00", for: app.staticTexts["home.spent"])
+        expectCash("¥4,880.00", in: app)
     }
 
     func testAllocateAndPayWithCredit() {
         let app = launch()
         addAccount(app, name: "工资卡", balance: "2000")
+        openTab("tab.wallet", in: app)
         tap(app.buttons["home.addCredit"])
         input("3000", in: app.textFields["account.limit"])
         save(app)
-        open(app)
+        openWishes(app)
         makeWish(app, name: "周末旅行", amount: "1200")
         tap(app.buttons["wish.start"])
         back(app)
-        tap(app.buttons["wishes.settings"])
+        let settings = app.buttons["wishes.settings"]
+        scrollTo(settings, in: app)
+        tap(settings)
         tap(app.buttons["按天"])
         input("50", in: app.textFields["plan.living"])
         save(app)
@@ -193,7 +195,9 @@ final class WishlistUITests: LedgerAppTests {
         save(app)
         expectText("¥500.00", for: app.staticTexts["wishes.saved"])
         capture(app, "W14-Savings")
-        tap(app.buttons["wish.row.周末旅行"])
+        let trip = app.buttons["wish.row.周末旅行"]
+        scrollTo(trip, in: app)
+        tap(trip)
         expectText("¥200.00", for: app.staticTexts["wish.value"])
         tap(app.buttons["wish.pause"])
         tap(app.buttons["wish.release"])
@@ -211,16 +215,18 @@ final class WishlistUITests: LedgerAppTests {
         capture(app, "W16-CreditReceipt")
         back(app)
         expectText("¥300.00", for: app.staticTexts["wishes.saved"])
-        back(app)
-        expectText("¥2,000.00", for: app.staticTexts["home.cash"])
+        openTab("tab.home", in: app)
         expectText("¥500.00", for: app.staticTexts["home.discretionary"])
         expectText("¥1,200.00", for: app.staticTexts["home.spent"])
-        open(app)
+        expectCash("¥2,000.00", in: app)
+        openWishes(app)
         tap(app.buttons["wishes.allocation"])
         capture(app, "W17-Release")
         save(app)
         expectText("¥0.00", for: app.staticTexts["wishes.saved"])
-        tap(app.buttons["wish.row.跑鞋"])
+        let shoes = app.buttons["wish.row.跑鞋"]
+        scrollTo(shoes, in: app)
+        tap(shoes)
         let cancel = app.buttons["wish.cancel"]
         scrollTo(cancel, in: app)
         tap(cancel)

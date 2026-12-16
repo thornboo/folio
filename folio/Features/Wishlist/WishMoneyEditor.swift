@@ -35,7 +35,7 @@ struct WishMoneyEditor: View {
                 } else if let value = Yuan.parse(amount), value > maximum {
                     Text("请将金额调到可\(action)范围内。").foregroundStyle(Color.planWarning)
                 } else {
-                    Text("只调整账本里的预留，账户余额和收支统计保持不变。")
+                    Text("只调整账本里的心愿预留，不改变账户余额。")
                 }
             }
             Section {

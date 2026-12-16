@@ -135,6 +135,78 @@ extension LedgerStore {
         if let bill { try command.settleBill(db, billID: bill.id, entryID: command.id) }
     }
 
+    /// Edits a posted entry cleanly without altering the immutable double-entry journal schema.
+    /// Category-only edits update `posting_details` in place (works even on billed or imported entries).
+    /// Financial or memo edits atomically reverse the old entry and post the updated entry.
+    @discardableResult
+    func updateEntry(id: String, to draft: EntryDraft, date: Date, requestID: UUID = UUID()) async throws -> String {
+        guard draft.kind == .expense || draft.kind == .income || draft.kind == .transfer else {
+            throw CreditError.invalidRepayment
+        }
+        guard draft.amountFen > 0 else { throw LedgerError.invalidAmount }
+        let input = EntryDraft(
+            kind: draft.kind, amountFen: draft.amountFen, accountID: draft.accountID,
+            destinationID: draft.kind == .transfer ? draft.destinationID : nil,
+            channel: cleaned(draft.channel), memo: cleaned(draft.memo),
+            category: draft.kind == .transfer ? nil : cleaned(draft.category))
+        let targetSeconds = Int64(date.timeIntervalSince1970.rounded(.down))
+        return try await queue.write { db in
+            let recordCommand = try LedgerCommand(requestID, date: date)
+            if try recordCommand.alreadyApplied(db) {
+                if let existing = try ManualJournal.entries(db, id: recordCommand.id).first, existing.draft == input {
+                    return recordCommand.id
+                }
+                if let same = try ManualJournal.entries(db, id: id).first, same.draft == input {
+                    return id
+                }
+                throw LedgerError.mismatchedRetry
+            }
+            guard let original = try ManualJournal.entries(db, id: id).first else {
+                throw LedgerError.unknownEntry
+            }
+            guard !original.isReversed else { throw LedgerError.alreadyReversed }
+            let onlyCategoryChanged =
+                original.draft.kind == input.kind
+                && original.draft.amountFen == input.amountFen
+                && original.draft.accountID == input.accountID
+                && original.draft.destinationID == input.destinationID
+                && original.draft.channel == input.channel
+                && original.draft.memo == input.memo
+                && Int64(original.occurredAt.timeIntervalSince1970) == targetSeconds
+
+            if onlyCategoryChanged {
+                if original.draft.category == input.category { return original.id }
+                guard input.kind == .expense || input.kind == .income else { return original.id }
+                let classifyCommand = try LedgerCommand(requestID, date: Date())
+                try classifyCommand.start(db, action: "classify")
+                let sign = input.kind == .income ? "< 0" : "> 0"
+                guard
+                    let lineID = try String.fetchOne(
+                        db,
+                        sql: "SELECT id FROM postings WHERE transaction_id = ? AND amount_minor \(sign) LIMIT 1",
+                        arguments: [original.id])
+                else { throw LedgerError.inconsistentData }
+                try classifyCommand.reclassify(db, line: lineID, name: input.category, kind: input.kind)
+                return original.id
+            }
+
+            guard original.refundedFen == 0 else { throw LedgerError.dependentRefund }
+            guard original.statementID == nil else { throw CreditError.billedPurchase }
+            guard original.linkedBill == nil else { throw PlanningError.linkedExpense }
+            guard original.linkedWish == nil else { throw WishError.linked }
+            let hasSources = try Bool.fetchOne(
+                db, sql: "SELECT EXISTS(SELECT 1 FROM source_links WHERE transaction_id = ? AND unlinked_by IS NULL)",
+                arguments: [original.id])
+            guard hasSources != true else { throw LedgerError.inconsistentData }
+
+            let reverseDate = max(Date(), original.occurredAt)
+            let reverseCommand = try LedgerCommand(UUID(), date: reverseDate)
+            try Self.reverseEntry(db, command: reverseCommand, transactionID: original.id)
+            try Self.postEntry(db, command: recordCommand, input: input)
+            return recordCommand.id
+        }
+    }
+
     @discardableResult
     func reverse(transactionID: String, requestID: UUID = UUID(), date: Date = Date()) async throws -> String {
         let command = try LedgerCommand(requestID, date: date)
@@ -312,6 +384,32 @@ struct LedgerCommand: Sendable {
         try db.execute(
             sql: """
                 INSERT INTO posting_details(posting_id,category_id,manually_locked,operation_id) VALUES (?,?,1,?)
+                """, arguments: [line, categoryID, id])
+    }
+
+    func reclassify(_ db: Database, line: String, name: String?, kind: EntryKind) throws {
+        var categoryID: String?
+        if let name {
+            let existing = try String.fetchOne(
+                db,
+                sql: """
+                    SELECT id FROM categories WHERE name=? AND kind=? AND parent_id IS NULL AND archived_at IS NULL
+                    """, arguments: [name, kind.rawValue])
+            let resolved = existing ?? UUID().uuidString
+            if existing == nil {
+                try db.execute(
+                    sql: "INSERT INTO categories(id,name,kind) VALUES (?,?,?)",
+                    arguments: [resolved, name, kind.rawValue])
+            }
+            categoryID = resolved
+        }
+        try db.execute(
+            sql: """
+                INSERT INTO posting_details(posting_id,category_id,manually_locked,operation_id) VALUES (?,?,1,?)
+                ON CONFLICT(posting_id) DO UPDATE SET
+                    category_id = excluded.category_id,
+                    manually_locked = 1,
+                    operation_id = excluded.operation_id
                 """, arguments: [line, categoryID, id])
     }
 

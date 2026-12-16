@@ -26,9 +26,9 @@ struct PurchaseTrial: View {
                         .onChange(of: accountID) { focused = false }
                     }
                 } header: {
-                    Text("想花多少钱")
+                    Text("打算花多少钱")
                 } footer: {
-                    Text("仅用于试算，关闭后不记录这笔消费。")
+                    Text("只做买前测算，关闭后不会记账。")
                 }
                 if let fen = Yuan.parse(amount), fen > 0 {
                     if let trial = try? plan.simulate(amountFen: fen, credit: credit) {
@@ -39,28 +39,37 @@ struct PurchaseTrial: View {
                     Section {
                         if let savedName {
                             Label("「\(savedName)」已加入心愿单", systemImage: "checkmark.circle.fill")
-                                .foregroundStyle(.secondary).accessibilityIdentifier("trial.saved")
+                                .foregroundStyle(FolioTheme.positive)
+                                .accessibilityIdentifier("trial.saved")
                         } else {
                             Button {
                                 focused = false
                                 creating = true
                             } label: {
-                                Label("先放进心愿单", systemImage: "heart")
-                            }.accessibilityIdentifier("trial.wish")
+                                Label("先放进心愿单，冷静一下", systemImage: "heart.fill")
+                                    .foregroundStyle(Color(red: 0.92, green: 0.30, blue: 0.50))
+                                    .fontWeight(.semibold)
+                            }
+                            .accessibilityIdentifier("trial.wish")
                         }
                     }
                 } else if let current = plan.projection {
-                    Section("当前计划") {
-                        LabeledContent("可支配金额", value: Yuan.format(current.discretionaryFen))
+                    Section("当前余量") {
+                        LabeledContent("可自由支配", value: Yuan.format(current.discretionaryFen))
                         if let daily = plan.dailyFen { LabeledContent("日均可用", value: Yuan.format(daily)) }
                     }
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(FolioTheme.canvas.ignoresSafeArea())
             .scrollDismissesKeyboard(.interactively)
-            .navigationTitle("试算一笔").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle("买前试算")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("完成") { dismiss() }.accessibilityIdentifier("trial.done")
+                    Button("完成") { dismiss() }
+                        .fontWeight(.semibold)
+                        .accessibilityIdentifier("trial.done")
                 }
                 ToolbarItemGroup(placement: .keyboard) {
                     Spacer()
@@ -85,25 +94,33 @@ struct PurchaseImpact: View {
         let after = trial.projection
         let deficit = after.discretionaryFen < 0
         return Section {
-            VStack(alignment: .leading, spacing: 7) {
-                Text(deficit ? "买后有资金缺口" : "买后可支配").font(.subheadline).foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 6) {
+                Text(deficit ? "买后会有资金缺口" : "买后还能花")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
                 Text(Yuan.format(after.discretionaryFen))
-                    .font(.system(.largeTitle, design: .rounded, weight: .bold)).monospacedDigit()
-                    .foregroundStyle(deficit ? Color.planWarning : Color.primary)
-                    .lineLimit(1).minimumScaleFactor(0.45).accessibilityIdentifier("trial.left")
+                    .font(.system(.largeTitle, design: .rounded, weight: .bold))
+                    .monospacedDigit()
+                    .foregroundStyle(deficit ? FolioTheme.warning : FolioTheme.accent)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.45)
+                    .accessibilityIdentifier("trial.left")
                 if !deficit {
-                    Text("剩余 \(plan.window.days) 天  ·  日均 \(Yuan.format(trial.dailyFen))")
-                        .font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+                    Text("剩余 \(plan.window.days) 天 · 日均 \(Yuan.format(trial.dailyFen))")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(.secondary)
                         .accessibilityIdentifier("trial.daily")
                 }
-            }.padding(.vertical, 5)
-            if wishSavings > 0 {
-                LabeledContent("释放心愿预留", value: Yuan.format(wishSavings))
             }
-            if trial.insufficientCash { warning("这笔金额超过可用余额。") }
-            if trial.exceedsLimit { warning("这笔金额超过该账户记录的可用额度。") }
+            .padding(.vertical, 5)
+
+            if wishSavings > 0 {
+                LabeledContent("动用心愿预留", value: Yuan.format(wishSavings))
+            }
+            if trial.insufficientCash { warning("超过当前可用现金余额。") }
+            if trial.exceedsLimit { warning("超过该信用账户记录的可用额度。") }
             if let gap = trial.payerGap {
-                warning("买后本期扣款账户「\(gap.name)」还差 \(Yuan.format(gap.amountFen))。")
+                warning("买后「\(gap.name)」还差 \(Yuan.format(gap.amountFen)) 才能覆盖本期待付。")
             }
             if let gap = after.livingShortfallFen, gap > 0 {
                 warning("基本生活费还差 \(Yuan.format(gap))。")
@@ -113,31 +130,24 @@ struct PurchaseImpact: View {
                 if !plan.window.includes(due) && !plan.settings.reserveFutureCredit {
                     warning(
                         wishSavings > 0
-                            ? "还款日在本期之后，已攒的钱优先留作还款。未覆盖的本金仍需偿还。"
-                            : "还款日在本期之后，当前设置不会提前预留。这笔钱以后仍需偿还。")
+                            ? "还款日在本期之后，已攒的钱会先留作还款，差额后续仍需偿还。"
+                            : "还款日在本期之后，当前未开启提前预留，下期记得留足还款金。"
+                    )
                 }
             }
             if let previous = plan.projection {
-                LabeledContent("购买前可支配", value: Yuan.format(previous.discretionaryFen))
+                LabeledContent("买前还能花", value: Yuan.format(previous.discretionaryFen))
             }
-            LabeledContent("买后预计现金余量", value: Yuan.format(after.projectedCashFen))
+            LabeledContent("买后扣完待付还剩", value: Yuan.format(after.projectedCashFen))
             if let available = after.availableToAllocateFen {
                 LabeledContent("还可额外安排", value: Yuan.format(available))
-            }
-        } footer: {
-            if let day = trial.dueOn {
-                if plan.window.includes(day) {
-                    Text("这笔消费预计在本期偿还，已计入本期还款。")
-                } else if plan.settings.reserveFutureCredit {
-                    Text("还款日在本期之后，已提前留出这笔钱。实际还款日以出账为准。")
-                }
-            } else {
-                Text("按今天从可用现金中支付全款计算。")
             }
         }
     }
 
     private func warning(_ text: String) -> some View {
-        Label(text, systemImage: "exclamationmark.triangle").font(.subheadline).foregroundStyle(Color.planWarning)
+        Label(text, systemImage: "exclamationmark.triangle.fill")
+            .font(.subheadline)
+            .foregroundStyle(FolioTheme.warning)
     }
 }

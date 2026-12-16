@@ -70,6 +70,8 @@ struct BackupExportView: View {
                     Text("在「文件」中选择本机、iCloud 云盘或其他位置。导出文件的扩展名为 .foliobackup。")
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(FolioTheme.canvas.ignoresSafeArea())
             .textInputAutocapitalization(.never).autocorrectionDisabled()
             .scrollDismissesKeyboard(.interactively)
             .navigationTitle("导出加密备份").navigationBarTitleDisplayMode(.inline)

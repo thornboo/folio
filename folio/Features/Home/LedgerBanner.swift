@@ -1,37 +1,34 @@
 import SwiftUI
 
-/// Short companion card for destinations reached from the home balance.
+/// Companion ceramic / titanium banner card used on secondary feature headers (Wishlist, Backup).
 struct LedgerBanner<Content: View>: View {
     @Environment(\.colorScheme) private var scheme
-    @Environment(\.dynamicTypeSize) private var typeSize
     @ViewBuilder let content: Content
 
     var body: some View {
         let dark = scheme == .dark
-        VStack(alignment: .leading, spacing: 9) { content }
-            .frame(maxWidth: .infinity, minHeight: 105, alignment: .leading)
-            .padding(.trailing, typeSize.isAccessibilitySize ? 0 : 62)
-            .padding(21)
+        VStack(alignment: .leading, spacing: 8) { content }
+            .frame(maxWidth: .infinity, minHeight: 102, alignment: .leading)
+            .padding(20)
             .background {
-                LinearGradient(
-                    colors: dark
-                        ? [Color(red: 0.15, green: 0.17, blue: 0.24), Color(red: 0.06, green: 0.07, blue: 0.12)]
-                        : [.white, Color(red: 0.86, green: 0.9, blue: 1)],
-                    startPoint: .topLeading, endPoint: .bottomTrailing)
-                FoldedPaper()
-                    .mask {
-                        LinearGradient(
-                            stops: [
-                                .init(color: .clear, location: 0.34),
-                                .init(color: .white, location: 0.72),
-                            ], startPoint: .leading, endPoint: .trailing)
-                    }
-                    .opacity(typeSize.isAccessibilitySize ? 0.15 : 1).accessibilityHidden(true)
+                FolioTitaniumCardSurface()
             }
-            .clipShape(.rect(cornerRadius: 26, style: .continuous))
+            .clipShape(.rect(cornerRadius: 24, style: .continuous))
             .overlay {
-                RoundedRectangle(cornerRadius: 26).strokeBorder(.white.opacity(dark ? 0.16 : 0.85))
+                RoundedRectangle(cornerRadius: 24, style: .continuous)
+                    .strokeBorder(
+                        LinearGradient(
+                            colors: dark
+                                ? [.white.opacity(0.22), .white.opacity(0.05), .white.opacity(0.10)]
+                                : [.white, Color.black.opacity(0.06), Color.black.opacity(0.09)],
+                            startPoint: .topLeading, endPoint: .bottomTrailing
+                        ),
+                        lineWidth: 1
+                    )
             }
-            .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
+            .shadow(color: dark ? .clear : Color.black.opacity(0.06), radius: 14, y: 6)
+            .shadow(color: dark ? .clear : Color.black.opacity(0.025), radius: 2, y: 1)
+            .listRowInsets(EdgeInsets())
+            .listRowBackground(Color.clear)
     }
 }

@@ -15,10 +15,10 @@ struct BillEditor: View {
     var body: some View {
         LedgerForm(title: "添加待付", canSave: valid) {
             Section {
-                TextField("名称，例如房租或宽带", text: $name).accessibilityIdentifier("bill.name")
+                TextField("名称，例如房租、宽带、会员", text: $name).accessibilityIdentifier("bill.name")
                 AmountInput(text: $amount, id: "bill.amount")
             } footer: {
-                Text("填写还没支付的固定支出。花呗和信用卡还款已从信用账户带入，无需重复添加。")
+                Text("花呗和信用卡还款会自动带入，无需在这里重复添加。")
             }
             Section {
                 DatePicker(repeats ? "首次付款日" : "付款日", selection: $due, displayedComponents: .date)
@@ -31,11 +31,7 @@ struct BillEditor: View {
                     }.accessibilityIdentifier("bill.account")
                 }
             } footer: {
-                if repeats {
-                    Text("每月 \(day) 日，短月取当月最后一天。已过期但未结清的款项也会计入待付。")
-                } else {
-                    Text("到期不会自动扣款。实际支付后可登记，或关联已有支出。")
-                }
+                Text(repeats ? "每月 \(day) 日提醒，实际付款后再手动登记。" : "到期不会自动扣款，付款后点一下即可入账。")
             }
         } save: { store in
             guard let value = Yuan.parse(amount), valid else { throw PlanningError.invalidBill }
@@ -87,8 +83,8 @@ struct BillSettlement: View {
 
     var body: some View {
         LedgerForm(
-            title: "待付详情", canSave: linking ? !entryID.isEmpty : (!paidFrom.isEmpty && problem == nil),
-            saveTitle: linking ? "关联" : "登记"
+            title: "处理待付", canSave: linking ? !entryID.isEmpty : (!paidFrom.isEmpty && problem == nil),
+            saveTitle: linking ? "关联" : "登记付款"
         ) {
             Section {
                 LabeledContent(bill.name, value: Yuan.format(bill.amountFen)).font(.headline)
@@ -116,7 +112,7 @@ struct BillSettlement: View {
                         }
                         Button("返回", role: .cancel) {}
                     } message: {
-                        Text("只调整资金计划，已登记的交易和账户余额会保留。")
+                        Text("只调整计划，不影响已记录的账单和余额。")
                     }
             }
         } save: { store in
@@ -135,7 +131,7 @@ struct BillSettlement: View {
 
     private var payment: some View {
         Section {
-            Picker("实际付款账户", selection: $paidFrom) {
+            Picker("付款账户", selection: $paidFrom) {
                 Text("请选择").tag("")
                 ForEach(snapshot.accounts) { Text($0.name).tag($0.id) }
                 ForEach(snapshot.creditAccounts) { Text($0.name).tag($0.id) }
@@ -143,9 +139,7 @@ struct BillSettlement: View {
             if let payer { LabeledContent("可用余额", value: Yuan.format(payer.availableToPayFen)) }
             if let limit = card?.availableFen { LabeledContent("可用额度", value: Yuan.format(limit)) }
             DatePicker("付款时间", selection: $paidAt, in: ...Date())
-            if let problem { Text(problem).font(.footnote).foregroundStyle(.red) }
-        } footer: {
-            Text("请在实际付款后登记。只在本地新增一笔支出，不会发起扣款。")
+            if let problem { Text(problem).font(.footnote).foregroundStyle(FolioTheme.danger) }
         }
     }
 
@@ -156,21 +150,21 @@ struct BillSettlement: View {
                     entryID = entry.id
                 } label: {
                     HStack {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(entry.memo ?? entry.category ?? entry.accountName)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(entry.memo ?? entry.category ?? entry.accountName).fontWeight(.medium)
                             Text("\(entry.businessDay) · \(entry.subtitle)").font(.caption).foregroundStyle(.secondary)
                         }
                         Spacer()
                         Image(systemName: entryID == entry.id ? "checkmark.circle.fill" : "circle")
-                            .foregroundStyle(entryID == entry.id ? Color.blue : .secondary)
+                            .foregroundStyle(entryID == entry.id ? FolioTheme.accent : .secondary)
                     }.contentShape(Rectangle())
                 }.buttonStyle(.plain).accessibilityIdentifier("bill.match")
                     .accessibilityAddTraits(entryID == entry.id ? .isSelected : [])
             }
         } header: {
-            Text("选择同额支出")
+            Text("选择已记过的同额支出")
         } footer: {
-            Text("请核对日期和账户。关联后不会再次记账，可在账单详情解除关联。")
+            Text("关联后不会重复记账。")
         }
     }
 
