@@ -1,6 +1,6 @@
 # folio · Swift 工程结构
 
-[设计入口](README.md) · [导入实测](imports.md) · [备份与恢复](backup.md) · [心愿单](wishlist.md) · [数据库设计](database.md) · [XcodeGen 配置](../../project.yml)
+[设计入口](README.md) · [导入实测](imports.md) · [备份与恢复](backup.md) · [心愿单](wishlist.md) · [储蓄](savings.md) · [数据库设计](database.md) · [XcodeGen 配置](../../project.yml)
 
 继续使用一个 SwiftUI App、一个单元测试目标和一个 UI 测试目标。Swift 6 语言模式，最低 iOS 18。先按职责分目录，日常开发只需打开 `folio.xcodeproj` 的 `folio` scheme。根目录的 `project.yml` 是工程配置来源。
 
@@ -43,6 +43,9 @@ folio/
 │   │   │   ├── PlanningModels.swift
 │   │   │   ├── PlanningWindow.swift
 │   │   │   └── SpendingPlan.swift
+│   │   ├── Savings/
+│   │   │   ├── Savings.swift
+│   │   │   └── SavingsBook.swift
 │   │   └── Wishlist/
 │   │       ├── Wish.swift
 │   │       └── WishAllocation.swift
@@ -76,6 +79,8 @@ folio/
 │   │       ├── LedgerQueries.swift
 │   │       ├── PlanningQueries.swift
 │   │       ├── PlanningSettingsStore.swift
+│   │       ├── SavingsCommands.swift
+│   │       ├── SavingsQueries.swift
 │   │       ├── WishAllocationStore.swift
 │   │       ├── WishCommands.swift
 │   │       ├── WishPurchases.swift
@@ -85,7 +90,8 @@ folio/
 │   │           ├── 002_planning.sql
 │   │           ├── 003_imports.sql
 │   │           ├── 004_order_revisions.sql
-│   │           └── 005_wishlist.sql
+│   │           ├── 005_wishlist.sql
+│   │           └── 006_savings.sql
 │   ├── Features/
 │   │   ├── Backup/
 │   │   │   ├── BackupCenter.swift
@@ -120,6 +126,13 @@ folio/
 │   │   │   ├── PlanView.swift
 │   │   │   ├── PlanningEditor.swift
 │   │   │   └── PurchaseTrial.swift
+│   │   ├── Savings/
+│   │   │   ├── SavingsContent.swift
+│   │   │   ├── SavingsGoalDetail.swift
+│   │   │   ├── SavingsGoalEditor.swift
+│   │   │   ├── SavingsHistoryRow.swift
+│   │   │   ├── SavingsMoneyEditor.swift
+│   │   │   └── SavingsTransferSection.swift
 │   │   ├── Settings/
 │   │   │   └── SettingsView.swift
 │   │   ├── Wallet/
@@ -147,12 +160,16 @@ folio/
 │   │   ├── ImportPlannerTests.swift
 │   │   ├── ImportRegressionTests.swift
 │   │   ├── ReconciliationTests.swift
+│   │   ├── SavingsImportTests.swift
 │   │   ├── StatementReaderTests.swift
 │   │   └── XLSXReaderTests.swift
 │   ├── Planning/
 │   │   ├── CashPlanTests.swift
 │   │   ├── PlanningWindowTests.swift
 │   │   └── SpendingPlanTests.swift
+│   ├── Savings/
+│   │   ├── SavingsPlanTests.swift
+│   │   └── SavingsTests.swift
 │   ├── Wishlist/
 │   │   ├── WishAllocationTests.swift
 │   │   ├── WishCreditTests.swift
@@ -177,6 +194,7 @@ folio/
     ├── BackupUITests.swift
     ├── FolioUITests.swift
     ├── ImportUITests.swift
+    ├── SavingsUITests.swift
     └── WishlistUITests.swift
 ```
 
@@ -194,7 +212,7 @@ folio/
 | 在详情点「编辑」，只把分类改成购物，点「更新」 | ¥9,983.20 | ¥16.80 | 原账单保留，分类已变更 |
 | 点「撤销这笔账单 → 确认撤销」再重启 | ¥10,000.00 | ¥0.00 | 在「账单」点「已撤销」可查看原单，无法二次撤销 |
 
-**编辑限制**　未撤销的支出、收入、转账可以完整编辑，但有退款、已出账或关联待付、心愿、导入来源的流水受限。受限的有效收支仍可在详情点「改分类 → 保存」。还款、退款和已撤销记录不提供编辑。具体写入规则见[本地文件与手记](database.md#本地文件与手记)。
+**编辑限制**　未撤销的支出、收入、转账可以完整编辑，但有退款、已出账或关联待付、储蓄、心愿、导入来源的流水受限。受限的有效收支仍可在详情点「改分类 → 保存」。还款、退款和已撤销记录不提供编辑。具体写入规则见[本地文件与手记](database.md#本地文件与手记)。
 
 **隐藏金额**　打开隐藏后仍可记新账。在「总览」和「账单」长按已有流水，确认菜单只提供「查看详情」，详情不显示金额且不能编辑。点「买前试算」后取消，金额应保持隐藏。主动显示金额后，再长按可编辑的流水，点「编辑账单」核对原金额。
 
@@ -225,7 +243,9 @@ folio/
 4. 实际交租后点「总览」最近待付或「资金计划」内的房租明细登记。现金减至 ¥5,000，今日支出增加 ¥5,000，可支配仍是 ¥2,000。也可从「总览 → 记一笔」录入支出，核对后勾选同额待付。候选项不会自动选中。若已经记过房租，直接关联已有支出即可。记错时在账单详情撤销，或仅解除关联。
 5. 单次发薪日、应急金、基本生活费、后续信用预留和跳过当期待付的计算规则见[周期和固定支出](database.md#周期和固定支出)。试算只用当前快照。新增或修改计划不会发起支付。
 
-## 心愿与备份
+## 储蓄、心愿与备份
+
+在「规划 → 储蓄」建目标，选择原卡预留或关联已有转账。也可从转账详情进入。已预留的钱换卡只改变存放账户，只有新增部分会减少可支配金额。详见[储蓄核对步骤](savings.md)。
 
 从试算带入目标价，收藏后手动预留，或者确认本地分配建议。新记购买与关联现有支出共用 [WishPurchases](../../folio/Infrastructure/Persistence/WishPurchases.swift) 的校验和预留转换。详见[心愿单实测](wishlist.md)。
 
@@ -238,6 +258,7 @@ folio/
 | `App/` | 组合依赖、账本会话、启动恢复和外观 | 启动时打开本地库，失败时保护原始文件 |
 | `Domain/Ledger/` | 账户与记账规则，保持纯 Swift | [AccountKind](../../folio/Domain/Ledger/AccountKind.swift) 定义账户性质和可否纳入现金 |
 | `Domain/Planning/` | 资金规划和纯计算 | [SpendingPlan](../../folio/Domain/Planning/SpendingPlan.swift) 接收已核对快照，返回未还本金、本期应还、额外预留、预计现金余量和可支配金额 |
+| `Domain/Savings/` | 储蓄目标、存放账户、转账分配与月度建议 | [SavingsBook](../../folio/Domain/Savings/SavingsBook.swift) 计算可用额度，确认后由 [SavingsCommands](../../folio/Infrastructure/Persistence/SavingsCommands.swift) 在事务内复核并写入 |
 | `Domain/Wishlist/` | 心愿状态、目标与预留上限、优先级和日期排序 | [WishAllocation](../../folio/Domain/Wishlist/WishAllocation.swift) 生成待确认的预留或释放建议 |
 | `Application/` · 按需创建 | 一次用户意图对应一个用例，负责权限、事务范围、读写顺序和重试 | `RecordTransaction`、`SettleDebt`、`BuildHomeSnapshot` |
 | `Infrastructure/Persistence/` | 迁移、数据库连接、参数绑定、查询及快照映射 | 从过账视图读取业务输入，精确处理缺失、冲销和错误 |
@@ -246,7 +267,7 @@ folio/
 | `Domain/Import/` | 只读决策、候选匹配、核对条件 | [ImportPlanner](../../folio/Domain/Import/ImportPlanner.swift) 给出入账、关联、待确认、重复或跳过的建议 |
 | `Features/Design/`、`Features/Home/` | 共享样式、导航和总览 | [FolioDesign](../../folio/Features/Design/FolioDesign.swift) 定义标签页与组件。[ContentView](../../folio/Features/Home/ContentView.swift) 切换首次引导和四个标签页，各页独立管理导航路径，共用录入弹窗 |
 | `Features/Ledger/`、`Features/Wallet/` | 账单和资产 | [账单](../../folio/Features/Ledger/ActivityTabView.swift) 负责月度汇总、筛选和搜索。[资产](../../folio/Features/Wallet/WalletTabView.swift) 提供账户列表和[设置](../../folio/Features/Settings/SettingsView.swift)入口。记账、编辑、撤销与信用账期页面在 `Ledger` |
-| `Features/Planning/`、`Features/Wishlist/` | 资金计划和心愿单 | [规划](../../folio/Features/Planning/PlanTabView.swift) 在两个页面间切换。资金计划负责周期、待付与试算，心愿单负责收藏、攒钱与登记购买 |
+| `Features/Planning/`、`Features/Savings/`、`Features/Wishlist/` | 资金计划、储蓄和心愿单 | [规划](../../folio/Features/Planning/PlanTabView.swift) 在三个页面间切换。资金计划负责周期、待付与试算，储蓄负责预留、转存和取出，心愿单负责收藏、攒钱与登记购买 |
 | `Features/Import/`、`Features/Backup/` | 文件导入与备份恢复 | `Import` 负责文件选择、预览、核对和撤销批次，`Backup` 负责整库备份与恢复 |
 | `folioTests/` 与 `folioUITests/` | 分开验证领域规则、实际数据库约束和用户操作 | 新增功能时补同名场景测试，优先写一笔正常操作、一笔失败回滚和一次重试 |
 
@@ -276,10 +297,10 @@ folio/
 
 ## 在工程根目录验证
 
-只检查空库时运行下面的命令，预期依次为版本 `5`、完整性 `ok`，外键检查没有返回行。
+只检查空库时运行下面的命令，预期依次为版本 `6`、完整性 `ok`，外键检查没有返回行。
 
 ```sh
-sqlite3 -bail :memory: "PRAGMA foreign_keys=ON; PRAGMA recursive_triggers=ON; BEGIN IMMEDIATE;" ".read folio/Infrastructure/Persistence/Migrations/001_initial.sql" ".read folio/Infrastructure/Persistence/Migrations/002_planning.sql" ".read folio/Infrastructure/Persistence/Migrations/003_imports.sql" ".read folio/Infrastructure/Persistence/Migrations/004_order_revisions.sql" ".read folio/Infrastructure/Persistence/Migrations/005_wishlist.sql" "COMMIT; PRAGMA user_version; PRAGMA integrity_check; PRAGMA foreign_key_check;"
+sqlite3 -bail :memory: "PRAGMA foreign_keys=ON; PRAGMA recursive_triggers=ON; BEGIN IMMEDIATE;" ".read folio/Infrastructure/Persistence/Migrations/001_initial.sql" ".read folio/Infrastructure/Persistence/Migrations/002_planning.sql" ".read folio/Infrastructure/Persistence/Migrations/003_imports.sql" ".read folio/Infrastructure/Persistence/Migrations/004_order_revisions.sql" ".read folio/Infrastructure/Persistence/Migrations/005_wishlist.sql" ".read folio/Infrastructure/Persistence/Migrations/006_savings.sql" "COMMIT; PRAGMA user_version; PRAGMA integrity_check; PRAGMA foreign_key_check;"
 ```
 
 调整文件目录或 `project.yml` 后重新生成工程。只改已有 Swift 内容可直接使用 Xcode 构建。
@@ -299,6 +320,7 @@ xcodebuild -project folio.xcodeproj -scheme folio -destination 'platform=iOS Sim
 | 想复核的结果 | 测试文件 |
 | --- | --- |
 | 备份、替换保护、跨版本和恢复失败 | [备份验证清单](backup.md) · [系统文件交互](../../folioUITests/BackupUITests.swift) |
+| 原卡预留、关联转账、取出和重复导入 | [储蓄核对步骤](savings.md) · [银行流水](../../folioTests/Import/SavingsImportTests.swift) · [界面测试](../../folioUITests/SavingsUITests.swift) |
 | 心愿分配、购买关联、信用还款和撤销 | [心愿核对步骤](wishlist.md) · [界面测试](../../folioUITests/WishlistUITests.swift) |
 | 样例文件、入账、重放、部分退款和整批撤销 | [ExampleStatementTests.swift](../../folioTests/Import/ExampleStatementTests.swift) |
 | 编码、Excel 工作簿、金额、币种和表头 | [文本](../../folioTests/Import/DelimitedReaderTests.swift) · [工作簿](../../folioTests/Import/XLSXReaderTests.swift) · [流水标准化](../../folioTests/Import/StatementReaderTests.swift) |
