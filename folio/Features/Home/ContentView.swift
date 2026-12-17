@@ -8,6 +8,7 @@ enum LedgerDestination: Hashable {
     case imports
     case agent
     case agentDemo
+    case models
     case backup
     case settings
     case smallSpending(String?)
@@ -231,6 +232,8 @@ struct ContentView: View {
             }
         case .agentDemo:
             AmountVisibilityGate { AgentDemoView() }
+        case .models:
+            ModelSettingsView()
         case .backup:
             BackupCenter(snapshot: snapshot)
         case .settings:
@@ -258,17 +261,17 @@ struct ContentView: View {
                 route = .detail($0)
             }
             .toolbar {
-                    if case .all = scope {
-                        Button("小额消费", systemImage: "chart.bar") { path.wrappedValue.append(.smallSpending(nil)) }
-                            .accessibilityIdentifier("history.small")
-                        Button("导入", systemImage: "tray.and.arrow.down") { path.wrappedValue.append(.imports) }
-                            .accessibilityIdentifier("history.imports")
-                    }
-                    if case .account(let id) = scope, snapshot.accounts.contains(where: { $0.id == id }) {
-                        Button("设置") { route = .settings(id) }
-                            .accessibilityIdentifier("account.settings")
-                    }
+                if case .all = scope {
+                    Button("小额消费", systemImage: "chart.bar") { path.wrappedValue.append(.smallSpending(nil)) }
+                        .accessibilityIdentifier("history.small")
+                    Button("导入", systemImage: "tray.and.arrow.down") { path.wrappedValue.append(.imports) }
+                        .accessibilityIdentifier("history.imports")
                 }
+                if case .account(let id) = scope, snapshot.accounts.contains(where: { $0.id == id }) {
+                    Button("设置") { route = .settings(id) }
+                        .accessibilityIdentifier("account.settings")
+                }
+            }
         case .credit(let id):
             if let card = credit(id) {
                 CreditAccountView(card: card, snapshot: snapshot, hidden: $hidden) { route = $0 }

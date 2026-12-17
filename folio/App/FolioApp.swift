@@ -51,7 +51,7 @@ struct FolioApp: App {
                 if phase == .active {
                     Task { await session.load() }
                 } else {
-                    session.models.clear(forgetSettings: true)
+                    session.models.clear()
                 }
             }
             .onReceive(

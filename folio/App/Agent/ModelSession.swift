@@ -49,12 +49,13 @@ extension AgentCoordinator {
     /// Opt-in ranking is a single exchange per preview, independent of the
     /// automatic local tool loop. Never serialize an AgentReport or snapshot.
     static func reviewPrompt(_ report: AgentReport, goal: ModelGoal, fields: ModelFields) throws -> ModelPrompt {
-        let counts = Dictionary(grouping: report.findings, by: \.kind).mapValues(\.count)
+        let counts = Dictionary(grouping: report.findings, by: \.kind.modelTopic).mapValues(\.count)
         let repeated = report.small.groups.filter { !$0.id.isEmpty && $0.entries.count > 1 }
         return try ModelPrompt(
-            goal: goal, fields: fields, refunds: counts[.refund, default: 0], duplicates: counts[.link, default: 0],
-            review: counts[.review, default: 0] + counts[.ambiguous, default: 0],
-            incoming: counts[.possibleReturn, default: 0], small: report.small.entries.count,
+            goal: goal, fields: fields, refunds: counts[.refund, default: 0],
+            duplicates: counts[.duplicate, default: 0],
+            review: counts[.review, default: 0], incoming: counts[.incoming, default: 0],
+            small: report.small.entries.count,
             repeatCounts: repeated.map(\.entries.count), totalBand: SpendingBand(total: report.small.totalFen))
     }
 }

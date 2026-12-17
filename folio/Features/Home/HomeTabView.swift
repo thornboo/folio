@@ -62,7 +62,8 @@ struct OnboardingHomeView: View {
                 } label: {
                     FolioCard(padding: 16, cornerRadius: 20) {
                         HStack(spacing: 12) {
-                            FolioIconBadge(symbol: "heart.fill", color: Color(red: 0.92, green: 0.30, blue: 0.50), size: 38)
+                            FolioIconBadge(
+                                symbol: "heart.fill", color: Color(red: 0.92, green: 0.30, blue: 0.50), size: 38)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("心愿单").font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
                                 Text("先记下想买的东西，再慢慢攒钱")
@@ -77,6 +78,14 @@ struct OnboardingHomeView: View {
                 .accessibilityIdentifier("home.wishes")
 
                 AgentReviewEntry(demo: true) { push(.agentDemo) }
+                Button {
+                    push(.models)
+                } label: {
+                    Label("AI 与隐私", systemImage: "lock.shield")
+                        .font(.subheadline.weight(.medium))
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .accessibilityIdentifier("home.models")
             }
             .frame(maxWidth: 640)
             .padding(.horizontal, 16)
@@ -183,7 +192,10 @@ struct HomeTabView: View {
                             Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.tertiary)
                         }
                         .padding(14)
-                        .background(FolioTheme.accent.opacity(0.08), in: RoundedRectangle(cornerRadius: FolioRadius.control, style: .continuous))
+                        .background(
+                            FolioTheme.accent.opacity(0.08),
+                            in: RoundedRectangle(cornerRadius: FolioRadius.control, style: .continuous)
+                        )
                         .overlay {
                             RoundedRectangle(cornerRadius: FolioRadius.control, style: .continuous)
                                 .strokeBorder(FolioTheme.accent.opacity(0.18), lineWidth: 1)
@@ -212,7 +224,10 @@ struct HomeTabView: View {
                             Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(FolioTheme.warning)
                         }
                         .padding(14)
-                        .background(FolioTheme.warning.opacity(0.10), in: RoundedRectangle(cornerRadius: FolioRadius.control, style: .continuous))
+                        .background(
+                            FolioTheme.warning.opacity(0.10),
+                            in: RoundedRectangle(cornerRadius: FolioRadius.control, style: .continuous)
+                        )
                         .overlay {
                             RoundedRectangle(cornerRadius: FolioRadius.control, style: .continuous)
                                 .strokeBorder(FolioTheme.warning.opacity(0.22), lineWidth: 1)
@@ -378,7 +393,8 @@ struct HomeTabView: View {
                     .foregroundStyle(.tertiary)
             }
             .padding(12)
-            .background(FolioTheme.cardSecondary, in: RoundedRectangle(cornerRadius: FolioRadius.control, style: .continuous))
+            .background(
+                FolioTheme.cardSecondary, in: RoundedRectangle(cornerRadius: FolioRadius.control, style: .continuous))
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("home.next")

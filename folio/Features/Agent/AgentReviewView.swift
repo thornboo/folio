@@ -111,6 +111,18 @@ struct AgentReviewView: View {
         .folioCanvasBackground()
         .navigationTitle(live == nil ? "示例账单" : "账单整理")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if live != nil {
+                ToolbarItem(placement: .topBarTrailing) {
+                    NavigationLink {
+                        AmountVisibilityGate { ModelRequestView(mode: .personal) }
+                    } label: {
+                        Label("AI 建议", systemImage: "sparkles").labelStyle(.titleAndIcon)
+                    }
+                    .accessibilityIdentifier("agent.ai")
+                }
+            }
+        }
         .onChange(of: phase) {
             if phase == .background { showsActions = false }
         }

@@ -159,6 +159,45 @@ struct ModelSessionTests {
         #expect(await recorder.bodies.isEmpty)
     }
 
+    @Test func restoringEvenTheSameBackupKeepsDeviceSettingsButRequiresNewConsent() async throws {
+        let fixture = try ModelFixture()
+        let recorder = ModelRecorder()
+        let ledger = try await ready(fixture, recorder)
+        defer { ledger.lock() }
+        let session = ledger.models
+        let first = try await authorize(ledger)
+        try await session.send(first, in: ledger)
+        try session.prepareReview(in: ledger, goal: .reconcile, fields: .counts)
+        let preview = try #require(session.preview)
+        let old = try #require(ledger.modelBinding)
+        let password = UUID().uuidString
+        let export = try await ledger.exportBackup(password: password)
+        let image = try BackupCipher.open(export, password: password)
+        for token in [
+            "never-in-body", "gateway.invalid", fixture.item.account.uuidString,
+            preview.profile.id.uuidString, preview.version.uuidString, preview.prompt.query.payload,
+        ] {
+            #expect(image.range(of: Data(token.utf8)) == nil)
+        }
+        let review = try await ledger.reviewBackup(export, password: password)
+        try await ledger.restoreBackup(review, password: password)
+        #expect(session.preview == nil && session.settings == nil && session.result == nil)
+        try await session.reload()
+        let new = try #require(ledger.modelBinding)
+        #expect(new != old)
+        #expect(session.settings?.active(in: new) == nil)
+        #expect(session.settings?.profiles.first == preview.profile)
+        #expect(session.settings?.month.attempts == 1)
+        await #expect(throws: RemoteModelError.changed) { try await session.send(preview.id, in: ledger) }
+        guard case .ready(let snapshot) = ledger.state else { throw AgentFailure.stale }
+        let scope = try ledger.reviewWorkspace(for: snapshot.revision)
+        await ledger.agent.run(.ledger(snapshot, scope, includingHistory: true), limitFen: 3000)
+        #expect(throws: RemoteModelError.privacy) {
+            try session.prepareReview(in: ledger, goal: .reconcile, fields: .counts)
+        }
+        #expect(await recorder.bodies.count == 1)
+    }
+
     @Test func maskOrBindingChangeStopsAnAlreadyReviewedRequest() async throws {
         let fixture = try ModelFixture()
         let recorder = ModelRecorder()

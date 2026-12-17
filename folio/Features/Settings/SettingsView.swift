@@ -49,7 +49,6 @@ struct SettingsView: View {
 
     var body: some View {
         List {
-            Group {
             Section {
                 Picker(selection: appearance) {
                     ForEach(AppAppearance.allCases) { mode in
@@ -75,6 +74,7 @@ struct SettingsView: View {
             } footer: {
                 Text("多语言支持将在后续版本中开放。")
             }
+            .listRowBackground(FolioTheme.card)
 
             Section("账本偏好") {
                 Button {
@@ -112,6 +112,7 @@ struct SettingsView: View {
                 }
                 .accessibilityIdentifier("settings.smallLimit")
             }
+            .listRowBackground(FolioTheme.card)
 
             Section("数据与安全") {
                 NavigationLink(value: LedgerDestination.imports) {
@@ -137,7 +138,13 @@ struct SettingsView: View {
                     }
                 }
                 .accessibilityIdentifier("home.backup")
+
+                NavigationLink(value: LedgerDestination.models) {
+                    Label("AI 与隐私", systemImage: "lock.shield")
+                }
+                .accessibilityIdentifier("settings.models")
             }
+            .listRowBackground(FolioTheme.card)
 
             Section("关于") {
                 VStack(alignment: .leading, spacing: 10) {
@@ -163,13 +170,12 @@ struct SettingsView: View {
                                 .foregroundStyle(.secondary)
                         }
                     }
-                    Text("极简、本地优先的个人财务助手。记账、资金计划、心愿攒钱与账单核对全部在本机完成，数据始终只属于你。")
+                    Text("记账、规划和自动核对在本机完成。使用外部 AI 服务时，你可以先查看本次要发送的内容。")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .padding(.vertical, 6)
-            }
             }
             .listRowBackground(FolioTheme.card)
         }

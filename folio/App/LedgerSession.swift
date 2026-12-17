@@ -27,6 +27,11 @@ final class LedgerSession {
     let agent = AgentSession()
     @ObservationIgnored private(set) lazy var models = ModelSession(vault: ModelVault(ledger: file))
 
+    var modelBinding: UUID? {
+        guard case .ready = state, !saving else { return nil }
+        return workspace?.binding
+    }
+
     init() {
         practice = nil
         #if DEBUG
@@ -37,6 +42,7 @@ final class LedgerSession {
                 file = URL.temporaryDirectory.appending(path: "folio-tests/\(id.uuidString)/ledger.sqlite")
                 // Relaunches keep a fixture's mask setting without touching the app's standard defaults.
                 preferences = UserDefaults(suiteName: "folio.tests.\(id.uuidString)") ?? .standard
+                models = ModelSession(vault: ModelVault(ledger: file), transport: ModelUITestTransport())
                 return
             }
         #endif

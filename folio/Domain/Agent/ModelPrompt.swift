@@ -8,6 +8,17 @@ enum ModelTopic: String, Encodable, Sendable {
     case refund, duplicate, review, incoming, small, repeated
 }
 
+extension AgentFinding.Kind {
+    var modelTopic: ModelTopic {
+        switch self {
+        case .refund: .refund
+        case .link: .duplicate
+        case .review, .ambiguous: .review
+        case .possibleReturn: .incoming
+        }
+    }
+}
+
 enum SpendingBand: String, Encodable, Sendable {
     case low = "under_30"
     case medium = "from_30_to_100"
