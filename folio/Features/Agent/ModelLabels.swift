@@ -37,6 +37,7 @@ extension ModelTopic {
         case .review: "确认流水用途"
         case .small: "检查小额消费"
         case .repeated: "留意高频消费"
+        case .financial: "财务提醒"
         }
     }
 
@@ -48,6 +49,7 @@ extension ModelTopic {
         case .review: "逐笔核实交易方向和用途，尤其留意自己账户之间的转账。"
         case .small: "查看小额消费合计，再比较哪些消费出现得最频繁。"
         case .repeated: "这一组消费多次出现，可以对照账单检查是否符合预期。"
+        case .financial: "回到财务分析查看完整测算。"
         }
     }
 }

@@ -7,6 +7,7 @@ struct ModelPreview: Identifiable, Sendable {
         case connection
         case example
         case ledger(revision: UUID, binding: UUID, report: UUID)
+        case analysis(revision: UUID, binding: UUID, analysis: UUID)
     }
 
     let id = UUID()
@@ -68,6 +69,7 @@ final class ModelSession {
     private(set) var busy = false
     private var owner: UUID?
     private var reportID: UUID?
+    private var analysisID: UUID?
     private var focuses: [String: AgentFocus] = [:]
     @ObservationIgnored private let vault: ModelVault
     @ObservationIgnored private let transport: any ModelTransport
@@ -82,6 +84,7 @@ final class ModelSession {
     func clear(forgetSettings: Bool = false) {
         owner = nil
         reportID = nil
+        analysisID = nil
         focuses.removeAll()
         generation = UUID()
         worker?.cancel()
@@ -95,6 +98,7 @@ final class ModelSession {
     /// A window must never borrow another window's preview, result or cancellation.
     func owns(_ id: UUID, in ledger: LedgerSession) -> Bool {
         guard id == owner else { return false }
+        if let analysisID { return ledger.currentAnalysis?.id == analysisID }
         guard let reportID else { return true }
         guard case .ready(_, let report) = ledger.agent.state else { return false }
         return reportID == report.reviewID
@@ -170,17 +174,41 @@ final class ModelSession {
         reportID = report.reviewID
     }
 
+    func prepareAnalysis(in ledger: LedgerSession, signals: Set<FinancialSignal>) throws {
+        guard !busy else { throw RemoteModelError.busy }
+        clear()
+        guard let settings, let report = ledger.currentAnalysis else { throw RemoteModelError.changed }
+        let revision = report.key.revision
+        let scope = try ledger.reviewWorkspace(for: revision)
+        guard let profile = settings.active(in: scope.binding), settings.permission?.allowsFinancialTopics == true,
+            !signals.isEmpty, signals.isSubset(of: report.signals)
+        else { throw RemoteModelError.privacy }
+        preview = try ModelPreview(
+            profile: profile, version: settings.version,
+            purpose: .analysis(revision: revision, binding: scope.binding, analysis: report.id),
+            prompt: ModelPrompt(signals: Array(signals)))
+        owner = preview?.id
+        analysisID = report.id
+    }
+
     private func validate(_ item: ModelPreview, in ledger: LedgerSession, generation token: UUID) throws {
         guard generation == token, settings?.version == item.version, .now < item.expires,
             !Task.isCancelled, UIApplication.shared.isProtectedDataAvailable,
             UIApplication.shared.applicationState == .active
         else { throw RemoteModelError.changed }
-        if case .ledger(let revision, let binding, let reportID) = item.purpose {
+        switch item.purpose {
+        case .connection, .example: break
+        case .ledger(let revision, let binding, let reportID):
             guard case .ready(let snapshot, let report) = ledger.agent.state, snapshot.revision == revision,
                 report.reviewID == reportID
             else {
                 throw RemoteModelError.changed
             }
+            _ = try ledger.verifyActionScope(revision: revision, binding: binding)
+        case .analysis(let revision, let binding, let id):
+            guard let current = ledger.currentAnalysis, current.id == id, current.key.revision == revision,
+                settings?.permission?.allowsFinancialTopics == true
+            else { throw RemoteModelError.changed }
             _ = try ledger.verifyActionScope(revision: revision, binding: binding)
         }
     }

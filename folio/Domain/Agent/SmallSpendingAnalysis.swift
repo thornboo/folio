@@ -16,6 +16,7 @@ struct SmallSpendingAnalysis: Sendable {
     let activeDays: Int
     let averageTicketFen: Int64?
     let leadingGroup: SmallSpending.Group?
+    let frequentGroup: SmallSpending.Group?
     let categories: [Category]
     let isRising: Bool
 
@@ -37,6 +38,7 @@ struct SmallSpendingAnalysis: Sendable {
         activeDays = Set(current.entries.map(\.businessDay)).count
         averageTicketFen = current.entries.isEmpty ? nil : current.totalFen / Int64(current.entries.count)
         leadingGroup = current.groups.first { !$0.id.isEmpty && $0.entries.count >= 2 }
+        frequentGroup = current.groups.first { !$0.id.isEmpty && $0.entries.count >= 3 }
 
         let grouped = Dictionary(grouping: current.entries) { cleaned($0.primaryCategory) ?? "未分类" }
         categories = try grouped.map { name, tickets in

@@ -132,6 +132,21 @@ struct WishImpactTests {
         }
     }
 
+    @Test func fullyFundedWishCanLeaveTheBudgetUnchangedButMakeABillUnpayable() async throws {
+        try await withLedger { store, today in
+            try await store.addAccount(name: "工资卡", kind: .bank, openingFen: 140_000, date: today)
+            let wish = try await fundedWish(store, saved: 120_000)
+            try await store.addBill(name: "房租", amountFen: 50_000, dueOn: "2025-01-08")
+            let snapshot = try await store.snapshot(on: today)
+            let impact = try WishImpact(wish: wish, in: snapshot)
+            #expect(impact.before.budgetGapFen == 30_000 && impact.additionalGapFen == 0)
+            #expect(impact.additionalCashGapFen == 30_000 && impact.after.firstCashGapDay == "2025-01-08")
+            let report = try await AgentCoordinator.analyze(snapshot)
+            #expect(report.signals == [.reserveGap, .wishGap])
+            #expect(report.evidence(for: .wishGap)?.contains("¥300.00") == true)
+        }
+    }
+
     @Test func coolingAndInsufficientFundsAllowReadOnlyComparisonWithoutBypassingValidation() async throws {
         try await withLedger { store, today in
             let draft = WishDraft(name: "相机", targetFen: 120_000, coolingUntil: Date().addingTimeInterval(86_400))

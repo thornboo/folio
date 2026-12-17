@@ -33,6 +33,7 @@ struct ModelDisclosureRows: View {
             case .connection: Text("仅检查认证与输出格式，不含任何账单。")
             case .example: Text("全部为虚构数据。服务收到的是临时编号、类型和统计信息。")
             case .personal: Text("每次使用新的临时编号。匿名组只显示重复消费笔数，金额档位仅用于两笔以上的小额消费合计。")
+            case .analysis: Text("只分享选中的提醒类型和临时编号。")
             }
         }
         .listRowBackground(FolioTheme.card)
@@ -66,17 +67,26 @@ struct ModelResultView: View {
                             HStack(alignment: .firstTextBaseline) {
                                 Text(String(format: "%02d", index + 1))
                                     .foregroundStyle(FolioTheme.accent).monospacedDigit()
-                                Text(choice.topic.label)
+                                Text(choice.signal?.title ?? choice.topic.label)
                                 Spacer(minLength: 4)
-                                Text("\(choice.count) 笔").monospacedDigit().foregroundStyle(.secondary)
+                                if choice.signal == nil {
+                                    Text("\(choice.count) 笔").monospacedDigit().foregroundStyle(.secondary)
+                                }
                             }
                             .font(.headline)
                             if let focus, let local = localDetail(focus) {
                                 Text(local).font(.subheadline.weight(.medium)).foregroundStyle(FolioTheme.accent)
                                     .accessibilityIdentifier("models.local.\(choice.topic.rawValue)")
                             }
-                            Text(choice.topic.detail).font(.subheadline).foregroundStyle(.secondary)
-                                .fixedSize(horizontal: false, vertical: true)
+                            if let signal = choice.signal, let evidence = ledger.currentAnalysis?.evidence(for: signal)
+                            {
+                                Text(evidence).font(.subheadline.weight(.medium)).foregroundStyle(FolioTheme.accent)
+                                    .accessibilityIdentifier("models.local.\(signal.rawValue)")
+                            }
+                            Text(choice.signal?.action ?? choice.topic.detail).font(.subheadline).foregroundStyle(
+                                .secondary
+                            )
+                            .fixedSize(horizontal: false, vertical: true)
                             if focus != nil {
                                 FolioDivider(inset: 0)
                                 Button {
@@ -118,12 +128,14 @@ struct ModelResultView: View {
         case .connection: "认证与返回格式已通过检查。没有发送账单。"
         case .example: "这是虚构示例，与个人账本无关。"
         case .personal: "点开核对原始记录，确认前不会改账。"
+        case .analysis: "以下数字仅在本机显示。全部预警仍可在财务分析查看。"
         }
     }
 
     private func action(for choice: ModelPrompt.Choice) -> String {
         switch choice.topic {
         case .small, .repeated: "查看消费明细"
+        case .financial: "查看财务分析"
         case .refund: choice.count == 1 ? "核对退款" : "核对 \(choice.count) 笔退款"
         case .duplicate: choice.count == 1 ? "对照两份凭证" : "核对 \(choice.count) 笔疑似重复"
         case .review, .incoming: choice.count == 1 ? "查看原流水" : "逐笔核对"

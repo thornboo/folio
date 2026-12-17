@@ -35,6 +35,27 @@ private actor ReplayingModel: AgentModel {
 }
 
 struct AgentCoordinatorTests {
+    @Test func financialRoundsOfferOnlyThreeOneUseReadCallsAndNoLedgerFacts() async throws {
+        let snapshot = try await AgentDemo.snapshot()
+        let spy = TraceModel()
+        let result = try await AgentCoordinator.analyze(snapshot, using: spy)
+        let calls = await spy.calls
+        #expect(calls.map(\.tool) == [.wishImpact, .compareSpending, .forecast])
+        #expect(Set(calls.map(\.alias)).count == 3)
+        #expect(await spy.observed == [.simulated, .compared, .forecasted])
+        #expect(result.forecast?.discretionaryFen == snapshot.plan.projection?.discretionaryFen)
+        #expect(result.spending?.current.totalFen == 6000)
+        #expect(result.purchase == nil)
+        for bad in [AgentReply.finish, .request(calls[0]), .request(AgentCall(.proposeCategory))] {
+            await #expect(throws: AgentFailure.invalidRequest) {
+                try await AgentCoordinator.analyze(snapshot, using: BadModel(reply: bad))
+            }
+        }
+        await #expect(throws: AgentFailure.invalidRequest) {
+            try await AgentCoordinator.analyze(snapshot, using: ReplayingModel())
+        }
+    }
+
     @Test func aCallCanBeUsedOnlyOnceEvenInsideTheSameTurn() async throws {
         let snapshot = try await AgentDemo.snapshot()
         let runner = try AgentCoordinator(store: AgentTaskStore(), model: ReplayingModel())

@@ -4,6 +4,7 @@ enum ModelRequestMode: Equatable {
     case connection(UUID)
     case example(UUID)
     case personal
+    case analysis
 
     var isConnection: Bool {
         if case .connection = self { return true }
@@ -15,6 +16,7 @@ enum ModelRequestMode: Equatable {
         case .connection: "测试连接"
         case .example: "虚构账单试用"
         case .personal: "AI 建议"
+        case .analysis: "AI 提醒排序"
         }
     }
 
@@ -22,7 +24,7 @@ enum ModelRequestMode: Equatable {
         switch self {
         case .connection: "发送连接测试"
         case .example: "发送虚构摘要"
-        case .personal: "仅发送这一次"
+        case .personal, .analysis: "仅发送这一次"
         }
     }
 }
@@ -34,6 +36,7 @@ struct ModelRequestView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var goal = ModelGoal.reconcile
     @State private var fields: ModelFields = .counts
+    @State private var selection: Set<FinancialSignal>?
     @State private var disclosedTo: UUID?
     @State private var error: String?
     @State private var owner: UUID?
@@ -87,7 +90,7 @@ struct ModelRequestView: View {
             } else if noItems {
                 ContentUnavailableView(
                     "暂时没有可分析的项目", systemImage: "checkmark.circle",
-                    description: Text("没有待核对记录或近期小额消费。本次没有发送请求。"))
+                    description: Text(mode == .analysis ? "可排序的提醒不足两项。本次没有发送请求。" : "没有待核对记录或近期小额消费。本次没有发送请求。"))
             } else if let owner, let preview = session.preview, preview.id == owner, let settings = session.settings {
                 disclosure(preview, settings)
             } else {
@@ -138,7 +141,11 @@ struct ModelRequestView: View {
         ContentUnavailableView {
             Label("仅在本机整理", systemImage: "lock.shield")
         } description: {
-            Text("在「AI 与隐私」添加服务，打开「允许用于本账本」后，可逐次预览分享内容。")
+            if mode == .analysis {
+                Text("要请模型排序，请在「AI 与隐私」中选择服务，打开「允许用于本账本」及「允许分享财务提醒类型」。每次发送都需要你确认。")
+            } else {
+                Text("在「AI 与隐私」添加服务，打开「允许用于本账本」后，可逐次预览分享内容。")
+            }
         } actions: {
             NavigationLink {
                 ModelSettingsView()
@@ -188,7 +195,11 @@ struct ModelRequestView: View {
                 }
                 .listRowBackground(FolioTheme.card)
             }
-            ModelDisclosureRows(prompt: preview.prompt, mode: mode)
+            if mode == .analysis, let report = ledger.currentAnalysis {
+                signalToggles(report)
+            } else {
+                ModelDisclosureRows(prompt: preview.prompt, mode: mode)
+            }
             Section {
                 DisclosureGroup("查看发送原文") {
                     Text(verbatim: preview.prompt.query.instruction)
@@ -213,12 +224,36 @@ struct ModelRequestView: View {
                 }
                 .buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
                 .accessibilityIdentifier("models.send")
-                .disabled(used >= limit)
+                .disabled(used >= limit || (mode == .analysis && preview.prompt.choices.count < 2))
             }
             .frame(maxWidth: 640)
             .padding(.horizontal, 18).padding(.vertical, 10)
             .frame(maxWidth: .infinity).background(.regularMaterial)
         }
+    }
+
+    private func signalToggles(_ report: FinancialAnalysis) -> some View {
+        Section {
+            ForEach(report.signals, id: \.self) { signal in
+                let selected = selection?.contains(signal) == true
+                Toggle(
+                    signal.title,
+                    isOn: Binding(
+                        get: { selected },
+                        set: { enabled in
+                            if enabled { selection?.insert(signal) } else { selection?.remove(signal) }
+                            rebuild()
+                        })
+                )
+                .disabled(selected && selection?.count == 1)
+                .accessibilityIdentifier("models.signal.\(signal.rawValue)")
+            }
+        } header: {
+            Text("本次分享的提醒类型")
+        } footer: {
+            Text("至少选两项才能排序。服务商可以据此推知你的财务状况。只发送勾选的类型和随机编号，金额、笔数、日期、账户和心愿名称都留在本机。")
+        }
+        .listRowBackground(FolioTheme.card)
     }
 
     private func prepare() async {
@@ -230,7 +265,24 @@ struct ModelRequestView: View {
         do {
             try await session.reload()
             guard phase == .active, !Task.isCancelled else { return }
-            if mode == .personal {
+            if mode == .analysis {
+                guard let report = ledger.currentAnalysis, report.signals.count >= 2 else {
+                    noItems = true
+                    return
+                }
+                guard let binding = ledger.modelBinding, let settings = session.settings,
+                    settings.active(in: binding) != nil, settings.permission?.allowsFinancialTopics == true
+                else {
+                    needsPermission = true
+                    return
+                }
+                let available = Set(report.signals)
+                selection = selection?.intersection(available) ?? available
+                guard selection?.isEmpty == false else {
+                    noItems = true
+                    return
+                }
+            } else if mode == .personal {
                 guard let binding = ledger.modelBinding, let settings = session.settings,
                     settings.active(in: binding) != nil, let grant = settings.permission
                 else {
@@ -258,6 +310,7 @@ struct ModelRequestView: View {
             switch mode {
             case .connection(let id): try session.prepareCheck(id, example: false)
             case .example(let id): try session.prepareCheck(id, example: true)
+            case .analysis: try session.prepareAnalysis(in: ledger, signals: selection ?? [])
             case .personal:
                 if case .ready(_, let report) = ledger.agent.state, report.findings.isEmpty,
                     report.small.entries.isEmpty

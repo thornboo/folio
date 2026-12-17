@@ -126,6 +126,118 @@ struct ModelSessionTests {
         #expect(after.imports.pending.count == before.imports.pending.count)
     }
 
+    private func financialLedger(_ fixture: ModelFixture, _ recorder: ModelRecorder) async throws -> LedgerSession {
+        _ = try await fixture.add(key: "finance-offline", wire: recorder.wire)
+        let ledger = LedgerSession(file: fixture.file, modelTransport: recorder)
+        await ledger.load()
+        try await ledger.save { store in
+            let id = try await store.addAccount(name: "薪资卡", kind: .bank, openingFen: 123_456)
+            try await store.addBill(name: "私人账单", amountFen: 140_000, dueOn: BusinessDay.local(Date()), accountID: id)
+            try await store.addWish(.init(name: "生日礼物", targetFen: 678_900))
+        }
+        try await ledger.models.reload()
+        let binding = try #require(ledger.modelBinding)
+        let profile = try #require(ledger.models.settings?.profiles.first)
+        let permission = ModelPermission(profileID: profile.id, binding: binding, fields: .allowed)
+        try await ledger.models.edit(.permission(permission))
+        let key = try #require(ledger.analysisKey)
+        await ledger.finances.refresh(key, in: ledger)
+        #expect(ledger.currentAnalysis?.signals == [.cashGap, .payerGap, .wishGap])
+        #expect(throws: RemoteModelError.privacy) {
+            try ledger.models.prepareAnalysis(in: ledger, signals: [.cashGap, .payerGap])
+        }
+        var authorized = permission
+        authorized.allowsFinancialTopics = true
+        try await ledger.models.edit(.permission(authorized))
+        return ledger
+    }
+
+    @Test(arguments: ModelWire.allCases)
+    func financialRankingOnlySendsSelectedTypesAfterFreshConsent(_ wire: ModelWire) async throws {
+        let fixture = try ModelFixture()
+        let recorder = ModelRecorder(wire: wire)
+        let ledger = try await financialLedger(fixture, recorder)
+        defer { fixture.finish(ledger) }
+        let session = ledger.models
+        let current = try #require(ledger.currentAnalysis)
+        guard case .ready(let snapshot) = ledger.state else { throw AgentFailure.stale }
+        for invalid: Set<FinancialSignal> in [[], [.cashGap, .spendingRise]] {
+            #expect(throws: RemoteModelError.privacy) { try session.prepareAnalysis(in: ledger, signals: invalid) }
+        }
+        try session.prepareAnalysis(in: ledger, signals: Set(current.signals))
+        let initial = try #require(session.preview?.id)
+        try session.prepareAnalysis(in: ledger, signals: [.cashGap, .wishGap])
+        let preview = try #require(session.preview)
+        #expect(session.owns(preview.id, in: ledger))
+        #expect(!session.owns(initial, in: ledger))
+        await #expect(throws: RemoteModelError.changed) { try await session.send(initial, in: ledger) }
+        #expect(await recorder.bodies.isEmpty)
+        try await session.send(preview.id, in: ledger)
+        let choice = try #require(session.result?.choices.first)
+        #expect(choice.signal == .wishGap && current.evidence(for: .wishGap)?.contains("生日礼物") == true)
+        #expect(session.focus(for: choice.id, owner: preview.id, in: ledger) == nil)
+        let data = try #require(await recorder.bodies.first)
+        let query = try ModelWireFixture.query(data, wire: wire)
+        #expect(query == preview.prompt.query)
+        let body = String(decoding: data, as: UTF8.self)
+        let forbidden =
+            [
+                "finance-offline", "私人账单", "生日礼物", "薪资卡", "123456", "678900", "140000",
+                snapshot.revision.uuidString, current.id.uuidString, current.key.day,
+            ] + snapshot.accounts.map(\.id) + snapshot.wishes.map(\.id)
+        for token in forbidden { #expect(!body.contains(token)) }
+        #expect(!query.payload.contains("payerGap") && !query.payload.contains("count"))
+        #expect(session.settings?.month.attempts == 1)
+        #expect(ledger.currentAnalysis?.id == current.id && ledger.currentAnalysis?.signals == current.signals)
+        await #expect(throws: RemoteModelError.changed) { try await session.send(preview.id, in: ledger) }
+        #expect(await recorder.bodies.count == 1)
+        #expect(try await ledger.actionBook().history.isEmpty)
+    }
+
+    enum InvalidateAnalysis: CaseIterable { case edit, hide, threshold, background, binding, revoke }
+
+    @Test(arguments: InvalidateAnalysis.allCases)
+    func financialPreviewsExpireBeforeDispatch(_ reason: InvalidateAnalysis) async throws {
+        let fixture = try ModelFixture()
+        let recorder = ModelRecorder()
+        let ledger = try await financialLedger(fixture, recorder)
+        defer { fixture.finish(ledger) }
+        try ledger.models.prepareAnalysis(in: ledger, signals: [.cashGap, .payerGap])
+        let id = try #require(ledger.models.preview?.id)
+        switch reason {
+        case .edit:
+            try await ledger.save { try await $0.savePlanning(.init(emergencyFen: 1)) }
+        case .hide: ledger.preferences.set(true, forKey: "maskAmounts")
+        case .threshold: ledger.preferences.set(100, forKey: "smallExpenseLimitFen")
+        case .background: ledger.finances.clear()
+        case .binding: try AgentWorkspace.invalidate(beside: fixture.file)
+        case .revoke: try await ledger.models.edit(.permission(nil))
+        }
+        await #expect(throws: (any Error).self) { try await ledger.models.send(id, in: ledger) }
+        #expect(await recorder.bodies.isEmpty)
+        #expect(ledger.models.result == nil)
+        #expect(try await fixture.vault.preferences().month.attempts == 0)
+    }
+
+    @Test func lateFinancialReplyCannotReplaceAnUpdatedAnalysis() async throws {
+        let fixture = try ModelFixture()
+        let recorder = ModelRecorder(.late)
+        let ledger = try await financialLedger(fixture, recorder)
+        defer { fixture.finish(ledger) }
+        try ledger.models.prepareAnalysis(in: ledger, signals: [.cashGap, .wishGap])
+        let id = try #require(ledger.models.preview?.id)
+        let task = Task { try await ledger.models.send(id, in: ledger) }
+        try await recorder.started()
+        ledger.preferences.set(1600, forKey: "smallExpenseLimitFen")
+        let key = try #require(ledger.analysisKey)
+        await ledger.finances.refresh(key, in: ledger)
+        await recorder.unblock()
+        if case .success = await task.result { Issue.record("Stale financial ranking was published") }
+        #expect(!ledger.models.owns(id, in: ledger))
+        #expect(ledger.models.result == nil && ledger.currentAnalysis?.key == key)
+        #expect(await recorder.bodies.count == 1)
+    }
+
     @Test func onlyTheSelectedAliasInTheCurrentWindowCanOpenAReview() async throws {
         let fixture = try ModelFixture()
         let recorder = ModelRecorder()

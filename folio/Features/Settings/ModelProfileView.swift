@@ -58,6 +58,15 @@ struct ModelProfileView: View {
                 if let permission {
                     ModelFieldToggles(allowed: .allowed, selected: permission.fields, onChange: grant)
                         .disabled(hidden)
+                    Toggle(
+                        "允许分享财务提醒类型",
+                        isOn: Binding(
+                            get: { permission.allowsFinancialTopics == true },
+                            set: { grant(permission.fields, financial: $0) }
+                        )
+                    )
+                    .disabled(hidden)
+                    .accessibilityIdentifier("models.finance.enable")
                 }
                 if let error { Text(error).font(.footnote).foregroundStyle(FolioTheme.danger) }
             } header: {
@@ -67,6 +76,9 @@ struct ModelProfileView: View {
                     Text("金额已隐藏，显示金额后才能修改分享范围。可以随时停用。")
                 } else {
                     Text("同一时间仅启用一个服务。每次发送前可进一步缩小范围。商户名、备注、账户、订单号和精确金额始终留在本机。")
+                    if permission != nil {
+                        Text("财务提醒类型会透露你是否存在资金缺口等情况。仅在「财务分析」中逐次确认后发送，本机预警无需开启。")
+                    }
                 }
             }
             .listRowBackground(FolioTheme.card)
@@ -93,13 +105,20 @@ struct ModelProfileView: View {
     }
 
     private func grant(_ fields: ModelFields) {
+        grant(fields, financial: permission?.allowsFinancialTopics == true)
+    }
+
+    private func grant(_ fields: ModelFields, financial: Bool) {
         guard case .ready(let snapshot) = ledger.state,
             let scope = try? ledger.reviewWorkspace(for: snapshot.revision)
         else {
             error = RemoteModelError.message(for: RemoteModelError.changed)
             return
         }
-        change(.permission(ModelPermission(profileID: profile.id, binding: scope.binding, fields: fields)))
+        change(
+            .permission(
+                ModelPermission(
+                    profileID: profile.id, binding: scope.binding, fields: fields, allowsFinancialTopics: financial)))
     }
 
     private func change(_ edit: ModelVault.Edit) {

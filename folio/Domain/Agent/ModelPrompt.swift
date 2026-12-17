@@ -1,11 +1,11 @@
 import Foundation
 
 enum ModelGoal: String, CaseIterable, Encodable, Sendable {
-    case reconcile, spending
+    case reconcile, spending, analysis
 }
 
 enum ModelTopic: String, Encodable, Sendable {
-    case refund, duplicate, review, incoming, small, repeated
+    case refund, duplicate, review, incoming, small, repeated, financial
 }
 
 extension AgentFinding.Kind {
@@ -38,6 +38,7 @@ struct ModelPrompt: Sendable {
         let count: Int
         let window: String?
         let band: SpendingBand?
+        let signal: FinancialSignal?
 
         fileprivate init(_ topic: ModelTopic, count: Int, window: Bool, band: SpendingBand?) {
             id = String(UUID().uuidString.prefix(8))
@@ -45,6 +46,32 @@ struct ModelPrompt: Sendable {
             self.count = count
             self.window = window ? "last_30_days" : nil
             self.band = band
+            signal = nil
+        }
+
+        fileprivate init(signal: FinancialSignal) {
+            // Use a different alias length so review IDs can never match analysis IDs.
+            id = String(UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(16))
+            topic = .financial
+            count = 0
+            window = nil
+            band = nil
+            self.signal = signal
+        }
+
+        private enum CodingKeys: String, CodingKey { case id, topic, count, window, band, signal }
+
+        func encode(to encoder: Encoder) throws {
+            var row = encoder.container(keyedBy: CodingKeys.self)
+            try row.encode(id, forKey: .id)
+            if let signal {
+                try row.encode(signal, forKey: .signal)
+                return
+            }
+            try row.encode(topic, forKey: .topic)
+            try row.encode(count, forKey: .count)
+            try row.encodeIfPresent(window, forKey: .window)
+            try row.encodeIfPresent(band, forKey: .band)
         }
     }
 
@@ -57,6 +84,7 @@ struct ModelPrompt: Sendable {
     let choices: [Choice]
     let goal: ModelGoal?
     let fields: ModelFields
+    private(set) var isExample = false
 
     /// No data from an account or an actual review is needed to verify credentials.
     static let probe = ModelPrompt(
@@ -74,16 +102,39 @@ struct ModelPrompt: Sendable {
 
     /// A deterministic set of invented counts; aliases are still new for every trial.
     static func example() throws -> ModelPrompt {
-        try ModelPrompt(
+        var example = try ModelPrompt(
             goal: .reconcile, fields: .allowed, refunds: 1, duplicates: 2, review: 1, incoming: 0, small: 20,
             repeatCounts: [18], totalBand: .high)
+        example.isExample = true
+        return example
+    }
+
+    /// The signals are already reduced to an explicit, user-approved subset.
+    /// Discard local urgency order before assigning fresh aliases.
+    init(signals: [FinancialSignal]) throws {
+        guard !signals.isEmpty, Set(signals).count == signals.count else { throw RemoteModelError.privacy }
+        let choices = signals.sorted { $0.rawValue < $1.rawValue }.map { Choice(signal: $0) }
+        guard Set(choices.map(\.id)).count == choices.count else { throw RemoteModelError.privacy }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        let payload = try encoder.encode(["choices": choices])
+        let instruction = """
+            Rank the most useful 1 to 3 distinct financial signals for a user to review. \
+            The list is alphabetical, not ranked. No amounts or dates are provided. \
+            Use only the offered choices. Return ONLY a JSON object with picks, an array of exact ids \
+            in priority order, for example {"picks":["ID_FROM_CHOICES"]}. No prose, tools or markup.
+            """
+        self.init(
+            query: ModelQuery(
+                instruction: instruction, payload: String(decoding: payload, as: UTF8.self), maxOutputTokens: 1024),
+            choices: choices, goal: .analysis, fields: [])
     }
 
     init(
         goal: ModelGoal, fields: ModelFields, refunds: Int, duplicates: Int, review: Int, incoming: Int,
         small: Int, repeatCounts: [Int], totalBand: SpendingBand?
     ) throws {
-        guard fields.valid else { throw RemoteModelError.privacy }
+        guard goal != .analysis, fields.valid else { throw RemoteModelError.privacy }
         var choices: [Choice] = []
         func add(_ topic: ModelTopic, _ count: Int, band: SpendingBand? = nil) {
             guard count > 0 else { return }

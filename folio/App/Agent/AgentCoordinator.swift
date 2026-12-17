@@ -138,7 +138,7 @@ struct AgentCoordinator: Sendable {
         }
     }
 
-    private static func round(
+    static func round(
         _ calls: [AgentCall], using model: any AgentModel, perform: (AgentCall) throws -> AgentTurn.Observation
     ) async throws {
         guard (1...8).contains(calls.count) else { throw AgentFailure.invalidRequest }

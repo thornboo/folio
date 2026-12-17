@@ -129,6 +129,30 @@ actor ModelVault {
         return result
     }
 
+    /// Probe and example requests require no ledger grant, so neither may carry
+    /// a real review or financial analysis. Check this before metering or sending.
+    static func permits(
+        _ prompt: ModelPrompt, for purpose: ModelPreview.Purpose, profileID: UUID, permission: ModelPermission?
+    ) -> Bool {
+        switch purpose {
+        case .connection:
+            return prompt.goal == nil
+        case .example:
+            return prompt.isExample
+        case .ledger(_, let binding, _), .analysis(_, let binding, _):
+            guard let permission, permission.binding == binding, permission.profileID == profileID,
+                permission.fields.valid
+            else { return false }
+            if case .analysis = purpose {
+                return permission.allowsFinancialTopics == true && prompt.goal == .analysis
+                    && prompt.fields.isEmpty && !prompt.choices.isEmpty
+                    && prompt.choices.allSatisfy { $0.topic == .financial && $0.signal != nil }
+            }
+            return !prompt.isExample && (prompt.goal == .reconcile || prompt.goal == .spending)
+                && prompt.fields.valid && prompt.fields.isSubset(of: permission.fields)
+        }
+    }
+
     /// The device meter is shared across profiles. Uncertain attempts stay
     /// counted, even across a process restart, an edit, or a backup restore.
     func exchange(
@@ -144,12 +168,8 @@ actor ModelVault {
             let credential = records.credentials.first(where: { $0.id == item.profile.id }),
             try credential.profile == item.profile
         else { throw RemoteModelError.changed }
-        if case .ledger(_, let binding, _) = item.purpose {
-            guard let allowed = records.permission, allowed.binding == binding,
-                allowed.profileID == item.profile.id, allowed.fields.valid, item.prompt.fields.valid,
-                item.prompt.fields.isSubset(of: allowed.fields)
-            else { throw RemoteModelError.privacy }
-        }
+        guard Self.permits(item.prompt, for: item.purpose, profileID: item.profile.id, permission: records.permission)
+        else { throw RemoteModelError.privacy }
         let request = try ModelCodec.request(
             endpoint: item.profile.endpoint, key: credential.key, query: item.prompt.query)
         try Task.checkCancellation()

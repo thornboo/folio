@@ -22,6 +22,8 @@ struct ModelPermission: Codable, Equatable, Sendable {
     let profileID: UUID
     let binding: UUID
     let fields: ModelFields
+    /// Saved permissions from earlier versions have no consent for financial topics.
+    var allowsFinancialTopics: Bool? = nil
 }
 
 struct ModelPreferences: Sendable {

@@ -13,6 +13,8 @@ struct WishImpact: Sendable {
     let futureUnreservedFen: Int64
 
     var additionalGapFen: Int64 { max(0, after.budgetGapFen - before.budgetGapFen) }
+    // A fully funded purchase can leave the budget unchanged yet make an upcoming bill unpayable.
+    var additionalCashGapFen: Int64 { max(0, after.cashGapFen - before.cashGapFen) }
     var changesFirstShortDay: Bool {
         guard let day = after.firstBudgetGapDay else { return false }
         return day < (before.firstBudgetGapDay ?? before.window.endExclusive)

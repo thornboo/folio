@@ -24,7 +24,7 @@ struct AgentSharedExpense: Identifiable, Sendable {
 }
 
 struct AgentScenario: Sendable {
-    enum Payment: Sendable {
+    enum Payment: Hashable, Sendable {
         case cash
         case account(String)
         case credit(String)

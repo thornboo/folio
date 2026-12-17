@@ -29,6 +29,7 @@ final class LedgerSession {
     let preferences: UserDefaults
     let agent = AgentSession()
     let habits = HabitSession()
+    let finances = FinancialAnalysisSession()
     @ObservationIgnored private(set) lazy var models = ModelSession(vault: ModelVault(ledger: file))
 
     var modelBinding: UUID? {
@@ -178,6 +179,7 @@ final class LedgerSession {
     }
 
     private func publish(_ data: LedgerSnapshot) {
+        finances.clear()
         habits.clear()
         models.clear()
         agent.clear()
@@ -290,6 +292,7 @@ final class LedgerSession {
     }
 
     private func beginWrite() -> UUID {
+        finances.clear()
         models.clear()
         generation = UUID()
         loading = false
@@ -301,6 +304,7 @@ final class LedgerSession {
     /// wait for the old database queue to relinquish its files.
     @discardableResult
     func lock() -> Task<Void, Never> {
+        finances.clear()
         invalidateRules()
         models.clear(forgetSettings: true)
         agentApproval?.invalidate()
@@ -319,6 +323,7 @@ final class LedgerSession {
     }
 
     private func showFailure(_ error: Error) {
+        finances.clear()
         invalidateRules()
         models.clear(forgetSettings: true)
         agent.clear()

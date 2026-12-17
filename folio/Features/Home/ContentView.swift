@@ -103,6 +103,11 @@ struct ContentView: View {
         return snapshot.revision
     }
 
+    private var analysisRequest: FinancialAnalysis.Key? {
+        guard let revision = habitRevision else { return nil }
+        return FinancialAnalysis.Key(revision: revision, day: snapshot.plan.window.today, limitFen: Int64(smallLimit))
+    }
+
     var body: some View {
         Group {
             if snapshot.isEmpty {
@@ -122,9 +127,18 @@ struct ContentView: View {
         }
         .onChange(of: hidden) {
             if hidden {
+                session.finances.clear()
                 session.invalidateRules()
                 session.models.clear()
             }
+        }
+        .task(id: analysisRequest) {
+            guard !Task.isCancelled else { return }
+            guard let request = analysisRequest else {
+                session.finances.clear()
+                return
+            }
+            await session.finances.refresh(request, in: session)
         }
         .task(id: habitRevision) {
             guard !Task.isCancelled else { return }

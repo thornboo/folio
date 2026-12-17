@@ -10,6 +10,9 @@ enum AgentTool: String, Sendable, CaseIterable {
     case small = "spending.small"
     case available = "plan.available"
     case simulate = "plan.simulate"
+    case forecast = "plan.forecast"
+    case compareSpending = "spending.compare"
+    case wishImpact = "wish.impact"
     case proposeCategory = "category.propose"
     case proposeReview = "review.propose"
 }
@@ -32,6 +35,8 @@ struct AgentTurn: Sendable {
         case small(count: Int)
         case available(Bool)
         case simulated
+        case forecasted
+        case compared
         case categorySelection(count: Int)
     }
 
@@ -60,6 +65,8 @@ struct SimulatedAgentModel: AgentModel {
                 tool = .summary
             } else if turn.offers.contains(where: { $0.tool == .available }) {
                 tool = .available
+            } else if turn.offers.contains(where: { $0.tool == .forecast }) {
+                tool = .forecast
             } else {
                 tool = .simulate
             }
@@ -71,6 +78,8 @@ struct SimulatedAgentModel: AgentModel {
             tool = .proposeReview
         case .available:
             tool = .small
+        case .forecasted:
+            tool = turn.observations.count == 1 ? .compareSpending : .wishImpact
         default:
             throw AgentFailure.invalidRequest
         }

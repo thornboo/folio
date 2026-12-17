@@ -29,6 +29,97 @@ struct ModelPromptTests {
         #expect(SpendingBand(total: 9999) == .medium && SpendingBand(total: 10000) == .high)
     }
 
+    @Test func financialPayloadContainsOnlyAnonymousSignalsInPublicOrder() throws {
+        let signals = FinancialSignal.allCases
+        let first = try ModelPrompt(signals: signals)
+        let second = try ModelPrompt(signals: signals.reversed())
+        let expected = [
+            "cashGap", "livingGap", "payerGap", "repeatedSmall", "reserveGap", "spendingRise", "wishGap",
+        ]
+        #expect(first.goal == .analysis && first.fields.isEmpty)
+        #expect(first.choices.allSatisfy { $0.topic == .financial && $0.window == nil && $0.band == nil })
+        #expect(first.choices.compactMap(\.signal) == second.choices.compactMap(\.signal))
+        #expect(Set(first.choices.map(\.id)).isDisjoint(with: second.choices.map(\.id)))
+        let data = Data(first.query.payload.utf8)
+        let payload = try JSONDecoder().decode([String: [[String: String]]].self, from: data)
+        #expect(Set(payload.keys) == ["choices"])
+        let rows = try #require(payload["choices"])
+        #expect(rows.map { $0["signal"] } == expected)
+        #expect(rows.map { $0["id"] } == first.choices.map(\.id))
+        #expect(rows.allSatisfy { Set($0.keys) == ["id", "signal"] })
+
+        let one = try ModelPrompt(signals: [.wishGap])
+        #expect(one.choices.count == 1)
+        #expect(one.query.instruction == first.query.instruction)
+        for signal in signals where signal != .wishGap {
+            #expect(!one.query.payload.contains(signal.rawValue))
+        }
+        #expect(try prompt(.allowed).choices.allSatisfy { $0.signal == nil })
+        #expect(throws: RemoteModelError.privacy) { try ModelPrompt(signals: []) }
+        #expect(throws: RemoteModelError.privacy) { try ModelPrompt(signals: [.cashGap, .cashGap]) }
+        #expect(throws: RemoteModelError.privacy) {
+            try ModelPrompt(
+                goal: .analysis, fields: .allowed, refunds: 2, duplicates: 0, review: 0, incoming: 0,
+                small: 3, repeatCounts: [], totalBand: .high)
+        }
+    }
+
+    @Test func financialPicksCannotCrossRequestsInvokeToolsOrSupplyValues() throws {
+        let first = try ModelPrompt(signals: [.spendingRise, .payerGap, .wishGap, .livingGap])
+        let other = try ModelPrompt(signals: [.wishGap])
+        let ledger = try prompt(.allowed)
+        let ids = first.choices.map(\.id)
+        let selected = #"{"picks":["\#(ids[2])","\#(ids[1])","\#(ids[0])"]}"#
+        #expect(try first.selected(by: selected).compactMap(\.signal) == [.spendingRise, .payerGap, .livingGap])
+        #expect(throws: RemoteModelError.invalidReply) { try ledger.selected(by: selected) }
+        #expect(throws: RemoteModelError.invalidReply) { try other.selected(by: selected) }
+        for invalid in [
+            #"{"picks":["ready"]}"#, #"{"picks":["livingGap"]}"#,
+            #"{"picks":["\#(ledger.choices[0].id)"]}"#, #"{"picks":["\#(other.choices[0].id)"]}"#,
+            #"{"picks":["\#(ids[0])","\#(ids[0])"]}"#,
+            #"{"picks":["\#(ids[0])","\#(ids[1])","\#(ids[2])","\#(ids[3])"]}"#,
+            #"{"picks":["\#(ids[0])"],"amount":100}"#, #"{"picks":["\#(ids[0])"],"tool":"rule.enable"}"#,
+            #"{"picks":[],"picks":["\#(ids[0])"]}"#,
+        ] {
+            #expect(throws: RemoteModelError.invalidReply) { try first.selected(by: invalid) }
+        }
+    }
+
+    @Test func legacyGrantsCannotAuthorizeFinancialTopicsOrMixRequestPurposes() throws {
+        let profile = UUID()
+        let binding = UUID()
+        let old = """
+            {"profileID":"\(profile.uuidString)","binding":"\(binding.uuidString)","fields":15}
+            """
+        var permission = try JSONDecoder().decode(ModelPermission.self, from: Data(old.utf8))
+        #expect(permission.fields == .allowed && permission.allowsFinancialTopics == nil)
+        let finance = try ModelPrompt(signals: [.reserveGap])
+        let ledger = try prompt(.allowed)
+        let example = try ModelPrompt.example()
+        let analysis = ModelPreview.Purpose.analysis(revision: UUID(), binding: binding, analysis: UUID())
+        let review = ModelPreview.Purpose.ledger(revision: UUID(), binding: binding, report: UUID())
+        func allows(_ prompt: ModelPrompt, _ purpose: ModelPreview.Purpose) -> Bool {
+            ModelVault.permits(prompt, for: purpose, profileID: profile, permission: permission)
+        }
+
+        #expect(allows(ledger, review))
+        #expect(!allows(finance, analysis))
+        permission.allowsFinancialTopics = false
+        #expect(!allows(finance, analysis))
+        permission.allowsFinancialTopics = true
+        #expect(allows(finance, analysis))
+        #expect(!ModelVault.permits(finance, for: analysis, profileID: UUID(), permission: permission))
+        #expect(!ModelVault.permits(finance, for: analysis, profileID: profile, permission: nil))
+        #expect(!allows(finance, .analysis(revision: UUID(), binding: UUID(), analysis: UUID())))
+        #expect(!allows(finance, review) && !allows(ledger, analysis))
+        #expect(!allows(example, review) && !allows(example, analysis))
+        #expect(!allows(.probe, review) && !allows(.probe, analysis))
+        #expect(!allows(finance, .connection) && !allows(finance, .example))
+        #expect(!allows(ledger, .connection) && !allows(ledger, .example))
+        #expect(!allows(.probe, .example) && !allows(example, .connection))
+        #expect(allows(.probe, .connection) && allows(example, .example))
+    }
+
     @Test func aliasesAreSinglePreviewOnlyAndCannotExecuteToolsOrInjectProse() throws {
         let first = try prompt(.allowed)
         let other = try prompt(.allowed)
