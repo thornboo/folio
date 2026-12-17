@@ -108,6 +108,11 @@ final class ModelSession {
         if let id, owner == id { clear() }
     }
 
+    func financialSignal(for choice: String, owner: UUID, in ledger: LedgerSession) -> FinancialSignal? {
+        guard analysisID != nil, owns(owner, in: ledger) else { return nil }
+        return result?.choices.first { $0.id == choice }?.signal
+    }
+
     func focus(for choice: String, owner: UUID, in ledger: LedgerSession) -> AgentFocus? {
         guard owns(owner, in: ledger), result?.choices.contains(where: { $0.id == choice }) == true,
             let focus = focuses[choice], ledger.modelBinding == focus.binding,

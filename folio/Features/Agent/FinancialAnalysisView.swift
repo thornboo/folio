@@ -24,11 +24,7 @@ struct FinancialAnalysisEntry: View {
         return FolioCard(padding: 14, cornerRadius: 18) {
             VStack(alignment: .leading, spacing: 9) {
                 Button {
-                    switch signal {
-                    case .spendingRise: open(.spending)
-                    case .wishGap: open(.wishes)
-                    default: open(.cash)
-                    }
+                    open(signal?.page ?? .cash)
                 } label: {
                     HStack(spacing: 12) {
                         FolioIconBadge(
@@ -75,12 +71,18 @@ struct FinancialAnalysisView: View {
     @Binding var hidden: Bool
     @Environment(LedgerSession.self) private var ledger
     @Environment(\.scenePhase) private var phase
-    @State private var page: FinancialPage
+    // Reopening the same topic should show the ranked evidence, even if the user
+    // was looking at another wish or had already scrolled past the warning.
+    private struct Selection: Hashable {
+        let id = UUID()
+        var page: FinancialPage
+    }
+    @State private var selection: Selection
 
     init(snapshot: LedgerSnapshot, hidden: Binding<Bool>, page: FinancialPage) {
         self.snapshot = snapshot
         _hidden = hidden
-        _page = State(initialValue: page)
+        _selection = State(initialValue: Selection(page: page))
     }
 
     var body: some View {
@@ -88,7 +90,7 @@ struct FinancialAnalysisView: View {
             if phase != .active || hidden {
                 Color.clear
             } else if let report = ledger.currentAnalysis, report.key.revision == snapshot.revision {
-                Picker("分析内容", selection: $page) {
+                Picker("分析内容", selection: $selection.page) {
                     ForEach(FinancialPage.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                 }
                 .pickerStyle(.segmented)
@@ -96,7 +98,7 @@ struct FinancialAnalysisView: View {
                 .frame(maxWidth: 640).padding(.horizontal, 16).padding(.vertical, 10)
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
-                        switch page {
+                        switch selection.page {
                         case .cash:
                             CashForecastView(report: report, snapshot: snapshot)
                         case .spending:
@@ -116,7 +118,7 @@ struct FinancialAnalysisView: View {
                     .padding(.top, 4).padding(.bottom, 32).frame(maxWidth: .infinity)
                 }
                 .scrollDismissesKeyboard(.interactively)
-                .id(page)
+                .id(selection)
             } else if ledger.finances.unavailable {
                 ContentUnavailableView(
                     "暂时无法分析", systemImage: "exclamationmark.circle",
@@ -137,7 +139,9 @@ struct FinancialAnalysisView: View {
         .toolbar {
             if phase == .active, !hidden, let report = ledger.currentAnalysis, report.signals.count >= 2 {
                 NavigationLink {
-                    ModelRequestView(mode: .analysis)
+                    ModelRequestView(mode: .analysis) { signal in
+                        selection = Selection(page: signal.page)
+                    }
                 } label: {
                     Text("AI 排序").font(.subheadline.weight(.medium))
                 }

@@ -176,6 +176,10 @@ struct ModelSessionTests {
         let choice = try #require(session.result?.choices.first)
         #expect(choice.signal == .wishGap && current.evidence(for: .wishGap)?.contains("生日礼物") == true)
         #expect(session.focus(for: choice.id, owner: preview.id, in: ledger) == nil)
+        #expect(session.financialSignal(for: choice.id, owner: preview.id, in: ledger)?.page == .wishes)
+        #expect(session.financialSignal(for: choice.id, owner: initial, in: ledger) == nil)
+        let unranked = try #require(preview.prompt.choices.first { $0.signal == .cashGap })
+        #expect(session.financialSignal(for: unranked.id, owner: preview.id, in: ledger) == nil)
         let data = try #require(await recorder.bodies.first)
         let query = try ModelWireFixture.query(data, wire: wire)
         #expect(query == preview.prompt.query)
@@ -192,6 +196,8 @@ struct ModelSessionTests {
         await #expect(throws: RemoteModelError.changed) { try await session.send(preview.id, in: ledger) }
         #expect(await recorder.bodies.count == 1)
         #expect(try await ledger.actionBook().history.isEmpty)
+        ledger.finances.clear()
+        #expect(session.financialSignal(for: choice.id, owner: preview.id, in: ledger) == nil)
     }
 
     enum InvalidateAnalysis: CaseIterable { case edit, hide, threshold, background, binding, revoke }

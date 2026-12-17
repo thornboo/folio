@@ -1,6 +1,14 @@
 import Foundation
 
 extension FinancialSignal {
+    var page: FinancialPage {
+        switch self {
+        case .cashGap, .payerGap, .reserveGap, .livingGap: .cash
+        case .spendingRise, .repeatedSmall: .spending
+        case .wishGap: .wishes
+        }
+    }
+
     var title: String {
         switch self {
         case .cashGap: "现金预计不足"

@@ -87,7 +87,7 @@ struct ModelResultView: View {
                                 .secondary
                             )
                             .fixedSize(horizontal: false, vertical: true)
-                            if focus != nil {
+                            if focus != nil || (mode == .analysis && choice.signal != nil) {
                                 FolioDivider(inset: 0)
                                 Button {
                                     open(choice.id)
@@ -135,7 +135,7 @@ struct ModelResultView: View {
     private func action(for choice: ModelPrompt.Choice) -> String {
         switch choice.topic {
         case .small, .repeated: "查看消费明细"
-        case .financial: "查看财务分析"
+        case .financial: "查看\(choice.signal?.page.rawValue ?? "财务分析")"
         case .refund: choice.count == 1 ? "核对退款" : "核对 \(choice.count) 笔退款"
         case .duplicate: choice.count == 1 ? "对照两份凭证" : "核对 \(choice.count) 笔疑似重复"
         case .review, .incoming: choice.count == 1 ? "查看原流水" : "逐笔核对"
@@ -143,6 +143,7 @@ struct ModelResultView: View {
     }
 
     private func buttonID(_ choice: ModelPrompt.Choice, index: Int) -> String {
+        if let signal = choice.signal { return "models.analysis.\(signal.rawValue)" }
         if choice.topic == .repeated {
             return "models.open.repeated.\(result.choices.prefix(index).count { $0.topic == .repeated })"
         }

@@ -31,6 +31,7 @@ enum ModelRequestMode: Equatable {
 
 struct ModelRequestView: View {
     let mode: ModelRequestMode
+    var showAnalysis: ((FinancialSignal) -> Void)?
     @Environment(LedgerSession.self) private var ledger
     @Environment(\.scenePhase) private var phase
     @Environment(\.dismiss) private var dismiss
@@ -67,6 +68,14 @@ struct ModelRequestView: View {
                 waiting
             } else if let owner, let result = session.result {
                 ModelResultView(result: result, mode: mode, owner: owner) { choice in
+                    if mode == .analysis, phase == .active, let showAnalysis,
+                        let signal = session.financialSignal(for: choice, owner: owner, in: ledger)
+                    {
+                        showAnalysis(signal)
+                        session.discard(owner)
+                        dismiss()
+                        return
+                    }
                     guard phase == .active, mode == .personal,
                         let target = session.focus(for: choice, owner: owner, in: ledger),
                         (try? ledger.validateFocus(target)) != nil
