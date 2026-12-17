@@ -378,6 +378,7 @@
 		A2625C1786AE952C4B05CB88 /* 02-bank.csv */ = {isa = PBXFileReference; path = "02-bank.csv"; sourceTree = "<group>"; };
 		A3280000CEC7E357C34F37EF /* savings.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = savings.md; sourceTree = "<group>"; };
 		A4F21871CC86793C17691E26 /* SavingsHistoryRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SavingsHistoryRow.swift; sourceTree = "<group>"; };
+		A56F23EC76BCD01DA5FDED09 /* agent-providers.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "agent-providers.md"; sourceTree = "<group>"; };
 		A5B8EB9097FDC7F1EBEFAA59 /* WishlistView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WishlistView.swift; sourceTree = "<group>"; };
 		A6BEAB061E71B79D3C9C8051 /* BackupValidation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupValidation.swift; sourceTree = "<group>"; };
 		A84A475D3D4201260A58C68B /* ImportLabels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImportLabels.swift; sourceTree = "<group>"; };
@@ -647,6 +648,7 @@
 			isa = PBXGroup;
 			children = (
 				4DD4E7FD01EF2987BF07F175 /* agent-actions.md */,
+				A56F23EC76BCD01DA5FDED09 /* agent-providers.md */,
 				1F41374FBA69B892CE55AA7F /* agent-storage.md */,
 				FF0CC1E16B83AA9B2FDB3E1C /* agent-swift.md */,
 				24A499C197570FBB877DDF29 /* agent-tools.md */,

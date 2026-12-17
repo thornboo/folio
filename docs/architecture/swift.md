@@ -4,7 +4,7 @@
 
 继续使用一个 SwiftUI App、一个单元测试目标和一个 UI 测试目标。Swift 6 语言模式，最低 iOS 18。先按职责分目录，日常开发只需打开 `folio.xcodeproj` 的 `folio` scheme。根目录的 `project.yml` 是工程配置来源。
 
-[Agent 的 Swift 模块和验收](agent-swift.md)区分已落地的离线整理、[逐次确认和撤销](agent-actions.md)以及后续接口。四份虚构的导入样例由 XcodeGen 加入 App 资源，测试代码仍只属于测试目标。
+[Agent 的 Swift 模块和验收](agent-swift.md)区分已落地的离线整理、[逐次确认和撤销](agent-actions.md)、[外部模型](agent-providers.md)以及后续接口。XcodeGen 将四份虚构账单放入 App 资源，供独立示例账本使用。
 
 ## 已落地的目录
 
@@ -19,6 +19,7 @@ folio/
 │   ├── README.md
 │   ├── agent.md
 │   ├── agent-actions.md
+│   ├── agent-providers.md
 │   ├── agent-storage.md
 │   ├── agent-swift.md
 │   ├── agent-tools.md
@@ -34,7 +35,8 @@ folio/
 │   │   │   ├── AgentCoordinator.swift
 │   │   │   ├── AgentDecisionSession.swift
 │   │   │   ├── AgentProposals.swift
-│   │   │   └── AgentSession.swift
+│   │   │   ├── AgentSession.swift
+│   │   │   └── ModelSession.swift
 │   │   ├── LedgerSession.swift
 │   │   └── FolioApp.swift
 │   ├── Domain/
@@ -43,7 +45,10 @@ folio/
 │   │   │   ├── AgentDecision.swift
 │   │   │   ├── AgentDigest.swift
 │   │   │   ├── AgentModel.swift
-│   │   │   └── AgentReadTools.swift
+│   │   │   ├── AgentReadTools.swift
+│   │   │   ├── ModelEndpoint.swift
+│   │   │   ├── ModelPreferences.swift
+│   │   │   └── ModelPrompt.swift
 │   │   ├── Import/
 │   │   │   ├── EvidenceReview.swift
 │   │   │   ├── ImportModels.swift
@@ -72,7 +77,12 @@ folio/
 │   │   │   ├── AgentDemo.swift
 │   │   │   ├── AgentReviewKey.swift
 │   │   │   ├── AgentTaskStore.swift
-│   │   │   └── AgentWorkspace.swift
+│   │   │   ├── AgentWorkspace.swift
+│   │   │   ├── ModelCodec.swift
+│   │   │   ├── ModelKeychain.swift
+│   │   │   ├── ModelTransport.swift
+│   │   │   ├── ModelUITestTransport.swift
+│   │   │   └── ModelVault.swift
 │   │   ├── Backup/
 │   │   │   ├── BackupCipher.swift
 │   │   │   ├── BackupFiles.swift
@@ -127,7 +137,10 @@ folio/
 │   │   │   ├── AgentFindingRow.swift
 │   │   │   ├── AgentReviewView.swift
 │   │   │   ├── AgentSuggestions.swift
-│   │   │   └── AgentSpendingCard.swift
+│   │   │   ├── AgentSpendingCard.swift
+│   │   │   ├── ModelLabels.swift
+│   │   │   ├── ModelRequestView.swift
+│   │   │   └── ModelResultView.swift
 │   │   ├── Backup/
 │   │   │   ├── BackupCenter.swift
 │   │   │   ├── BackupExportView.swift
@@ -169,6 +182,9 @@ folio/
 │   │   │   ├── SavingsMoneyEditor.swift
 │   │   │   └── SavingsTransferSection.swift
 │   │   ├── Settings/
+│   │   │   ├── ModelEditor.swift
+│   │   │   ├── ModelProfileView.swift
+│   │   │   ├── ModelSettingsView.swift
 │   │   │   └── SettingsView.swift
 │   │   ├── Wallet/
 │   │   │   └── WalletTabView.swift
@@ -191,7 +207,14 @@ folio/
 │   │   ├── AgentReplayTests.swift
 │   │   ├── AgentSessionTests.swift
 │   │   ├── AgentTaskStoreTests.swift
-│   │   └── AgentTestLedger.swift
+│   │   ├── AgentTestLedger.swift
+│   │   ├── ModelCodecTests.swift
+│   │   ├── ModelEndpointTests.swift
+│   │   ├── ModelIntegrationTests.swift
+│   │   ├── ModelPromptTests.swift
+│   │   ├── ModelSessionTests.swift
+│   │   ├── ModelTransportTests.swift
+│   │   └── ModelVaultTests.swift
 │   ├── FolioTests.swift
 │   ├── SmallSpendingTests.swift
 │   ├── Backup/
@@ -242,11 +265,12 @@ folio/
     ├── BackupUITests.swift
     ├── FolioUITests.swift
     ├── ImportUITests.swift
+    ├── ModelUITests.swift
     ├── SavingsUITests.swift
     └── WishlistUITests.swift
 ```
 
-`docs` 通过 [XcodeGen 的 fileGroups](https://github.com/yonaskolb/XcodeGen/blob/master/Docs/ProjectSpec.md#project) 显示在导航栏，不随 App 打包。建表脚本随 App 打包，测试从资源包读取同一份文件。四份虚构账单只进入单元测试包，Release App 不包含这些样例。
+`docs` 通过 [XcodeGen 的 fileGroups](https://github.com/yonaskolb/XcodeGen/blob/master/Docs/ProjectSpec.md#project) 显示在导航栏，不随 App 打包。建表脚本随 App 打包，测试从资源包读取同一份文件。App 和测试包都包含四份虚构账单，真实凭据和个人账单不会打包。
 
 ## 本地记账流程
 
@@ -367,6 +391,7 @@ xcodebuild -project folio.xcodeproj -scheme folio -destination 'platform=iOS Sim
 
 | 想复核的结果 | 测试文件 |
 | --- | --- |
+| 模型接入、账单摘要、撤权和异常 | [协议](../../folioTests/Agent/ModelCodecTests.swift) · [传输](../../folioTests/Agent/ModelTransportTests.swift) · [端到端](../../folioTests/Agent/ModelIntegrationTests.swift) · [会话](../../folioTests/Agent/ModelSessionTests.swift) · [界面](../../folioUITests/ModelUITests.swift) |
 | 模拟模型、证据冲突、任务恢复和金额隐藏 | [引擎测试](../../folioTests/Agent/AgentCoordinatorTests.swift) · [会话测试](../../folioTests/Agent/AgentSessionTests.swift) · [界面测试](../../folioUITests/AgentUITests.swift) |
 | 备份、替换保护、跨版本和恢复失败 | [备份验证清单](backup.md) · [系统文件交互](../../folioUITests/BackupUITests.swift) |
 | 原卡预留、关联转账、取出和重复导入 | [储蓄核对步骤](savings.md) · [银行流水](../../folioTests/Import/SavingsImportTests.swift) · [界面测试](../../folioUITests/SavingsUITests.swift) |

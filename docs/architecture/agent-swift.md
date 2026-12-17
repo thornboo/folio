@@ -18,7 +18,11 @@
 
 以下为后续完整接口草图。接入顺序同时标注已落地的能力与后续自动规则要求。当前实现以以上代码、[迁移](agent-storage.md)和[验收流程](agent-actions.md)为准。
 
-## 文件职责
+## 已落地的第三阶段
+
+[ModelSession](../../folio/App/Agent/ModelSession.swift)把手动联网和自动核对分开。它从限定的[输入结构](../../folio/Domain/Agent/ModelPrompt.swift)生成一次性预览，[ModelVault](../../folio/Infrastructure/Agent/ModelVault.swift)通过[钥匙串](../../folio/Infrastructure/Agent/ModelKeychain.swift)取对应密钥，交给[四种协议](../../folio/Infrastructure/Agent/ModelCodec.swift)和[临时 HTTPS 会话](../../folio/Infrastructure/Agent/ModelTransport.swift)。[使用说明](agent-providers.md)列出按次授权、月次数上限和异常处理。
+
+## 后续完整方案的文件职责
 
 | 建议位置 | 负责 | 不能做 |
 | --- | --- | --- |
@@ -172,14 +176,15 @@ enum PauseReason: Sendable { case locked, stale, budget, unknownUsage, needsRevi
 
 ## 分阶段验收
 
-第一阶段可运行[工具](../../folioTests/Agent/AgentReadToolsTests.swift)、[协调器](../../folioTests/Agent/AgentCoordinatorTests.swift)、[设备库](../../folioTests/Agent/AgentTaskStoreTests.swift)、[会话](../../folioTests/Agent/AgentSessionTests.swift)和[界面测试](../../folioUITests/AgentUITests.swift)。第二阶段另有[确认与撤销](../../folioTests/Agent/AgentDecisionTests.swift)、[重试](../../folioTests/Agent/AgentReplayTests.swift)、[备份](../../folioTests/Agent/AgentDecisionBackupTests.swift)和[回执约束](../../folioTests/Agent/AgentReceiptSchemaTests.swift)测试。第三、四阶段仍需单独实现和验收。
+第一阶段可运行[工具](../../folioTests/Agent/AgentReadToolsTests.swift)、[协调器](../../folioTests/Agent/AgentCoordinatorTests.swift)、[设备库](../../folioTests/Agent/AgentTaskStoreTests.swift)、[会话](../../folioTests/Agent/AgentSessionTests.swift)和[界面测试](../../folioUITests/AgentUITests.swift)。第二阶段另有[确认与撤销](../../folioTests/Agent/AgentDecisionTests.swift)、[重试](../../folioTests/Agent/AgentReplayTests.swift)、[备份](../../folioTests/Agent/AgentDecisionBackupTests.swift)和[回执约束](../../folioTests/Agent/AgentReceiptSchemaTests.swift)测试。第三阶段新增下表的外部建议。自动分类、长期记忆和硬预算仍待实现。
 
 | 阶段 | 必须通过的场景 | 失败时边界 |
 | --- | --- | --- |
 | 1 · 本地只读 | 用[虚构样例](../../folioTests/Import/ExampleStatementTests.swift)和假模型，从整理卡打开三项待核对，四份文件重复导入新增为 0。咖啡只算一次，分析前后现金 504000 分、净支出 6000 分。隐藏金额时聊天、卡片、通知、朗读及应用切换快照不泄露金额 | 无网络也能核对，分析前后账本业务表相同 |
 | 2 · 人工确认 | 只关联证据不改余额。用户核对后记 850 分退款，余额 504850 分、净支出 5150 分、待办 2。重复确认、提交后杀进程、刷新失败均只出现一次。批量分类改一项后整个旧批失效。精确撤销后可正常撤销原导入 | 缺确认、信用退款、已退款、订单冲突、同价不同订单一律不自动合并或过账 |
-| 3 · 自动分类 | 单笔限额 3000 分，月累计 3000 分。先归类 1680 分，换版本后再归类 1320 分可行，1321 分不可行。撤权或超过额度后，同商户新导入的无分类记录仍为空。另测并发、跨月、撤销、旧回调、时钟回拨、手工锁、同名子类及同来源重导 | 授权失效产生 0 笔新改动，账户余额、储蓄和债务完全不变 |
-| 4 · 私有记忆、用量和接入 | 删除会话不丢已提交回执。敏感记忆缺确认不保存。用捕获请求的假服务验字段及目标切换，输入注入、超额、伪造确认、撤权和计费未知都不能额外发送。试算与原生数字一致 | 无配置走本地路径。日志仅含有限原因码、次数和耗时，禁止正文、密钥、账户和金额 |
+| 3 · 外部建议 | [四种协议](../../folioTests/Agent/ModelIntegrationTests.swift)、[设备密钥](../../folioTests/Agent/ModelVaultTests.swift)、[跨窗口与恢复](../../folioTests/Agent/ModelSessionTests.swift)、[前后台与预览](../../folioUITests/ModelUITests.swift) | 默认零请求，撤权、掩码、后台和旧预览无法继续，模型不能写账 |
+| 后续 · 自动分类 | 单笔限额 3000 分，月累计 3000 分。先归类 1680 分，换版本后再归类 1320 分可行，1321 分不可行。撤权或超过额度后，同商户新导入的无分类记录仍为空。另测并发、跨月、撤销、旧回调、时钟回拨、手工锁、同名子类及同来源重导 | 授权失效产生 0 笔新改动，账户余额、储蓄和债务完全不变 |
+| 后续 · 私有记忆与完整计费 | 删除会话不丢已提交回执。敏感记忆缺确认不保存。用捕获请求的假服务验字段及目标切换，输入注入、超额、伪造确认、撤权和计费未知都不能额外发送。试算与原生数字一致 | 无配置走本地路径。日志仅含有限原因码、次数和耗时，禁止正文、密钥、账户和金额 |
 | 每个可写阶段 | 旧版本升级、损坏或篡改文件、全库备份恢复及撤回、替换中断和设备库缺失。用已取消任务及相同 ID 的旧备份验证失活。复跑[现有工程回归](swift.md)以及[储蓄转存](savings.md) | 旧规则、旧请求和旧路由触发次数均为 0，历史回执可读，原有账本可独立使用 |
 
 ### 三个优先做故障注入的位置
