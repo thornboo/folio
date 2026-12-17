@@ -32,9 +32,10 @@ final class ModelFixture: Sendable {
     }
 
     func add(
-        _ address: String = "https://gateway.invalid/v1", model: String = "test", key: String = "fixture-secret"
+        _ address: String = "https://gateway.invalid/v1", model: String = "test", key: String = "fixture-secret",
+        wire: ModelWire = .chat
     ) async throws -> ModelPreferences {
-        let endpoint = try ModelEndpoint(wire: .chat, baseURL: address, model: model)
+        let endpoint = try ModelEndpoint(wire: wire, baseURL: address, model: model)
         let current = try await vault.preferences()
         return try await vault.change(.save(id: nil, endpoint: endpoint, key: key), version: current.version)
     }

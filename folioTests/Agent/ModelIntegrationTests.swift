@@ -11,36 +11,77 @@ private struct OfflineProbe: ModelTransport {
 
     func send(_ request: URLRequest) async throws -> Data {
         #expect(request.url == endpoint.url)
-        let body = String(decoding: try #require(request.httpBody), as: UTF8.self)
-        #expect(body.contains(ModelPrompt.probe.query.payload))
-        #expect(!body.contains(key))
-        let answer = #"{"picks":["ready"]}"#
-        let reply: [String: Any]
+        let data = try #require(request.httpBody)
+        let query = try ModelWireFixture.query(data, wire: endpoint.wire)
+        #expect(query == ModelPrompt.probe.query)
+        #expect(!String(decoding: data, as: UTF8.self).contains(key))
         switch endpoint.wire {
-        case .chat:
+        case .chat, .responses:
             #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer " + key)
+        case .messages:
+            #expect(request.value(forHTTPHeaderField: "x-api-key") == key)
+        case .gemini:
+            #expect(request.value(forHTTPHeaderField: "x-goog-api-key") == key)
+        }
+        return try ModelWireFixture.reply(
+            #"{"picks":["ready"]}"#, wire: endpoint.wire, usage: ModelUsage(input: 20, output: 8))
+    }
+}
+
+/// Read the actual fields a provider would see, independently of the production encoder.
+enum ModelWireFixture {
+    private typealias Object = [String: Any]
+
+    static func query(_ data: Data, wire: ModelWire) throws -> ModelQuery {
+        let body = try #require(try JSONSerialization.jsonObject(with: data) as? Object)
+        let instruction: String?
+        let payload: String?
+        let limit: Int?
+        switch wire {
+        case .chat, .messages:
+            let messages = try #require(body["messages"] as? [[String: String]])
+            instruction = wire == .chat ? messages.first?["content"] : body["system"] as? String
+            payload = messages.last?["content"]
+            limit = (body["max_tokens"] ?? body["max_completion_tokens"]) as? Int
+        case .responses:
+            instruction = body["instructions"] as? String
+            payload = body["input"] as? String
+            limit = body["max_output_tokens"] as? Int
+        case .gemini:
+            let system = try #require(body["systemInstruction"] as? Object)
+            let contents = try #require(body["contents"] as? [Object])
+            instruction = (system["parts"] as? [[String: String]])?.first?["text"]
+            payload = (contents.first?["parts"] as? [[String: String]])?.first?["text"]
+            limit = (body["generationConfig"] as? Object)?["maxOutputTokens"] as? Int
+        }
+        return ModelQuery(
+            instruction: try #require(instruction), payload: try #require(payload), maxOutputTokens: try #require(limit)
+        )
+    }
+
+    static func reply(_ answer: String, wire: ModelWire, usage: ModelUsage) throws -> Data {
+        let reply: Object
+        switch wire {
+        case .chat:
             reply = [
                 "choices": [["finish_reason": "stop", "message": ["role": "assistant", "content": answer]]],
-                "usage": ["prompt_tokens": 20, "completion_tokens": 8],
+                "usage": ["prompt_tokens": usage.input, "completion_tokens": usage.output],
             ]
         case .responses:
-            #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer " + key)
             reply = [
                 "status": "completed",
                 "output": [["type": "message", "content": [["type": "output_text", "text": answer]]]],
-                "usage": ["input_tokens": 20, "output_tokens": 8],
+                "usage": ["input_tokens": usage.input, "output_tokens": usage.output],
             ]
         case .messages:
-            #expect(request.value(forHTTPHeaderField: "x-api-key") == key)
             reply = [
                 "stop_reason": "end_turn", "content": [["type": "text", "text": answer]],
-                "usage": ["input_tokens": 20, "output_tokens": 8],
+                "usage": ["input_tokens": usage.input, "output_tokens": usage.output],
             ]
         case .gemini:
-            #expect(request.value(forHTTPHeaderField: "x-goog-api-key") == key)
             reply = [
                 "candidates": [["finishReason": "STOP", "content": ["parts": [["text": answer]]]]],
-                "usageMetadata": ["promptTokenCount": 20, "candidatesTokenCount": 8],
+                "usageMetadata": ["promptTokenCount": usage.input, "candidatesTokenCount": usage.output],
             ]
         }
         return try JSONSerialization.data(withJSONObject: reply)
