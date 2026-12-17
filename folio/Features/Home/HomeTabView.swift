@@ -333,18 +333,10 @@ struct HomeTabView: View {
                     size: 38
                 )
                 VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 6) {
-                        Text(item.name)
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.primary)
-                            .lineLimit(1)
-                        Text("即将到期")
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(overdue ? FolioTheme.warning : FolioTheme.accent)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background((overdue ? FolioTheme.warning : FolioTheme.accent).opacity(0.12), in: Capsule())
-                    }
+                    Text(item.name)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
                     Text(item.timing(on: snapshot.plan.window.today))
                         .font(.caption)
                         .foregroundStyle(overdue ? FolioTheme.warning : .secondary)
@@ -353,6 +345,7 @@ struct HomeTabView: View {
                 Text(hidden ? "••••" : Yuan.format(item.amount))
                     .font(.subheadline.weight(.bold))
                     .monospacedDigit()
+                    .lineLimit(1).minimumScaleFactor(0.65)
                     .foregroundStyle(.primary)
                     .privacySensitive()
                 Image(systemName: "chevron.right")

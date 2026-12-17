@@ -48,7 +48,9 @@ struct WishDetail: View {
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(.white)
                             .frame(maxWidth: .infinity, minHeight: 46)
-                            .background(FolioTheme.accent, in: RoundedRectangle(cornerRadius: FolioRadius.control, style: .continuous))
+                            .background(
+                                FolioTheme.accent,
+                                in: RoundedRectangle(cornerRadius: FolioRadius.control, style: .continuous))
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("wish.reopen")
@@ -101,7 +103,9 @@ struct WishDetail: View {
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(FolioTheme.danger)
                             .frame(maxWidth: .infinity, minHeight: 46)
-                            .background(FolioTheme.danger.opacity(0.10), in: RoundedRectangle(cornerRadius: FolioRadius.control, style: .continuous))
+                            .background(
+                                FolioTheme.danger.opacity(0.10),
+                                in: RoundedRectangle(cornerRadius: FolioRadius.control, style: .continuous))
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("wish.cancel")
@@ -197,7 +201,8 @@ struct WishDetail: View {
                                 .font(.subheadline.weight(.semibold))
                                 .foregroundStyle(.white)
                                 .frame(maxWidth: .infinity, minHeight: 44)
-                                .background(FolioTheme.accent, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                .background(
+                                    FolioTheme.accent, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("wish.start")
@@ -211,7 +216,9 @@ struct WishDetail: View {
                                         .font(.subheadline.weight(.semibold))
                                         .foregroundStyle(.white)
                                         .frame(maxWidth: .infinity, minHeight: 42)
-                                        .background(FolioTheme.accent, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                        .background(
+                                            FolioTheme.accent,
+                                            in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                                 }
                                 .buttonStyle(.plain)
                                 .accessibilityIdentifier("wish.save")
@@ -224,7 +231,9 @@ struct WishDetail: View {
                                         .font(.subheadline.weight(.semibold))
                                         .foregroundStyle(FolioTheme.accent)
                                         .frame(maxWidth: .infinity, minHeight: 42)
-                                        .background(FolioTheme.accentSoft, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                        .background(
+                                            FolioTheme.accentSoft,
+                                            in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                                 }
                                 .buttonStyle(.plain)
                                 .accessibilityIdentifier("wish.release")
@@ -239,7 +248,9 @@ struct WishDetail: View {
                                 .font(.subheadline.weight(.medium))
                                 .foregroundStyle(.secondary)
                                 .frame(maxWidth: .infinity, minHeight: 38)
-                                .background(FolioTheme.cardSecondary, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                .background(
+                                    FolioTheme.cardSecondary, in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                )
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier(paused ? "wish.resume" : "wish.pause")

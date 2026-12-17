@@ -11,6 +11,12 @@ struct BalanceCard: View {
 
     private var empty: Bool { snapshot.isEmpty }
 
+    private var balanceTitle: String {
+        let period = snapshot.plan.window.usesPayday ? "发薪前" : "未来 30 天"
+        let negative = !hidden && (snapshot.plan.projection?.discretionaryFen ?? 0) < 0
+        return period + (negative ? "可支配金额" : "还能花")
+    }
+
     private var amount: String {
         if empty { return "从添加账户开始" }
         if hidden { return "••••••" }
@@ -31,7 +37,7 @@ struct BalanceCard: View {
                 HStack(spacing: 8) {
                     Button(action: showPlan) {
                         HStack(spacing: 5) {
-                            Text(snapshot.plan.window.usesPayday ? "发薪前还能花" : "未来 30 天还能花")
+                            Text(balanceTitle)
                                 .font(.subheadline.weight(.semibold))
                                 .foregroundStyle(.primary.opacity(0.72))
                             Image(systemName: "chevron.right")
@@ -89,7 +95,7 @@ struct BalanceCard: View {
                         )
                     }
                     HStack(spacing: 5) {
-                        Text("扣完待付还剩")
+                        Text(!hidden && projection.projectedCashFen < 0 ? "扣款后预计余额" : "扣完待付还剩")
                             .foregroundStyle(.secondary)
                         Text(hidden ? "••••" : Yuan.format(projection.projectedCashFen))
                             .fontWeight(.semibold)
