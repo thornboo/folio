@@ -118,6 +118,34 @@ struct ModelSessionTests {
         #expect(after.imports.pending.count == before.imports.pending.count)
     }
 
+    @Test func onlyTheSelectedAliasInTheCurrentWindowCanOpenAReview() async throws {
+        let fixture = try ModelFixture()
+        let recorder = ModelRecorder()
+        let ledger = try await ready(fixture, recorder)
+        defer { fixture.finish(ledger) }
+        let owner = try await authorize(ledger)
+        let session = ledger.models
+        let prompt = try #require(session.preview?.prompt)
+        let alias = try #require(prompt.choices.last?.id)
+        #expect(session.focus(for: alias, owner: owner, in: ledger) == nil)
+        try await session.send(owner, in: ledger)
+        let focus = try #require(session.focus(for: alias, owner: owner, in: ledger))
+        try ledger.validateFocus(focus)
+        #expect(session.focus(for: alias, owner: UUID(), in: ledger) == nil)
+        #expect(session.focus(for: "absent", owner: owner, in: ledger) == nil)
+        for ignored in prompt.choices.dropLast() {
+            #expect(session.focus(for: ignored.id, owner: owner, in: ledger) == nil)
+        }
+        ledger.preferences.set(true, forKey: "maskAmounts")
+        #expect(session.focus(for: alias, owner: owner, in: ledger) == nil)
+        #expect(throws: AgentFailure.stale) { try ledger.validateFocus(focus) }
+        ledger.preferences.set(false, forKey: "maskAmounts")
+        try await session.edit(.permission(nil))
+        #expect(throws: AgentFailure.stale) { try ledger.validateFocus(focus) }
+        #expect(await recorder.bodies.count == 1)
+        #expect(try await ledger.actionBook().history.isEmpty)
+    }
+
     @Test func aProbeInAnotherWindowCannotBorrowOrDismissTheLedgerPreviewOrResult() async throws {
         let fixture = try ModelFixture()
         let recorder = ModelRecorder()

@@ -69,9 +69,11 @@ struct AgentConfirmation: View {
     let plan: AgentPlan
     let demo: Bool
     let busy: Bool
+    let manualReview: LedgerSnapshot?
     let cancel: () -> Void
     let confirm: () -> Void
     @State private var verified = false
+    @State private var reviewingOriginal = false
 
     private var needsVerification: Bool { plan.kind == .refund && !plan.isUndo }
     private var title: String { plan.isUndo ? plan.kind.reverseTitle : plan.kind.activity(plan.changes.count) }
@@ -101,6 +103,17 @@ struct AgentConfirmation: View {
                     .font(.footnote).foregroundStyle(.secondary)
                 } else if let change = plan.changes.first, let event = change.event {
                     evidence(change, event)
+                    if let manualReview {
+                        Button("匹配不对？手动核对原流水") {
+                            verified = false
+                            reviewingOriginal = true
+                        }
+                        .frame(minHeight: 44)
+                        .accessibilityIdentifier("actions.reviewOriginal")
+                        .sheet(isPresented: $reviewingOriginal) {
+                            AmountVisibilityGate { ImportReviewView(event: event, snapshot: manualReview) }
+                        }
+                    }
                 }
             }
             .frame(maxWidth: 640).padding(16).frame(maxWidth: .infinity)

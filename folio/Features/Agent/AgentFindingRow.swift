@@ -7,6 +7,10 @@ struct AgentReviewItem: Identifiable {
     let original: LedgerEntry?
     var id: String { event.id }
 
+    var finding: AgentFinding {
+        AgentFinding(eventID: event.id, kind: kind, transactionID: original?.id)
+    }
+
     var explanation: String {
         switch kind {
         case .refund:
@@ -42,6 +46,10 @@ struct AgentReviewItem: Identifiable {
 
 extension AgentReport {
     func reviewItems(in snapshot: LedgerSnapshot) -> [AgentReviewItem] {
+        Self.reviewItems(findings, in: snapshot)
+    }
+
+    static func reviewItems(_ findings: [AgentFinding], in snapshot: LedgerSnapshot) -> [AgentReviewItem] {
         let events = Dictionary(uniqueKeysWithValues: snapshot.imports.pending.map { ($0.id, $0) })
         let targets = Set(findings.compactMap(\.transactionID))
         let originals = Dictionary(

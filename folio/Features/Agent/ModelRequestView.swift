@@ -37,6 +37,7 @@ struct ModelRequestView: View {
     @State private var disclosedTo: UUID?
     @State private var error: String?
     @State private var owner: UUID?
+    @State private var focus: AgentFocus?
     @State private var needsPermission = false
     @State private var noItems = false
     @State private var refresh = 0
@@ -61,8 +62,17 @@ struct ModelRequestView: View {
                 }
             } else if waitingForReply {
                 waiting
-            } else if owner != nil, let result = session.result {
-                ModelResultView(result: result, mode: mode)
+            } else if let owner, let result = session.result {
+                ModelResultView(result: result, mode: mode, owner: owner) { choice in
+                    guard phase == .active, mode == .personal,
+                        let target = session.focus(for: choice, owner: owner, in: ledger),
+                        (try? ledger.validateFocus(target)) != nil
+                    else {
+                        session.discard(owner)
+                        return
+                    }
+                    focus = target
+                }
             } else if let error {
                 ContentUnavailableView {
                     Label("暂时无法完成", systemImage: "exclamationmark.circle")
@@ -97,6 +107,14 @@ struct ModelRequestView: View {
                 }
                 .accessibilityIdentifier("models.close")
             }
+        }
+        .sheet(
+            item: $focus,
+            onDismiss: {
+                if expired { dismiss() }
+            }
+        ) { selection in
+            AgentFocusSheet(focus: selection)
         }
         .task(id: refresh) { await prepare() }
         .onDisappear { session.discard(owner) }

@@ -50,7 +50,7 @@ extension AgentCoordinator {
     /// automatic local tool loop. Never serialize an AgentReport or snapshot.
     static func reviewPrompt(_ report: AgentReport, goal: ModelGoal, fields: ModelFields) throws -> ModelPrompt {
         let counts = Dictionary(grouping: report.findings, by: \.kind.modelTopic).mapValues(\.count)
-        let repeated = report.small.groups.filter { !$0.id.isEmpty && $0.entries.count > 1 }
+        let repeated = report.frequentGroups
         return try ModelPrompt(
             goal: goal, fields: fields, refunds: counts[.refund, default: 0],
             duplicates: counts[.duplicate, default: 0],
@@ -68,6 +68,7 @@ final class ModelSession {
     private(set) var busy = false
     private var owner: UUID?
     private var reportID: UUID?
+    private var focuses: [String: AgentFocus] = [:]
     @ObservationIgnored private let vault: ModelVault
     @ObservationIgnored private let transport: any ModelTransport
     @ObservationIgnored private var worker: Task<ModelResult, Error>?
@@ -81,6 +82,7 @@ final class ModelSession {
     func clear(forgetSettings: Bool = false) {
         owner = nil
         reportID = nil
+        focuses.removeAll()
         generation = UUID()
         worker?.cancel()
         worker = nil
@@ -100,6 +102,20 @@ final class ModelSession {
 
     func discard(_ id: UUID?) {
         if let id, owner == id { clear() }
+    }
+
+    func focus(for choice: String, owner: UUID, in ledger: LedgerSession) -> AgentFocus? {
+        guard owns(owner, in: ledger), result?.choices.contains(where: { $0.id == choice }) == true,
+            let focus = focuses[choice], ledger.modelBinding == focus.binding,
+            case .ready(let current) = ledger.state, current.revision == focus.revision,
+            !ledger.preferences.bool(forKey: "maskAmounts")
+        else { return nil }
+        return focus
+    }
+
+    func recognizes(_ focus: AgentFocus) -> Bool {
+        guard let alias = focus.alias else { return true }
+        return focuses[alias]?.id == focus.id && result?.choices.contains(where: { $0.id == alias }) == true
     }
 
     func reload() async throws {
@@ -145,6 +161,7 @@ final class ModelSession {
             fields.valid, fields.isSubset(of: permission.fields)
         else { throw RemoteModelError.privacy }
         let prompt = try AgentCoordinator.reviewPrompt(report, goal: goal, fields: fields)
+        focuses = try report.focuses(for: prompt, revision: snapshot.revision, binding: scope.binding)
         preview = ModelPreview(
             profile: profile, version: settings.version,
             purpose: .ledger(revision: snapshot.revision, binding: scope.binding, report: report.reviewID),

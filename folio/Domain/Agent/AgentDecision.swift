@@ -1,5 +1,16 @@
 import Foundation
 
+extension AgentFinding {
+    var proposal: AgentChange? {
+        guard let transactionID else { return nil }
+        switch kind {
+        case .refund: return .refund(event: eventID, transaction: transactionID)
+        case .link: return .link(event: eventID, transaction: transactionID)
+        case .review, .ambiguous, .possibleReturn: return nil
+        }
+    }
+}
+
 enum AgentEffect: String, Sendable {
     case classify, link, refund
 }

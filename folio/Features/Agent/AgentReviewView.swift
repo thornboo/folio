@@ -20,7 +20,7 @@ struct AgentReviewEntry: View {
                     }
                     Spacer(minLength: 0)
                     if !demo {
-                        Text(pending > 0 ? "\(pending) 笔待核对" : "本机模拟")
+                        Text(pending > 0 ? "\(pending) 笔待核对" : "本机整理")
                             .font(.subheadline).foregroundStyle(pending > 0 ? FolioTheme.accent : .secondary)
                     }
                     Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.tertiary)
@@ -54,6 +54,7 @@ struct AgentReviewView: View {
     @Environment(\.scenePhase) private var phase
     @Environment(LedgerSession.self) private var ledger
     @State private var selected: AgentReviewItem?
+    @State private var focus: AgentFocus?
     @State private var showsActions = false
     let agent: AgentSession
     let live: LedgerSnapshot?
@@ -73,7 +74,21 @@ struct AgentReviewView: View {
                         where live == nil || live?.revision == snapshot.revision:
                             AgentReviewCards(
                                 snapshot: snapshot, report: report, demo: live == nil, selected: $selected,
-                                showsActions: $showsActions
+                                showsActions: $showsActions,
+                                open: { selection in
+                                    guard phase == .active, live != nil, let binding = ledger.modelBinding else {
+                                        return
+                                    }
+                                    let target = AgentFocus(
+                                        revision: snapshot.revision, binding: binding,
+                                        reportID: report.reviewID, selection: selection, alias: nil)
+                                    do {
+                                        try ledger.validateFocus(target)
+                                        focus = target
+                                    } catch {
+                                        retry()
+                                    }
+                                }
                             )
                             .id(snapshot.revision)
                         case .failed(let reason):
@@ -149,6 +164,7 @@ struct AgentReviewView: View {
                 AgentActionSheet(personal: live == nil ? nil : ledger, preferences: ledger.preferences)
             }
         }
+        .sheet(item: $focus) { AgentFocusSheet(focus: $0) }
         // Keep the native editor mounted while the ledger is saving. If a
         // transaction fails its inline error and the user's edits must survive.
         .sheet(item: $selected) { item in
@@ -176,6 +192,7 @@ private struct AgentReviewCards: View {
     let demo: Bool
     @Binding var selected: AgentReviewItem?
     @Binding var showsActions: Bool
+    let open: (AgentFocus.Selection) -> Void
     @State private var expanded = false
     @State private var showAllSources = false
 
@@ -183,7 +200,7 @@ private struct AgentReviewCards: View {
         Group {
             if report.batches.isEmpty {
                 LedgerBanner {
-                    Label("本机模拟", systemImage: "sparkles").foregroundStyle(FolioTheme.accent)
+                    Label(demo ? "本机模拟" : "本机整理", systemImage: "sparkles").foregroundStyle(FolioTheme.accent)
                     Text("还没有导入账单").font(.title2.bold())
                     Text("在「账单」里导入文件后，可以在这里核对重复记录和退款。")
                         .font(.subheadline).foregroundStyle(.secondary)
@@ -218,7 +235,11 @@ private struct AgentReviewCards: View {
                                 ForEach(report.reviewItems(in: snapshot)) { item in
                                     if item.index > 0 { FolioDivider(inset: 64) }
                                     Button {
-                                        selected = item
+                                        if !demo && item.finding.proposal != nil {
+                                            open(.evidence([item.finding]))
+                                        } else {
+                                            selected = item
+                                        }
                                     } label: {
                                         AgentFindingRow(item: item)
                                     }
@@ -231,14 +252,16 @@ private struct AgentReviewCards: View {
                 }
                 if !report.sharedExpenses.isEmpty { sharedExpenses }
             }
-            AgentSpendingCard(snapshot: snapshot, report: report, demo: demo)
+            AgentSpendingCard(snapshot: snapshot, report: report, demo: demo) {
+                open(report.smallSelection)
+            }
         }
     }
 
     private var summary: some View {
         LedgerBanner {
             HStack {
-                Label(demo ? "本机模拟 · 虚构数据" : "本机模拟 · 待确认", systemImage: "sparkles")
+                Label(demo ? "本机模拟 · 虚构数据" : "本机整理", systemImage: "sparkles")
                     .font(.subheadline.weight(.semibold)).foregroundStyle(FolioTheme.accent)
                 Spacer()
                 if demo {
@@ -251,6 +274,18 @@ private struct AgentReviewCards: View {
             Text(report.findings.isEmpty ? "没有待核对的流水" : "\(report.findings.count) 笔待核对")
                 .font(.system(.largeTitle, design: .rounded, weight: .bold))
                 .accessibilityIdentifier("agent.pending")
+            if !demo && !report.findings.isEmpty {
+                let refunds = report.findings.count { $0.kind == .refund }
+                let links = report.findings.count { $0.kind == .link }
+                let other = report.findings.count - refunds - links
+                let parts = [
+                    refunds > 0 ? "退款 \(refunds)" : nil,
+                    links > 0 ? "疑似重复 \(links)" : nil,
+                    other > 0 ? "其他 \(other)" : nil,
+                ].compactMap { $0 }
+                Text(parts.joined(separator: " · ")).font(.subheadline).foregroundStyle(.secondary)
+                    .accessibilityIdentifier("agent.priorities")
+            }
             DisclosureGroup(isExpanded: $expanded) {
                 VStack(spacing: 10) {
                     ForEach(report.batches, id: \.batch.id) { item in

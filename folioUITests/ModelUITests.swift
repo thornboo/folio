@@ -16,6 +16,10 @@ final class ModelUITests: LedgerAppTests {
         app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'models.profile.'")).firstMatch
     }
 
+    private func liveRoute(_ app: XCUIApplication) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'models.open.'")).firstMatch
+    }
+
     private func add(_ app: XCUIApplication, captureSteps: Bool = false) {
         tap(app.buttons["models.add"])
         tap(app.buttons["models.preset"])
@@ -54,12 +58,14 @@ final class ModelUITests: LedgerAppTests {
         capture(app, "M04-Connection")
         tap(app.buttons["models.send"])
         expectText("连接成功", for: app.staticTexts["models.success"])
+        XCTAssertFalse(liveRoute(app).exists)
         tap(app.buttons["models.close"])
         tap(app.buttons["models.example"])
         XCTAssertTrue(app.buttons["models.send"].waitForExistence(timeout: 6))
         capture(app, "M05-Example")
         tap(app.buttons["models.send"])
         expectText("建议优先查看", for: app.staticTexts["models.success"])
+        XCTAssertFalse(liveRoute(app).exists)
         capture(app, "M06-Result")
         tap(app.buttons["models.close"])
         XCTAssertEqual(enabled.value as? String, "0")
@@ -130,6 +136,7 @@ final class ModelUITests: LedgerAppTests {
         XCTAssertTrue(message.waitForExistence(timeout: 6))
         XCTAssertTrue(message.label.contains("JSON"))
         XCTAssertFalse(app.staticTexts["Untrusted response. Should not be displayed."].exists)
+        XCTAssertFalse(liveRoute(app).exists)
         XCTAssertFalse(app.buttons["models.send"].exists)
         capture(app, "M12-Rejected")
         tap(app.buttons["models.refresh"])
@@ -189,14 +196,9 @@ final class ModelUITests: LedgerAppTests {
         XCTAssertFalse(app.buttons["models.send"].exists)
     }
 
-    func testPreviewCanNarrowSharingAndIsDiscardedOnBackgrounding() {
-        let lines = """
-            交易时间,交易对方,收/支,金额,收/付款方式,交易状态,交易订单号
-            \(today) 00:00:01,虚构面馆,支出,28.50,工资卡,交易成功,PRIVATE-101
-            \(today) 00:00:02,虚构面馆,收入,8.50,工资卡,退款成功,PRIVATE-102
-            \(today) 00:00:03,虚构面馆,支出,12.80,工资卡,交易成功,PRIVATE-103
-            """
-        let app = launch(statement: lines)
+    private func preview(_ lines: String, fields: [String] = [], captureSteps: Bool = false) -> XCUIApplication {
+        let header = "交易时间,交易对方,收/支,金额,收/付款方式,交易状态,交易订单号"
+        let app = launch(statement: header + "\n" + lines)
         addAccount(app, name: "工资卡", balance: "5000")
         openTab("tab.wallet", in: app)
         tap(app.buttons["wallet.settings"])
@@ -204,13 +206,11 @@ final class ModelUITests: LedgerAppTests {
         add(app)
         tap(profile(app))
         flip("models.enable", app)
-        flip("models.field.window", app)
-        flip("models.field.groups", app)
-        flip("models.field.band", app)
-        capture(app, "M07-Privacy")
+        for field in fields { flip("models.field.\(field)", app) }
+        if captureSteps { capture(app, "M07-Privacy") }
         tap(app.navigationBars.buttons.firstMatch)
         expectText("每次发送前确认", for: app.staticTexts["models.status"])
-        capture(app, "M08-Enabled")
+        if captureSteps { capture(app, "M08-Enabled") }
         tap(app.navigationBars.buttons.firstMatch)
         tap(app.navigationBars.buttons.firstMatch)
         openImports(in: app)
@@ -222,6 +222,16 @@ final class ModelUITests: LedgerAppTests {
         XCTAssertTrue(app.buttons["agent.actions"].waitForExistence(timeout: 8))
         tap(app.buttons["agent.ai"])
         XCTAssertTrue(app.buttons["models.send"].waitForExistence(timeout: 6))
+        return app
+    }
+
+    func testPreviewCanNarrowSharingAndIsDiscardedOnBackgrounding() {
+        let lines = """
+            \(today) 00:00:01,虚构面馆,支出,28.50,工资卡,交易成功,PRIVATE-101
+            \(today) 00:00:02,虚构面馆,收入,8.50,工资卡,退款成功,PRIVATE-102
+            \(today) 00:00:03,虚构面馆,支出,12.80,工资卡,交易成功,PRIVATE-103
+            """
+        let app = preview(lines, fields: ["window", "groups", "band"], captureSteps: true)
         capture(app, "M09-Review")
         flip("models.field.groups", app)
         flip("models.field.band", app)
@@ -250,5 +260,134 @@ final class ModelUITests: LedgerAppTests {
         capture(app, "M11-Checked")
         tap(app.buttons["models.close"])
         expectText("¥4,958.70", for: app.staticTexts["agent.cash"])
+    }
+
+    func testRankedRefundStillRequiresReceiptVerificationAndOffersScopedUndo() {
+        let lines = """
+            \(today) 00:00:01,云朵面馆,支出,28.50,工资卡,交易成功,LOCAL-101
+            \(today) 00:00:02,云朵面馆,收入,8.50,工资卡,退款成功,LOCAL-102
+            """
+        let app = preview(lines)
+        tap(app.buttons["models.send"])
+        let openRefund = app.buttons["models.open.refund"]
+        expectText("云朵面馆 · ¥8.50", for: app.staticTexts["models.local.refund"])
+        capture(app, "F01-RankedRefund")
+        tap(show(openRefund, app))
+        expectField("确认后净支出", "¥20.00", in: app)
+        let confirm = app.buttons["actions.confirm"]
+        XCTAssertFalse(confirm.isEnabled)
+        tap(app.buttons["actions.cancel"])
+        XCTAssertTrue(confirm.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(openRefund.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["models.send"].exists)
+
+        tap(openRefund)
+        let received = show(app.switches["actions.received"].firstMatch, app)
+        XCTAssertFalse(confirm.isEnabled)
+        if received.frame.maxY > confirm.frame.minY - 10 { app.swipeUp() }
+        XCTAssertLessThanOrEqual(received.frame.maxY, confirm.frame.minY)
+        received.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+        XCTAssertTrue(confirm.wait(for: \.isEnabled, toEqual: true, timeout: 4))
+        capture(app, "F02-RefundEvidence")
+        tap(confirm)
+        expectText("已记录退款 ¥8.50", for: app.staticTexts["actions.result"])
+        let undo = show(app.buttons["actions.undo.refund"], app)
+        XCTAssertTrue(undo.isHittable)
+        capture(app, "F03-RefundReceipt")
+        tap(undo)
+        expectField("冲销后净支出", "¥28.50", in: app)
+        tap(confirm)
+        expectText("已冲销退款，来源回到待核对", for: app.staticTexts["actions.result"])
+        XCTAssertFalse(undo.exists)
+        tap(app.buttons["actions.close"])
+        expectText("1 笔待核对", for: app.staticTexts["agent.pending"])
+        expectText("¥4,971.50", for: app.staticTexts["agent.cash"])
+        XCTAssertFalse(app.buttons["models.send"].exists)
+    }
+
+    func testGroupedRefundRequiresChoosingTheMerchantAndManualReviewCanBeCancelled() {
+        let lines = """
+            \(today) 00:00:01,云朵面馆,支出,28.50,工资卡,交易成功,LOCAL-301
+            \(today) 00:00:02,云朵面馆,收入,8.50,工资卡,退款成功,LOCAL-302
+            \(today) 00:00:03,青禾小店,支出,18.00,工资卡,交易成功,LOCAL-303
+            \(today) 00:00:04,青禾小店,收入,3.00,工资卡,退款成功,LOCAL-304
+            \(today) 00:00:05,转账,支出,30.00,工资卡,交易成功,LOCAL-305
+            """
+        let app = preview(lines)
+        tap(app.buttons["models.send"])
+        tap(show(app.buttons["models.open.refund"], app))
+        let items = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'focus.item.'"))
+        XCTAssertTrue(items.element(boundBy: 1).waitForExistence(timeout: 6))
+        XCTAssertEqual(items.count, 2)
+        XCTAssertFalse(app.buttons["actions.confirm"].exists)
+        capture(app, "F07-RefundChoices")
+        let chosen = items.matching(NSPredicate(format: "label CONTAINS %@", "青禾小店")).firstMatch
+        tap(chosen)
+        expectField("确认后净支出", "¥15.00", in: app)
+        XCTAssertFalse(app.buttons["actions.confirm"].isEnabled)
+        tap(app.buttons["actions.cancel"])
+        XCTAssertTrue(chosen.waitForExistence(timeout: 5))
+        tap(app.buttons["actions.close"])
+        XCTAssertTrue(app.buttons["actions.close"].waitForNonExistence(timeout: 5))
+
+        let review = app.buttons["models.open.review"]
+        tap(show(review, app))
+        let form = app.navigationBars["核对流水"]
+        XCTAssertTrue(form.waitForExistence(timeout: 5))
+        let amount = NSPredicate(format: "label CONTAINS %@", "¥30.00")
+        XCTAssertTrue(app.staticTexts.matching(amount).firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["actions.confirm"].exists)
+        capture(app, "F08-ManualReview")
+        tap(form.buttons["取消"])
+        XCTAssertTrue(review.waitForExistence(timeout: 5))
+        tap(app.buttons["models.close"])
+        expectText("3 笔待核对", for: app.staticTexts["agent.pending"])
+        expectText("¥4,953.50", for: app.staticTexts["agent.cash"])
+    }
+
+    func testEqualMerchantCountsKeepEachRankedGroupAndClassificationSeparate() {
+        // The larger coffee purchase creates the 餐饮 category outside both small-spending groups.
+        let lines = """
+            \(today) 00:00:01,青禾面馆,支出,16.00,工资卡,交易成功,LOCAL-201
+            \(today) 00:00:02,星月面馆,支出,7.00,工资卡,交易成功,LOCAL-202
+            \(today) 00:00:03,青禾面馆,支出,12.00,工资卡,交易成功,LOCAL-203
+            \(today) 00:00:04,星月面馆,支出,10.00,工资卡,交易成功,LOCAL-204
+            \(today) 00:00:05,海岸咖啡,支出,51.00,工资卡,交易成功,LOCAL-205
+            """
+        let app = preview(lines, fields: ["groups"])
+        tap(app.buttons["models.send"])
+        expectText("本机合计 ¥45.00", for: app.staticTexts["models.local.small"])
+        let details = app.staticTexts.matching(identifier: "models.local.repeated")
+        var merchants = ["青禾面馆": "¥28.00", "星月面馆": "¥17.00"]
+        for index in 0..<2 {
+            let button = show(app.buttons["models.open.repeated.\(index)"], app)
+            let label = details.element(boundBy: index).label
+            guard let (name, total) = merchants.first(where: { label == "\($0.key) · \($0.value)" }) else {
+                XCTFail("Unexpected or duplicate merchant group: \(label)")
+                return
+            }
+            merchants.removeValue(forKey: name)
+            if index == 0 { capture(app, "F04-EqualCounts") }
+            tap(button)
+            expectText(name, for: app.staticTexts["focus.merchant"])
+            expectText(total, for: app.staticTexts["focus.total"])
+            if index == 0 {
+                tap(app.buttons["actions.close"])
+                XCTAssertTrue(app.buttons["actions.close"].waitForNonExistence(timeout: 5))
+                continue
+            }
+            capture(app, "F05-SelectedMerchant")
+            tap(show(app.buttons["focus.classify"], app))
+            tap(app.buttons["actions.selectSuggested"])
+            let selected = app.buttons["actions.previewCategories"]
+            XCTAssertTrue(selected.wait(for: \.label, toEqual: "预览 2 笔改动", timeout: 5))
+            XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label == %@", name)).count, 2)
+            XCTAssertFalse(app.staticTexts[name == "青禾面馆" ? "星月面馆" : "青禾面馆"].exists)
+            capture(app, "F06-ScopedSelection")
+            tap(selected)
+            XCTAssertTrue(app.buttons["确认 2 笔分类"].waitForExistence(timeout: 6))
+            tap(app.buttons["actions.cancel"])
+            XCTAssertTrue(selected.waitForExistence(timeout: 5))
+        }
     }
 }

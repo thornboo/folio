@@ -4,6 +4,7 @@ struct AgentSpendingCard: View {
     let snapshot: LedgerSnapshot
     let report: AgentReport
     let demo: Bool
+    let open: () -> Void
     @State private var amount = ""
     @State private var trialAmount: Int64?
     @State private var trial: CashPlan.Trial?
@@ -18,6 +19,10 @@ struct AgentSpendingCard: View {
                     metric("现金余额", snapshot.cashFen, "agent.cash")
                     metric(demo ? "当日净支出" : "今日净支出", snapshot.todayExpenseFen, "agent.expense")
                     metric("近 30 天小额消费 · \(report.small.entries.count) 笔", report.small.totalFen, "agent.small")
+                    if !demo && !report.small.entries.isEmpty {
+                        Button("查看小额消费明细", action: open)
+                            .font(.subheadline.weight(.medium)).accessibilityIdentifier("agent.openSmall")
+                    }
                     if let projection = report.projection {
                         FolioDivider(inset: 0)
                         metric("当前可支配", projection.discretionaryFen, "agent.available")

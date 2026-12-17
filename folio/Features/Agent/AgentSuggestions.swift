@@ -87,13 +87,15 @@ struct AgentSuggestions: View {
 
 struct AgentCategorySelection: View {
     let book: AgentActionBook
+    var entryIDs: Set<String>?
     let present: ([AgentChange]) -> Void
     @State private var selected: [String: String] = [:]
     @State private var filter = ""
 
     private var ordered: [LedgerEntry] {
-        let suggested = book.expenses.filter { book.suggestion(for: $0) != nil }
-        let available = book.expenses.filter { book.suggestion(for: $0) == nil }
+        let eligible = book.expenses.filter { entryIDs?.contains($0.id) ?? true }
+        let suggested = eligible.filter { book.suggestion(for: $0) != nil }
+        let available = eligible.filter { book.suggestion(for: $0) == nil }
         return suggested + available
     }
 
@@ -105,7 +107,10 @@ struct AgentCategorySelection: View {
     }
 
     private var locked: Int {
-        book.snapshot.entries.count { $0.kind == .expense && !$0.isReversed && $0.classification?.locked == true }
+        book.snapshot.entries.count {
+            (entryIDs?.contains($0.id) ?? true) && $0.kind == .expense && !$0.isReversed
+                && $0.classification?.locked == true
+        }
     }
 
     var body: some View {
@@ -115,7 +120,7 @@ struct AgentCategorySelection: View {
                 ContentUnavailableView(
                     "还没有支出分类", systemImage: "tag",
                     description: Text("先在账单详情中为一笔支出设置分类。这里仅使用已有分类。"))
-            } else if book.expenses.isEmpty {
+            } else if !book.expenses.contains(where: { entryIDs?.contains($0.id) ?? true }) {
                 ContentUnavailableView(
                     "没有可调整的支出", systemImage: "checkmark.circle",
                     description: Text("已手动确认的分类会保留。需要调整时，可以打开账单详情。"))

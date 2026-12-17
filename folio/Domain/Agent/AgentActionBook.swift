@@ -27,15 +27,7 @@ struct AgentActionBook: Sendable {
         events = Dictionary(uniqueKeysWithValues: snapshot.imports.pending.map { ($0.id, $0) })
         categories = Dictionary(uniqueKeysWithValues: snapshot.expenseCategories.map { ($0.id, $0) })
         let tools = AgentReadTools(snapshot: snapshot)
-        review = snapshot.imports.pending.compactMap { item in
-            let finding = tools.candidates(for: item)
-            guard let target = finding.transactionID else { return nil }
-            switch finding.kind {
-            case .link: return .link(event: item.id, transaction: target)
-            case .refund: return .refund(event: item.id, transaction: target)
-            default: return nil
-            }
-        }
+        review = snapshot.imports.pending.compactMap { tools.candidates(for: $0).proposal }
         expenses = snapshot.entries.filter(Self.canClassify)
     }
 

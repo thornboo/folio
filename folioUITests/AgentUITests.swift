@@ -92,6 +92,38 @@ final class AgentUITests: LedgerAppTests {
         expectCash("¥4,983.20", in: app)
     }
 
+    func testLocalShortcutsKeepManualReviewAvailableWithoutAProvider() {
+        let csv = """
+            交易时间,交易对方,收/支,金额,收/付款方式,交易状态,交易订单号
+            \(today) 00:00:01,百合面馆,支出,28.50,工资卡,交易成功,LOCAL-001
+            \(today) 00:00:02,百合面馆,收入,8.50,工资卡,退款成功,LOCAL-002
+            """
+        let app = launch(statement: csv)
+        addAccount(app, name: "工资卡", balance: "5000")
+        openImports(in: app)
+        tap(reveal(app.buttons["imports.choose"], in: app))
+        tap(app.buttons["preview.confirm"])
+        XCTAssertTrue(app.buttons["imports.review.百合面馆"].waitForExistence(timeout: 6))
+        tap(app.navigationBars.buttons.firstMatch)
+        tap(app.buttons["agent.open"])
+        expectText("退款 1", for: app.staticTexts["agent.priorities"])
+        capture(app, "F09-LocalReview")
+        tap(reveal(app.buttons["agent.item.0"], in: app))
+        expectField("确认后净支出", "¥20.00", in: app)
+        XCTAssertFalse(app.buttons["actions.confirm"].isEnabled)
+        tap(reveal(app.buttons["actions.reviewOriginal"], in: app))
+        tap(app.navigationBars["核对流水"].buttons["取消"])
+        XCTAssertTrue(app.buttons["actions.cancel"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["actions.confirm"].isEnabled)
+        tap(app.buttons["actions.cancel"])
+        XCTAssertTrue(app.buttons["actions.cancel"].waitForNonExistence(timeout: 5))
+        tap(reveal(app.buttons["agent.openSmall"], in: app))
+        expectText("¥28.50", for: app.staticTexts["focus.total"])
+        tap(app.buttons["actions.close"])
+        expectText("¥4,971.50", for: app.staticTexts["agent.cash"])
+        expectText("1 笔待核对", for: app.staticTexts["agent.pending"])
+    }
+
     func testMaskBlocksAmountsAndAccessibilityUntilExplicitReveal() {
         let app = launch()
         addAccount(app, name: "工资卡", balance: "1234.56")

@@ -42,6 +42,8 @@ struct ModelDisclosureRows: View {
 struct ModelResultView: View {
     let result: ModelResult
     let mode: ModelRequestMode
+    let owner: UUID
+    let open: (String) -> Void
     @Environment(LedgerSession.self) private var ledger
 
     var body: some View {
@@ -58,6 +60,7 @@ struct ModelResultView: View {
                     }
                 }
                 ForEach(Array(result.choices.enumerated()), id: \.element.id) { index, choice in
+                    let focus = mode == .personal ? ledger.models.focus(for: choice.id, owner: owner, in: ledger) : nil
                     FolioCard(padding: 16) {
                         VStack(alignment: .leading, spacing: 10) {
                             HStack(alignment: .firstTextBaseline) {
@@ -68,12 +71,29 @@ struct ModelResultView: View {
                                 Text("\(choice.count) 笔").monospacedDigit().foregroundStyle(.secondary)
                             }
                             .font(.headline)
-                            if let local = localDetail(choice) {
+                            if let focus, let local = localDetail(focus) {
                                 Text(local).font(.subheadline.weight(.medium)).foregroundStyle(FolioTheme.accent)
                                     .accessibilityIdentifier("models.local.\(choice.topic.rawValue)")
                             }
                             Text(choice.topic.detail).font(.subheadline).foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
+                            if focus != nil {
+                                FolioDivider(inset: 0)
+                                Button {
+                                    open(choice.id)
+                                } label: {
+                                    HStack {
+                                        Text(action(for: choice)).font(.subheadline.weight(.semibold))
+                                        Spacer()
+                                        Image(systemName: "chevron.right").font(.footnote.bold())
+                                    }
+                                    .frame(minHeight: 44)
+                                    .contentShape(Rectangle())
+                                    .foregroundStyle(FolioTheme.accent)
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityIdentifier(buttonID(choice, index: index))
+                            }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
@@ -97,23 +117,33 @@ struct ModelResultView: View {
         switch mode {
         case .connection: "认证与返回格式已通过检查。没有发送账单。"
         case .example: "这是虚构示例，与个人账本无关。"
-        case .personal: "回到账单整理，按需核对原始记录。"
+        case .personal: "点开核对原始记录，确认前不会改账。"
         }
     }
 
-    /// Only this local view can join an anonymous choice back to an actual name or amount.
-    private func localDetail(_ choice: ModelPrompt.Choice) -> String? {
-        guard mode == .personal, case .ready(let snapshot, let report) = ledger.agent.state else { return nil }
+    private func action(for choice: ModelPrompt.Choice) -> String {
         switch choice.topic {
-        case .small: return "本机合计 \(Yuan.format(report.small.totalFen))"
-        case .repeated:
-            let groups = report.small.groups.filter { !$0.id.isEmpty && $0.entries.count == choice.count }
-            guard groups.count == 1, let match = groups.first else { return nil }
-            return "\(match.id) · \(Yuan.format(match.totalFen))"
-        case .refund, .incoming, .duplicate, .review:
-            guard choice.count == 1,
-                let finding = report.findings.first(where: { $0.kind.modelTopic == choice.topic }),
-                let event = snapshot.imports.pending.first(where: { $0.id == finding.eventID })
+        case .small, .repeated: "查看消费明细"
+        case .refund: choice.count == 1 ? "核对退款" : "核对 \(choice.count) 笔退款"
+        case .duplicate: choice.count == 1 ? "对照两份凭证" : "核对 \(choice.count) 笔疑似重复"
+        case .review, .incoming: choice.count == 1 ? "查看原流水" : "逐笔核对"
+        }
+    }
+
+    private func buttonID(_ choice: ModelPrompt.Choice, index: Int) -> String {
+        if choice.topic == .repeated {
+            return "models.open.repeated.\(result.choices.prefix(index).count { $0.topic == .repeated })"
+        }
+        return "models.open.\(choice.topic.rawValue)"
+    }
+
+    private func localDetail(_ focus: AgentFocus) -> String? {
+        switch focus.selection {
+        case .spending(let merchant, _, let total):
+            return merchant.map { "\($0) · \(Yuan.format(total))" } ?? "本机合计 \(Yuan.format(total))"
+        case .evidence:
+            guard let item = focus.single, case .ready(let snapshot, _) = ledger.agent.state,
+                let event = snapshot.imports.pending.first(where: { $0.id == item.eventID })
             else { return nil }
             return "\(event.line.merchant) · \(Yuan.format(event.line.amountFen))"
         }

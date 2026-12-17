@@ -34,11 +34,13 @@ final class AgentDecisionSession {
     private(set) var busy = false
     @ObservationIgnored private var generation = UUID()
     @ObservationIgnored private var approval: AgentApproval?
+    @ObservationIgnored private var previewFocus: AgentFocus?
 
     func clear() {
         generation = UUID()
         approval?.invalidate()
         preview = nil
+        previewFocus = nil
         book = nil
     }
 
@@ -54,17 +56,26 @@ final class AgentDecisionSession {
         guard !busy else { return }
         generation = UUID()
         preview = nil
+        previewFocus = nil
     }
 
     func prepare(
-        _ selection: [AgentChange], in ledger: LedgerSession, using model: any AgentModel = SimulatedAgentModel()
+        _ selection: [AgentChange], in ledger: LedgerSession, focus: AgentFocus? = nil,
+        using model: any AgentModel = SimulatedAgentModel()
     ) async throws {
         guard let book, !busy else { throw AgentFailure.stale }
+        if let focus {
+            try ledger.validateFocus(focus)
+            guard book.snapshot.revision == focus.revision, book.binding == focus.binding, focus.allows(selection)
+            else { throw AgentFailure.stale }
+        }
         cancelPreview()
         let token = generation
         let plan = try await AgentCoordinator.propose(selection, in: book, using: model)
         guard token == generation else { throw AgentFailure.stale }
+        if let focus { try ledger.validateFocus(focus) }
         _ = try ledger.verifyActionScope(revision: plan.revision, binding: plan.steps.binding)
+        previewFocus = focus
         preview = plan
     }
 
@@ -84,14 +95,21 @@ final class AgentDecisionSession {
         busy = true
         defer { busy = false }
         let token = generation
-        defer { if generation == token { preview = nil } }
+        defer {
+            if generation == token {
+                preview = nil
+                previewFocus = nil
+            }
+        }
         try plan.checkExpiry()
+        if let previewFocus { try ledger.validateFocus(previewFocus) }
         let scope = try ledger.verifyActionScope(revision: plan.revision, binding: plan.steps.binding)
         let device = try await AgentTaskStore.open(scope)
         defer { try? device.close() }
         try await device.stage(plan.steps)
         try Task.checkCancellation()
         guard generation == token, preview?.id == id else { throw AgentFailure.stale }
+        if let previewFocus { try ledger.validateFocus(previewFocus) }
         _ = try ledger.verifyActionScope(revision: plan.revision, binding: scope.binding)
         try await ledger.save { store in
             let ticket = AgentApproval(plan: plan, ledger: store)
