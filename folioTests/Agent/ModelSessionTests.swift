@@ -118,6 +118,47 @@ struct ModelSessionTests {
         #expect(after.imports.pending.count == before.imports.pending.count)
     }
 
+    @Test func aProbeInAnotherWindowCannotBorrowOrDismissTheLedgerPreviewOrResult() async throws {
+        let fixture = try ModelFixture()
+        let recorder = ModelRecorder()
+        let ledger = try await ready(fixture, recorder)
+        defer { ledger.lock() }
+        let session = ledger.models
+        let profile = try #require(session.settings?.profiles.first)
+        try session.prepareCheck(profile.id, example: false)
+        let probe = try #require(session.preview?.id)
+        #expect(session.owns(probe, in: ledger))
+        let review = try await authorize(ledger)
+        #expect(!session.owns(probe, in: ledger))
+        session.discard(probe)
+        #expect(session.owns(review, in: ledger))
+        await #expect(throws: RemoteModelError.changed) { try await session.send(probe, in: ledger) }
+        #expect(await recorder.bodies.isEmpty)
+        try await session.send(review, in: ledger)
+        session.discard(probe)
+        #expect(session.owns(review, in: ledger) && session.result != nil)
+        #expect(!session.owns(probe, in: ledger))
+        session.discard(review)
+        #expect(!session.owns(review, in: ledger) && session.result == nil)
+        #expect(await recorder.bodies.count == 1)
+    }
+
+    @Test func aNewReportOnTheSameLedgerRevisionInvalidatesTheOldDisclosure() async throws {
+        let fixture = try ModelFixture()
+        let recorder = ModelRecorder()
+        let ledger = try await ready(fixture, recorder)
+        defer { ledger.lock() }
+        let id = try await authorize(ledger)
+        guard case .ready(let snapshot) = ledger.state else { throw AgentFailure.stale }
+        let scope = try ledger.reviewWorkspace(for: snapshot.revision)
+        await ledger.agent.run(.ledger(snapshot, scope, includingHistory: true), limitFen: 500)
+        guard case .ready(let next, _) = ledger.agent.state else { throw AgentFailure.stale }
+        #expect(next.revision == snapshot.revision)
+        #expect(!ledger.models.owns(id, in: ledger))
+        await #expect(throws: RemoteModelError.changed) { try await ledger.models.send(id, in: ledger) }
+        #expect(await recorder.bodies.isEmpty)
+    }
+
     @Test func maskOrBindingChangeStopsAnAlreadyReviewedRequest() async throws {
         let fixture = try ModelFixture()
         let recorder = ModelRecorder()

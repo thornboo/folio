@@ -14,6 +14,7 @@ enum ModelWire: String, CaseIterable, Codable, Sendable {
 }
 
 enum RemoteModelError: Error, Equatable, Sendable {
+    case duplicate, profileLimit
     case invalidAddress, invalidModel, invalidKey, credentials, notFound, quota, unavailable, timeout
     case redirect, tooLarge, invalidReply, refused, cancelled, privacy, offline, limit, busy, changed, storage
 }

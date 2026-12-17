@@ -35,7 +35,7 @@ actor ModelVault {
 
     private let ledger: URL
     private var item: ModelKeychain?
-    private var inFlight: (id: UUID, task: Task<Data, Error>)?
+    private var inFlight: Task<Data, Error>?
 
     init(ledger: URL) {
         self.ledger = ledger
@@ -79,7 +79,13 @@ actor ModelVault {
         case .save(let id, let endpoint, let key):
             let index = records.credentials.firstIndex { $0.id == id }
             guard id == nil || index != nil else { throw RemoteModelError.changed }
-            guard index != nil || records.credentials.count < 8 else { throw RemoteModelError.limit }
+            guard index != nil || records.credentials.count < 8 else { throw RemoteModelError.profileLimit }
+            for saved in records.credentials
+            where saved.id != id && saved.wire == endpoint.wire
+                && saved.model == endpoint.model
+            {
+                guard try saved.profile.endpoint.url != endpoint.url else { throw RemoteModelError.duplicate }
+            }
             var secret = key
             if key.isEmpty, let index {
                 let prior = records.credentials[index]
@@ -119,7 +125,7 @@ actor ModelVault {
         let result = try records.preferences
         try Task.checkCancellation()
         try store(records)
-        inFlight?.task.cancel()
+        inFlight?.cancel()
         return result
     }
 
@@ -138,7 +144,7 @@ actor ModelVault {
             let credential = records.credentials.first(where: { $0.id == item.profile.id }),
             try credential.profile == item.profile
         else { throw RemoteModelError.changed }
-        if case .ledger(_, let binding) = item.purpose {
+        if case .ledger(_, let binding, _) = item.purpose {
             guard let allowed = records.permission, allowed.binding == binding,
                 allowed.profileID == item.profile.id, allowed.fields.valid, item.prompt.fields.valid,
                 item.prompt.fields.isSubset(of: allowed.fields)
@@ -159,7 +165,7 @@ actor ModelVault {
             try Task.checkCancellation()
             return try await transport.send(request)
         }
-        inFlight = (item.id, task)
+        inFlight = task
         defer { inFlight = nil }
         let data = try await withTaskCancellationHandler {
             try await task.value

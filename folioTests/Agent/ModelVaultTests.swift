@@ -96,6 +96,21 @@ struct ModelVaultTests {
         #expect(encoded.range(of: Data("fixture-secret".utf8)) == nil)
     }
 
+    @Test func equivalentDestinationAndModelCannotMaskAnotherSavedKey() async throws {
+        let fixture = try ModelFixture()
+        let first = try await fixture.add()
+        let url = "https://GATEWAY.invalid/v1/chat/completions/"
+        await #expect(throws: RemoteModelError.duplicate) { try await fixture.add(url, key: "second") }
+        let second = try await fixture.add(url, model: "alternate")
+        let id = try #require(second.profiles.last?.id)
+        let original = try #require(first.profiles.first?.endpoint)
+        await #expect(throws: RemoteModelError.duplicate) {
+            try await fixture.vault.change(.save(id: id, endpoint: original, key: ""), version: second.version)
+        }
+        let current = try await fixture.vault.preferences()
+        #expect(current.profiles == second.profiles && current.version == second.version)
+    }
+
     @Test func separateProfilesAndRevocationDoNotBroadenConsent() async throws {
         let fixture = try ModelFixture()
         let first = try await fixture.add()

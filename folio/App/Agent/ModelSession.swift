@@ -6,7 +6,7 @@ struct ModelPreview: Identifiable, Sendable {
     enum Purpose: Equatable, Sendable {
         case connection
         case example
-        case ledger(revision: UUID, binding: UUID)
+        case ledger(revision: UUID, binding: UUID, report: UUID)
     }
 
     let id = UUID()
@@ -65,6 +65,8 @@ final class ModelSession {
     private(set) var preview: ModelPreview?
     private(set) var result: ModelResult?
     private(set) var busy = false
+    private var owner: UUID?
+    private var reportID: UUID?
     @ObservationIgnored private let vault: ModelVault
     @ObservationIgnored private let transport: any ModelTransport
     @ObservationIgnored private var worker: Task<ModelResult, Error>?
@@ -76,6 +78,8 @@ final class ModelSession {
     }
 
     func clear(forgetSettings: Bool = false) {
+        owner = nil
+        reportID = nil
         generation = UUID()
         worker?.cancel()
         worker = nil
@@ -85,8 +89,20 @@ final class ModelSession {
         if forgetSettings { settings = nil }
     }
 
+    /// A window must never borrow another window's preview, result or cancellation.
+    func owns(_ id: UUID, in ledger: LedgerSession) -> Bool {
+        guard id == owner else { return false }
+        guard let reportID else { return true }
+        guard case .ready(_, let report) = ledger.agent.state else { return false }
+        return reportID == report.reviewID
+    }
+
+    func discard(_ id: UUID?) {
+        if let id, owner == id { clear() }
+    }
+
     func reload() async throws {
-        clear(forgetSettings: true)
+        clear()
         let token = generation
         let loaded = try await vault.preferences()
         try Task.checkCancellation()
@@ -111,6 +127,7 @@ final class ModelSession {
         preview = try ModelPreview(
             profile: profile, version: settings.version, purpose: example ? .example : .connection,
             prompt: example ? ModelPrompt.example() : .probe)
+        owner = preview?.id
     }
 
     func prepareReview(in ledger: LedgerSession, goal: ModelGoal, fields: ModelFields) throws {
@@ -125,7 +142,10 @@ final class ModelSession {
         let prompt = try AgentCoordinator.reviewPrompt(report, goal: goal, fields: fields)
         preview = ModelPreview(
             profile: profile, version: settings.version,
-            purpose: .ledger(revision: snapshot.revision, binding: scope.binding), prompt: prompt)
+            purpose: .ledger(revision: snapshot.revision, binding: scope.binding, report: report.reviewID),
+            prompt: prompt)
+        owner = preview?.id
+        reportID = report.reviewID
     }
 
     private func validate(_ item: ModelPreview, in ledger: LedgerSession, generation token: UUID) throws {
@@ -133,8 +153,10 @@ final class ModelSession {
             !Task.isCancelled, UIApplication.shared.isProtectedDataAvailable,
             UIApplication.shared.applicationState == .active
         else { throw RemoteModelError.changed }
-        if case .ledger(let revision, let binding) = item.purpose {
-            guard case .ready(let snapshot, _) = ledger.agent.state, snapshot.revision == revision else {
+        if case .ledger(let revision, let binding, let reportID) = item.purpose {
+            guard case .ready(let snapshot, let report) = ledger.agent.state, snapshot.revision == revision,
+                report.reviewID == reportID
+            else {
                 throw RemoteModelError.changed
             }
             _ = try ledger.verifyActionScope(revision: revision, binding: binding)

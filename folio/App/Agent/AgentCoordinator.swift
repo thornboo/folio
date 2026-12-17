@@ -7,6 +7,7 @@ struct AgentProgress: Sendable {
 }
 
 struct AgentReport: Sendable {
+    let reviewID = UUID()
     let batches: [AgentBatch]
     let findings: [AgentFinding]
     let sharedExpenses: [AgentSharedExpense]
