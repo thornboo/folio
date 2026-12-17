@@ -4,6 +4,10 @@
 
 ## 现行账本 v8 与设备库 v2
 
+[第五阶段](agent-habits.md)沿用两套现行结构。批量分类里的逐笔菜单选择随同一笔确认写入分类意图，使用现有变更日志的 chosen_category_id 字段，关联回执和目标分类。直接勾选、批量接受建议和旧版回执没有这个标志。撤销后取当前分录指向的操作重新核验。账本内不增加习惯表。
+
+设备工作区另有 [ClassificationPreferences](../../folio/Infrastructure/Agent/HabitPreferences.swift) 文件，使用完整文件保护并排除在系统备份之外。它保存开关、绑定和偏好版本，以及仅在忽略时使用的来源摘要和操作顺序。顺序只在该设备绑定内比较，撤回和过期不会触发新提醒。商户名、分类、金额和个人资料不写入该文件。后台和锁定时清空内存中的建议，换库后不继承学习开关。
+
 [第七份账本迁移](../../folio/Infrastructure/Persistence/Migrations/007_agent_receipts.sql)在 v6 上增加 `agent_receipts`。每一行对应一个用户确认的分类、关联或退款请求。组 ID、组内次序、数量、摘要及来源证据与账本事实一起提交。`v_agent_receipt_provenance` 和 `v_agent_receipt_audit` 用于核验实际操作、分录、来源和操作日志。撤销追加新操作和日志，原回执保留。账本备份包含这些记录，恢复时[验证](../../folio/Infrastructure/Backup/BackupValidation.swift)它们之间的关系。
 
 [第八份迁移](../../folio/Infrastructure/Persistence/Migrations/008_agent_rules.sql)增加 `source_events.identified_merchant`，旧来源默认不具备商户证明。`grants` 保存单笔和每月限额，`agent_rule_versions` 固定实际付款账户、平台、导入范围、完整商户、目标分类、设备绑定及有效期。修订时停用旧授权，在同一规则下追加版本。`agent_rule_receipts` 将每次新支出的分类结果与来源、分录、授权、执行月和金额绑定。撤销追加操作，不删除原回执。恢复备份后只保留历史，设备绑定更新，必须重新授权。

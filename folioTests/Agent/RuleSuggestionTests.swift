@@ -99,6 +99,38 @@ struct RuleSuggestionTests {
         #expect(try BackupValidation.inspect(f.file) == 8)
     }
 
+    @Test func alipayPayLaterRulesStaySeparateFromBankPurchasesAndLearningPermission() async throws {
+        let f = try await RulesFixture()
+        defer { f.finish() }
+        let bank = try #require(try f.data.accounts.first { $0.name == "工资卡" })
+        try await f.ledger.save { store in
+            let start = try #require(CreditCycle.date("2025-01-01"))
+            _ = try await store.addCreditAccount(
+                name: "花呗", kind: .payLater, statementDay: 1, paymentDay: 10, payFromID: bank.id, date: start)
+        }
+        try await f.choose([10, 11, 12], account: "花呗", provider: .alipay)
+        try await f.learn()
+        let hint = try #require(f.habits.suggestions.first)
+        #expect(hint.source.accountName == "花呗" && hint.source.provider == .alipay)
+        try await f.ledger.enableRule(f.proposed(hint))
+        try f.setTime("2025-01-09 11:00:00")
+        await f.habits.refresh(in: f.ledger)
+        try await f.habits.change(.learning(false), in: f.ledger)
+        #expect(!f.habits.enabled)
+        let rows = [f.bill("PAY-001", "16.80", account: "花呗"), f.bill("PAY-002", "8.30")]
+        let next = try await f.preview(rows, source: .alipay)
+        #expect(next.automaticCount == 1 && next.ruleNotices[2]?.applies == true && next.ruleNotices[3] == nil)
+        try await f.ledger.commitImport(next)
+        let posted = try f.data
+        #expect(posted.creditDebtFen == 5040 && posted.cashFen == 497_920)
+        let receipt = try #require(try await f.ledger.actionBook().history.first)
+        #expect(receipt.amountFen == 1680 && receipt.categoryID == "trip")
+        try await f.undo(receipt)
+        let undone = try f.data
+        #expect(undone.creditDebtFen == posted.creditDebtFen && undone.cashFen == posted.cashFen)
+        #expect(try BackupValidation.inspect(f.file) == 8)
+    }
+
     @Test func sameMerchantOnDifferentAccountsPlatformsAndProfilesDoesNotPoolEvidence() async throws {
         let f = try await RulesFixture()
         defer { f.finish() }

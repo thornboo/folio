@@ -26,6 +26,12 @@
 
 [本机规则](agent-rules.md)由 [RuleEditor](../../folio/Features/Agent/RuleEditor.swift) 填写范围并发起试算，[RuleConfirmation](../../folio/Features/Agent/RuleConfirmation.swift) 单独确认。[RuleSession](../../folio/App/Agent/RuleSession.swift) 把预览绑定到当前会话与账本。[RuleRegistry](../../folio/Infrastructure/Persistence/RuleRegistry.swift) 读取授权和用量，[RuleImport](../../folio/Infrastructure/Persistence/RuleImport.swift) 在原导入事务中复核并执行。模型接口没有创建、启用或执行规则的入口。
 
+## 已落地的第五阶段
+
+- [AgentFocus](../../folio/App/Agent/AgentFocus.swift) 在发出摘要前将临时编号与本次报告中的原流水或支出集合对应。返回结果只能打开本窗口选中的项目。[分组核对与消费明细](../../folio/Features/Agent/AgentFocusView.swift)和原生确认页共用账本、快照和确认检查。
+- [CategoryChoice](../../folio/Infrastructure/Persistence/CategoryChoices.swift) 核对当前分类的操作与来源。[RuleSuggestion](../../folio/Domain/Agent/RuleSuggestion.swift) 按精确商户范围筛选证据，最近三笔只用于展示，判断冲突时考虑整个 90 天窗口。[HabitSession](../../folio/App/Agent/HabitSession.swift) 在前台按账本版本重算，[本机偏好](../../folio/Infrastructure/Agent/HabitPreferences.swift) 与设备绑定一起失效。
+- [建议卡和学习开关](../../folio/Features/Agent/HabitViews.swift) 沿用规则编辑器。启用前复查学习许可，提交事务内再读取有效证据。可运行[建议定位测试](../../folioTests/Agent/AgentFocusTests.swift)和[习惯测试](../../folioTests/Agent/RuleSuggestionTests.swift)。
+
 ## 后续完整方案的文件职责
 
 | 建议位置 | 负责 | 不能做 |

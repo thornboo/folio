@@ -48,7 +48,9 @@ private actor ModelRecorder: ModelTransport {
 
 @MainActor
 struct ModelSessionTests {
-    private func ready(_ fixture: ModelFixture, _ recorder: ModelRecorder) async throws -> LedgerSession {
+    private func ready(_ fixture: ModelFixture, _ recorder: ModelRecorder, pendingMatch: Bool = false) async throws
+        -> LedgerSession
+    {
         _ = try await fixture.add(key: "never-in-body", wire: recorder.wire)
         let ledger = LedgerSession(file: fixture.file, modelTransport: recorder)
         await ledger.load()
@@ -59,6 +61,12 @@ struct ModelSessionTests {
             try await AgentTestLedger.load(
                 [AgentTestLedger.lunch, AgentTestLedger.refund, "2025-01-02 17:03:00,\(note),支出,3.75,工资卡,成功,WX103"],
                 into: store, alias: "私人账号")
+            if pendingMatch {
+                try await AgentTestLedger.load(
+                    ["2025-01-02 18:08:00,云朵便利店,支出,11.50,工资卡,成功,WX104"], into: store)
+                let bank = "2025-01-02 18:08:20,云朵便利店,支出,11.50,工资卡,成功,BANK-104"
+                try await AgentTestLedger.load([bank, bank], into: store, source: .bank)
+            }
         }
         guard case .ready(let snapshot) = ledger.state else { throw AgentFailure.stale }
         let workspace = try ledger.reviewWorkspace(for: snapshot.revision)
@@ -121,11 +129,12 @@ struct ModelSessionTests {
     @Test func onlyTheSelectedAliasInTheCurrentWindowCanOpenAReview() async throws {
         let fixture = try ModelFixture()
         let recorder = ModelRecorder()
-        let ledger = try await ready(fixture, recorder)
+        let ledger = try await ready(fixture, recorder, pendingMatch: true)
         defer { fixture.finish(ledger) }
         let owner = try await authorize(ledger)
         let session = ledger.models
         let prompt = try #require(session.preview?.prompt)
+        try #require(prompt.choices.count > 1)
         let alias = try #require(prompt.choices.last?.id)
         #expect(session.focus(for: alias, owner: owner, in: ledger) == nil)
         try await session.send(owner, in: ledger)
@@ -140,10 +149,89 @@ struct ModelSessionTests {
         #expect(session.focus(for: alias, owner: owner, in: ledger) == nil)
         #expect(throws: AgentFailure.stale) { try ledger.validateFocus(focus) }
         ledger.preferences.set(false, forKey: "maskAmounts")
+        let decisions = AgentDecisionSession()
+        try await decisions.load(from: ledger)
+        let match = try #require(focus.single?.proposal)
+        try await decisions.prepare([match], in: ledger, focus: focus)
+        let plan = try #require(decisions.preview)
+        #expect(plan.kind == .link)
         try await session.edit(.permission(nil))
         #expect(throws: AgentFailure.stale) { try ledger.validateFocus(focus) }
+        await #expect(throws: AgentFailure.stale) { try await decisions.confirm(plan.id, in: ledger) }
         #expect(await recorder.bodies.count == 1)
         #expect(try await ledger.actionBook().history.isEmpty)
+    }
+
+    @Test func openingARankedDuplicateUsesOneConsentAndNeitherLinkNorUndoChargesAgain() async throws {
+        let fixture = try ModelFixture()
+        let recorder = ModelRecorder()
+        let ledger = try await ready(fixture, recorder, pendingMatch: true)
+        defer { fixture.finish(ledger) }
+        let owner = try await authorize(ledger)
+        try await ledger.models.send(owner, in: ledger)
+        let item = try #require(ledger.models.result?.choices.first)
+        try #require(item.topic == .duplicate)
+        let focus = try #require(ledger.models.focus(for: item.id, owner: owner, in: ledger))
+        let match = try #require(focus.single?.proposal)
+        let decisions = AgentDecisionSession()
+        try await decisions.load(from: ledger)
+        let before = try #require(decisions.book?.snapshot)
+        try await decisions.prepare([match], in: ledger, focus: focus)
+        let plan = try #require(decisions.preview)
+        try await decisions.confirm(plan.id, in: ledger)
+        try await decisions.load(from: ledger)
+        let after = try #require(decisions.book?.snapshot)
+        #expect(after.cashFen == before.cashFen)
+        #expect(after.imports.pending.count == before.imports.pending.count - 1)
+        #expect(after.imports.linked[plan.changes[0].entry.id]?.count == 2)
+        #expect(ledger.models.result == nil)
+        #expect(throws: AgentFailure.stale) { try ledger.validateFocus(focus) }
+        try decisions.prepareUndo(plan.steps.requests.map(\.uuidString), in: ledger)
+        try await decisions.confirm(#require(decisions.preview?.id), in: ledger)
+        let restored = try await ledger.actionBook().snapshot
+        #expect(restored.cashFen == before.cashFen)
+        #expect(restored.imports.pending.count == before.imports.pending.count)
+        #expect(await recorder.bodies.count == 1)
+    }
+
+    @Test func learningMakesNoRequestAndEvenFullSharingOmitsPrivateChoicesAndExamples() async throws {
+        let fixture = try ModelFixture()
+        let recorder = ModelRecorder()
+        let ledger = try await ready(fixture, recorder)
+        defer { fixture.finish(ledger) }
+        let day = BusinessDay.local(Date().addingTimeInterval(-86_400))
+        let category = "自选下午茶"
+        let csv = """
+            交易时间,商户,收支,金额,支付方式,交易状态,流水号
+            \(day) 10:00:00,青山茶铺,支出,14.37,工资卡,成功,LEARN-001
+            \(day) 12:00:00,青山茶铺,支出,12.51,工资卡,成功,LEARN-002
+            \(day) 14:00:00,青山茶铺,支出,16.32,工资卡,成功,LEARN-003
+            """
+        let file = try StatementReader.decode(Data(csv.utf8), format: "csv", preferredSource: .unionPay, alias: "私人银联")
+        let options = ImportOptions(categories: [2: category, 3: category, 4: category])
+        try await ledger.commitImport(ledger.previewImport(file, options: options))
+        await ledger.habits.refresh(in: ledger)
+        try await ledger.habits.change(.learning(true), in: ledger)
+        let suggestion = try #require(ledger.habits.suggestions.first)
+        #expect(suggestion.category.path == category && suggestion.source.provider == .unionPay)
+        guard case .ready(let snapshot) = ledger.state else { throw AgentFailure.stale }
+        let local = try ledger.reviewWorkspace(for: snapshot.revision)
+        await ledger.agent.run(.ledger(snapshot, local, includingHistory: true), limitFen: 3000)
+        let id = try await authorize(ledger, fields: .allowed)
+        #expect(await recorder.bodies.isEmpty)
+        let preview = try #require(ledger.models.preview)
+        #expect(preview.prompt.choices.contains { $0.topic == .repeated && $0.count == 3 })
+        try await ledger.models.send(id, in: ledger)
+        let requests = await recorder.bodies
+        try #require(requests.count == 1)
+        let body = String(decoding: requests[0], as: UTF8.self)
+        let protected = [
+            category, "青山茶铺", "LEARN-", day, "私人银联", "14.37", "12.51", "16.32",
+            suggestion.id, suggestion.evidenceID, suggestion.preferencesID.uuidString,
+            suggestion.category.id, suggestion.source.accountID, suggestion.source.scope,
+        ]
+        for field in protected + suggestion.examples.map(\.id) { #expect(!body.contains(field)) }
+        #expect(try ModelWireFixture.query(requests[0], wire: .chat) == preview.prompt.query)
     }
 
     @Test func aProbeInAnotherWindowCannotBorrowOrDismissTheLedgerPreviewOrResult() async throws {

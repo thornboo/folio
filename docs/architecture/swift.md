@@ -4,7 +4,7 @@
 
 继续使用一个 SwiftUI App、一个单元测试目标和一个 UI 测试目标。Swift 6 语言模式，最低 iOS 18。先按职责分目录，日常开发只需打开 `folio.xcodeproj` 的 `folio` scheme。根目录的 `project.yml` 是工程配置来源。
 
-[Agent 的 Swift 模块和验收](agent-swift.md)区分已落地的离线整理、[逐次确认和撤销](agent-actions.md)、[外部模型](agent-providers.md)、[本机自动分类](agent-rules.md)以及后续接口。XcodeGen 将四份虚构账单放入 App 资源，供独立示例账本使用。
+[Agent 的 Swift 模块和验收](agent-swift.md)区分已落地的离线整理、[逐次确认和撤销](agent-actions.md)、[外部模型](agent-providers.md)、[本机自动分类](agent-rules.md)、[主动整理和分类习惯](agent-habits.md)以及后续接口。XcodeGen 将四份虚构账单放入 App 资源，供独立示例账本使用。
 
 ## 已落地的目录
 
@@ -19,6 +19,7 @@ folio/
 │   ├── README.md
 │   ├── agent.md
 │   ├── agent-actions.md
+│   ├── agent-habits.md
 │   ├── agent-providers.md
 │   ├── agent-rules.md
 │   ├── agent-storage.md
@@ -35,8 +36,10 @@ folio/
 │   │   ├── Agent/
 │   │   │   ├── AgentCoordinator.swift
 │   │   │   ├── AgentDecisionSession.swift
+│   │   │   ├── AgentFocus.swift
 │   │   │   ├── AgentProposals.swift
 │   │   │   ├── AgentSession.swift
+│   │   │   ├── HabitSession.swift
 │   │   │   ├── ModelSession.swift
 │   │   │   └── RuleSession.swift
 │   │   ├── LedgerSession.swift
@@ -52,7 +55,8 @@ folio/
 │   │   │   ├── ModelEndpoint.swift
 │   │   │   ├── ModelPreferences.swift
 │   │   │   ├── ModelPrompt.swift
-│   │   │   └── RulePhrase.swift
+│   │   │   ├── RulePhrase.swift
+│   │   │   └── RuleSuggestion.swift
 │   │   ├── Import/
 │   │   │   ├── EvidenceReview.swift
 │   │   │   ├── ImportModels.swift
@@ -82,6 +86,7 @@ folio/
 │   │   │   ├── AgentReviewKey.swift
 │   │   │   ├── AgentTaskStore.swift
 │   │   │   ├── AgentWorkspace.swift
+│   │   │   ├── HabitPreferences.swift
 │   │   │   ├── ModelCodec.swift
 │   │   │   ├── ModelKeychain.swift
 │   │   │   ├── ModelTransport.swift
@@ -106,6 +111,7 @@ folio/
 │   │       ├── AgentWrites.swift
 │   │       ├── BillCommands.swift
 │   │       ├── BillSchedule.swift
+│   │       ├── CategoryChoices.swift
 │   │       ├── CreditAccounts.swift
 │   │       ├── CreditQueries.swift
 │   │       ├── CreditRepayments.swift
@@ -142,10 +148,12 @@ folio/
 │   │   │   ├── AgentConfirmation.swift
 │   │   │   ├── AgentDecisionHistory.swift
 │   │   │   ├── AgentFindingRow.swift
+│   │   │   ├── AgentFocusView.swift
 │   │   │   ├── AgentReviewView.swift
 │   │   │   ├── AgentSuggestions.swift
 │   │   │   ├── AgentSpendingCard.swift
 │   │   │   ├── ClassificationRulesView.swift
+│   │   │   ├── HabitViews.swift
 │   │   │   ├── ModelLabels.swift
 │   │   │   ├── ModelRequestView.swift
 │   │   │   ├── ModelResultView.swift
@@ -212,6 +220,7 @@ folio/
 │   │   ├── AgentCoordinatorTests.swift
 │   │   ├── AgentDecisionBackupTests.swift
 │   │   ├── AgentDecisionTests.swift
+│   │   ├── AgentFocusTests.swift
 │   │   ├── AgentReadToolsTests.swift
 │   │   ├── AgentReceiptSchemaTests.swift
 │   │   ├── AgentReplayTests.swift
@@ -227,7 +236,8 @@ folio/
 │   │   ├── ModelVaultTests.swift
 │   │   ├── RulePhraseTests.swift
 │   │   ├── RuleSchemaTests.swift
-│   │   └── RuleSessionTests.swift
+│   │   ├── RuleSessionTests.swift
+│   │   └── RuleSuggestionTests.swift
 │   ├── FolioTests.swift
 │   ├── SmallSpendingTests.swift
 │   ├── Backup/
@@ -406,6 +416,7 @@ xcodebuild -project folio.xcodeproj -scheme folio -destination 'platform=iOS Sim
 | 想复核的结果 | 测试文件 |
 | --- | --- |
 | 商户范围、跨版本额度、退后台、撤销与重导 | [规则约束](../../folioTests/Agent/RuleSchemaTests.swift) · [会话测试](../../folioTests/Agent/RuleSessionTests.swift) · [界面测试](../../folioUITests/RuleUITests.swift) |
+| 建议和原单对应、手选证据、忽略和撤权 | [分组定位](../../folioTests/Agent/AgentFocusTests.swift) · [分类习惯](../../folioTests/Agent/RuleSuggestionTests.swift) · [模型建议](../../folioUITests/ModelUITests.swift) |
 | 模型接入、账单摘要、撤权和异常 | [协议](../../folioTests/Agent/ModelCodecTests.swift) · [传输](../../folioTests/Agent/ModelTransportTests.swift) · [端到端](../../folioTests/Agent/ModelIntegrationTests.swift) · [会话](../../folioTests/Agent/ModelSessionTests.swift) · [界面](../../folioUITests/ModelUITests.swift) |
 | 模拟模型、证据冲突、任务恢复和金额隐藏 | [引擎测试](../../folioTests/Agent/AgentCoordinatorTests.swift) · [会话测试](../../folioTests/Agent/AgentSessionTests.swift) · [界面测试](../../folioUITests/AgentUITests.swift) |
 | 备份、替换保护、跨版本和恢复失败 | [备份验证清单](backup.md) · [系统文件交互](../../folioUITests/BackupUITests.swift) |

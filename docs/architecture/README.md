@@ -2,10 +2,11 @@
 
 从这些场景开始读。
 
-**[财务 Agent 第四阶段](agent-rules.md)** 支持在本机按已授权规则补充新支出的分类。[第三阶段](agent-providers.md) 支持自配模型、按次预览和受限排序。初始只在本机整理。可先用[四份虚构账单](agent.md)了解自动核对，再进入独立[练习账本](agent-actions.md)试用分类、来源关联、退款和撤销。联网与修改账本分别授权。
+**[财务 Agent 第五阶段](agent-habits.md)** 可以从建议打开原账单、核对和撤销。可选的本机习惯学习会根据明确的分类选择推荐规则。用户确认后，[自动分类](agent-rules.md)才会对新导入的支出生效。可用[四份虚构账单](agent.md)和[练习账本](agent-actions.md)试用核对与撤销。联网和修改账本分别授权。
 
 | 想了解什么 | 对应设计 | 可运行的依据 |
 | --- | --- | --- |
+| 从 AI 建议找到原流水，按手选习惯推荐分类规则 | [主动整理与分类习惯](agent-habits.md) | [建议对应的记录](../../folioTests/Agent/AgentFocusTests.swift) · [学习与撤回](../../folioTests/Agent/RuleSuggestionTests.swift) |
 | 如何限定商户、付款账户和月额度，撤销一次自动分类 | [自动分类](agent-rules.md) | [导入和撤销测试](../../folioTests/Agent/RuleSessionTests.swift) |
 | 怎样试用外部模型、限制账单分享和撤销许可 | [模型与隐私](agent-providers.md) | [四协议验证](../../folioTests/Agent/ModelIntegrationTests.swift) · [授权与恢复](../../folioTests/Agent/ModelSessionTests.swift) |
 | 如何先看改动、确认记账、重启后再撤销 | [练习账本](agent-actions.md) | [受控操作](../../folioTests/Agent/AgentDecisionTests.swift) · [失败恢复](../../folioTests/Agent/AgentReplayTests.swift) · [界面测试](../../folioUITests/AgentActionUITests.swift) |
