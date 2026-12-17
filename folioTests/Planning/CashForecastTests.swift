@@ -87,6 +87,31 @@ struct CashForecastTests {
         #expect(forecast.days.isEmpty && forecast.firstCashGapDay == nil)
     }
 
+    @Test func firstShortDayMatchesEveryOneFenBoundaryAcrossMonthEnd() throws {
+        let days = ["2024-02-28", "2024-02-29", "2024-03-01", "2024-03-02", "2024-03-03"]
+        let period = try #require(PlanningWindow(today: days[0], cadence: .once("2024-03-04")))
+        let bills = [
+            bill("逾期", "2024-02-27", 150), bill("房租", days[2], 400),
+            bill("水费", days[4], 80), bill("下期", "2024-03-04", 900),
+        ]
+        // Independent, cumulative daily totals. Today's 150 fen already spent covers only today.
+        let payments: [Int64] = [150, 150, 550, 550, 630]
+        let living: [Int64] = [0, 106, 207, 307, 407]
+        let needs = days.indices.map { payments[$0] + living[$0] + 200 }
+        for threshold in Set(payments + needs).sorted() {
+            for cash in [threshold - 1, threshold] {
+                let plan = CashPlan(
+                    window: period, settings: .init(emergencyFen: 200, monthlyFloorFen: 3101),
+                    cashFen: cash, bills: bills, spentToday: 150)
+                let result = try CashForecast(plan: plan)
+                let cashDay = payments.firstIndex { $0 > cash }.map { days[$0] }
+                let budgetDay = needs.firstIndex { $0 > cash }.map { days[$0] }
+                #expect(result.firstCashGapDay == cashDay, "cash = \(cash)")
+                #expect(result.firstBudgetGapDay == budgetDay, "cash = \(cash)")
+            }
+        }
+    }
+
     @Test func expiredPaydayFallsBackToThirtyDaysWithoutAssumingSalaryOrLivingCosts() throws {
         let period = try #require(PlanningWindow(today: "2025-01-05", cadence: .once("2025-01-05")))
         let plan = CashPlan(

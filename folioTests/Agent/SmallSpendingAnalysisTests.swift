@@ -32,6 +32,21 @@ struct SmallSpendingAnalysisTests {
         #expect(!analysis.isRising)
     }
 
+    @Test func largestIncreaseUsesNetChangeRatherThanTheBiggestCategory() throws {
+        let entries = [
+            ticket(2500, day: "2025-01-30", category: "交通"),
+            ticket(1100, day: "2025-01-30", returned: 500, category: "餐饮"),
+            ticket(2600, category: "交通"), ticket(2000, returned: 200, category: "餐饮"),
+        ]
+        let comparison = try SmallSpendingAnalysis(entries: entries, today: "2025-03-01", limitFen: 3000)
+        #expect(comparison.categories.first?.id == "交通")
+        #expect(comparison.leadingIncrease?.id == "餐饮")
+        #expect(comparison.leadingIncrease?.changeFen == 1200)
+        let incomplete = try SmallSpendingAnalysis(
+            entries: Array(entries.suffix(2)), today: "2025-03-01", limitFen: 3000)
+        #expect(incomplete.leadingIncrease == nil)
+    }
+
     @Test func bothWindowsFilterOriginalPricesAndUseNetExpenseAmounts() throws {
         let history = "2025-01-30"
         let rows = [
