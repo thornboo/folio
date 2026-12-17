@@ -77,7 +77,7 @@ extension LedgerStore {
     }
 
     enum CategoryInput: Equatable, Sendable {
-        case manual, importHint, importChoice
+        case manual, importHint, explicitChoice
         case preserving(String)
     }
 
@@ -118,7 +118,7 @@ extension LedgerStore {
             let other = try counterpart(db, kind: isExpense ? .expense : .income)
             try command.insertLine(db, account: input.accountID, amount: delta)
             let line = try command.insertLine(db, account: other, amount: -delta)
-            if input.category != nil || categoryInput == .importChoice {
+            if input.category != nil || categoryInput == .explicitChoice {
                 try command.reclassify(db, line: line, name: input.category, kind: input.kind, source: categoryInput)
             }
             if funding.isCredit {
@@ -211,10 +211,13 @@ extension LedgerStore {
             // The editor displays a full path. Retain its actual ID when only
             // the amount, memo or other financial fields have changed.
             var categoryInput = CategoryInput.manual
-            if original.kind == input.kind, original.category == input.category,
-                let id = original.classification?.categoryID
-            {
-                categoryInput = .preserving(id)
+            if original.kind == input.kind, let detail = original.classification {
+                if original.category == input.category, let id = detail.categoryID {
+                    categoryInput = .preserving(id)
+                } else if input.category == nil && (detail.locked || detail.categoryID != nil) {
+                    // A deliberately cleared category stays locked when the entry is replaced.
+                    categoryInput = .explicitChoice
+                }
             }
             try Self.postEntry(db, command: recordCommand, input: input, categoryInput: categoryInput)
             return recordCommand.id

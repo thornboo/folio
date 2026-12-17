@@ -54,7 +54,7 @@ extension LedgerStore {
                         let explicit = current.options.categories[line.row] != nil
                         try Self.postEntry(
                             db, command: command, input: draft, batch: postings, historical: item.historical,
-                            categoryInput: explicit ? .importChoice : .importHint)
+                            categoryInput: explicit ? .explicitChoice : .importHint)
                         if explicit || item.category != line.category {
                             // Keep the file's original label even when the preview selected a different one.
                             try command.log(

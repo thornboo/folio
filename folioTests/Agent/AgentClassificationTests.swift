@@ -123,6 +123,32 @@ struct AgentClassificationTests {
         }
     }
 
+    @Test func replacingAnExpenseRespectsAClearedCategoryButDoesNotLockAnUntouchedOne() async throws {
+        try await AgentTestLedger.withLedger { store, _ in
+            let bank = try #require(try await store.snapshot().accounts.first?.id)
+            for (hadCategory, separateClear) in [(true, true), (true, false), (false, false)] {
+                let id = try await store.record(
+                    .init(kind: .expense, amountFen: 500, accountID: bank, category: hadCategory ? "餐饮" : nil))
+                let entry = try #require(try await store.snapshot().entries.first { $0.id == id })
+                var edit = entry.draft
+                edit.category = nil
+                if separateClear {
+                    let cleared = try await store.updateEntry(id: id, to: edit, date: entry.occurredAt)
+                    #expect(cleared == id)
+                }
+                edit.memo = "晚餐面馆"
+                let updated = try await store.updateEntry(id: id, to: edit, date: entry.occurredAt)
+                let data = try await store.snapshot()
+                let current = try #require(data.entries.first { $0.id == updated })
+                #expect(current.category == nil)
+                #expect(current.classification?.locked == hadCategory)
+                #expect(current.classification?.exists == hadCategory)
+                let book = AgentActionBook(snapshot: data, binding: UUID(), history: [])
+                #expect(book.expenses.contains { $0.id == updated } == !hadCategory)
+            }
+        }
+    }
+
     @Test func sameNamedChildrenKeepTheirIdentityAndNeverCreateAFlattenedRoot() async throws {
         try await AgentTestLedger.withLedger { store, _ in
             try await seedCategories(store)
