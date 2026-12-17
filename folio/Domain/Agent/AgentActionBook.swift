@@ -106,11 +106,17 @@ struct AgentActionBook: Sendable {
         var event: ImportEvidence?
         switch receipt.kind {
         case .classify:
-            guard let detail = entry.classification, detail.locked, !detail.archived,
+            guard let detail = entry.classification, detail.locked == (receipt.rule == nil), !detail.archived,
                 detail.postingID == receipt.postingID, detail.categoryID == receipt.categoryID,
                 detail.operationID == receipt.id,
                 receipt.oldCategoryID.map({ categories[$0] != nil }) ?? true
             else { throw AgentFailure.stale }
+            if receipt.rule != nil {
+                guard detail.agentAssigned, receipt.oldCategoryID == nil, receipt.amountFen == entry.amountFen,
+                    let source = snapshot.imports.linked[entry.id]?.first(where: { $0.id == receipt.eventID }),
+                    source.createdEntry, source.hasActiveEntry, source.state == "accepted", !source.undone
+                else { throw AgentFailure.stale }
+            }
         case .link, .refund:
             let target = receipt.refundID ?? entry.id
             let links = snapshot.imports.linked[target] ?? []

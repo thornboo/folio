@@ -34,7 +34,8 @@ enum BackupValidation {
             if version >= 3 { try checkImportLinks(db) }
             if version >= 5 { try checkWishLinks(db) }
             if version >= 6 { try checkSavings(db) }
-            if version >= 7 { try checkAgentReceipts(db) }
+            if version >= 7 { try checkAgentReceipts(db, version: version) }
+            if version >= 8 { try checkAgentRules(db) }
             return version
         }
     }
@@ -74,10 +75,17 @@ enum BackupValidation {
 
     // Check the original operation, not today's category or current import owner. A later
     // user correction can legitimately detach an observation or replace a classification.
-    private static func checkAgentReceipts(_ db: Database) throws {
+    private static func checkAgentReceipts(_ db: Database, version: Int) throws {
+        let rules =
+            version >= 8
+            ? "UNION ALL SELECT request_id,'classify',source_id,transaction_id,NULL FROM agent_rule_receipts" : ""
         let invalid = try Row.fetchOne(
             db,
             sql: """
+                WITH receipts AS (
+                    SELECT request_id,kind,source_id,transaction_id,refund_id FROM agent_receipts
+                    \(rules)
+                )
                 SELECT 1 FROM agent_receipts GROUP BY group_id
                 HAVING count(*)<>min(item_count) OR count(*)<>max(item_count)
                     OR min(task_id)<>max(task_id) OR min(digest)<>max(digest)
@@ -99,7 +107,7 @@ enum BackupValidation {
                 -- point to the exact receipt corrected by this operation.
                 SELECT 1 FROM change_log h
                 WHERE h.entity='agent_undo' AND NOT EXISTS (
-                    SELECT 1 FROM operations u JOIN agent_receipts r ON r.request_id=h.old_value
+                    SELECT 1 FROM operations u JOIN receipts r ON r.request_id=h.old_value
                     WHERE u.id=h.operation_id AND u.actor='user' AND u.grant_id IS NULL AND (
                         (r.kind='classify' AND u.action='undo' AND u.undo_of=r.request_id)
                         OR (r.kind='link' AND u.action='match' AND EXISTS (
@@ -113,6 +121,65 @@ enum BackupValidation {
                         ))
                     )
                 )
+                LIMIT 1
+                """)
+        guard invalid == nil else { throw BackupError.invalid }
+    }
+
+    // Compare immutable before/after records to their original owners. A later
+    // user change may legitimately move the live event or replace the category.
+    private static func checkAgentRules(_ db: Database) throws {
+        let invalid = try Row.fetchOne(
+            db,
+            sql: """
+                WITH usage AS (
+                    SELECT g.max_per_cycle_minor AS cap,
+                        sum(r.amount_minor) OVER (
+                            PARTITION BY v.rule_id,r.cycle_start ORDER BY v.revision
+                        ) AS used,
+                        o.created_at AS executed,
+                        lag(o.created_at) OVER (PARTITION BY v.rule_id ORDER BY r.rowid) AS previous
+                    FROM agent_rule_receipts r JOIN agent_rule_versions v ON v.grant_id=r.grant_id
+                    JOIN grants g ON g.id=v.grant_id JOIN operations o ON o.id=r.request_id
+                ), revocations AS (
+                    SELECT h.entity_id AS grant_id, count(*) AS entries,
+                        max(CASE WHEN h.old_value IS NULL AND o.actor='user' AND o.action='plan'
+                            AND o.grant_id IS NULL AND o.id<>h.entity_id
+                            AND h.new_value=CAST(o.created_at AS TEXT) THEN h.new_value END) AS revoked
+                    FROM change_log h JOIN operations o ON o.id=h.operation_id
+                    WHERE h.entity='grants' AND h.field='revoked_at'
+                    GROUP BY h.entity_id
+                )
+                SELECT 1 FROM agent_rule_versions v JOIN grants g ON g.id=v.grant_id
+                LEFT JOIN revocations x ON x.grant_id=g.id
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM v_agent_rule_lineage l JOIN change_log h ON h.operation_id=l.grant_id
+                    WHERE l.grant_id=v.grant_id AND h.entity='agent_rule_versions'
+                      AND h.entity_id=l.grant_id AND h.field='proof' AND h.new_value=l.proof
+                ) OR coalesce(x.entries,0)<>(g.revoked_at IS NOT NULL)
+                  OR x.revoked IS NOT CAST(g.revoked_at AS TEXT)
+                UNION ALL
+                SELECT 1 FROM agent_rule_receipts r
+                WHERE NOT EXISTS (SELECT 1 FROM v_agent_rule_provenance p WHERE p.request_id=r.request_id)
+                   OR NOT EXISTS (
+                       SELECT 1 FROM v_agent_rule_audit a JOIN change_log h ON h.operation_id=a.request_id
+                       WHERE a.request_id=r.request_id AND h.entity='agent_rule_receipts'
+                         AND h.entity_id=a.request_id AND h.field='proof' AND h.new_value=a.proof
+                   )
+                UNION ALL
+                SELECT 1 FROM operations o JOIN agent_rule_versions v ON v.grant_id=o.grant_id
+                WHERE NOT EXISTS (SELECT 1 FROM agent_rule_receipts r WHERE r.request_id=o.id)
+                UNION ALL
+                SELECT 1 FROM change_log h WHERE
+                    (h.entity='agent_rule_receipts' AND NOT EXISTS (
+                        SELECT 1 FROM agent_rule_receipts r WHERE r.request_id=h.operation_id AND r.request_id=h.entity_id
+                    )) OR (h.entity='agent_rule_versions' AND NOT EXISTS (
+                        SELECT 1 FROM agent_rule_versions v WHERE v.grant_id=h.operation_id AND v.grant_id=h.entity_id
+                    ))
+                UNION ALL
+                -- Apply the active cap when each version ran. A later reduction
+                -- must not invalidate last week's correctly authorized receipts.
+                SELECT 1 FROM usage WHERE used>cap OR executed<previous
                 LIMIT 1
                 """)
         guard invalid == nil else { throw BackupError.invalid }

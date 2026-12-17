@@ -88,6 +88,11 @@ struct AgentConfirmation: View {
                     ForEach(plan.changes) { change in
                         classification(change)
                     }
+                    if plan.changes.first?.reversing?.rule != nil {
+                        Text("只撤销这一笔，不停用规则，也不返还已用额度。这笔支出不会再次自动分类。")
+                            .font(.footnote.weight(.medium)).foregroundStyle(FolioTheme.warning)
+                            .accessibilityIdentifier("actions.ruleUndoNotice")
+                    }
                     Text(
                         plan.isUndo
                             ? "恢复原分类和锁定状态，项目、标签和金额保持不变。"
@@ -129,6 +134,9 @@ struct AgentConfirmation: View {
                 }
                 Text("\(item.entry.businessDay) · \(item.entry.accountName)").font(.footnote).foregroundStyle(
                     .secondary)
+                if let rule = item.reversing?.rule {
+                    Text("自动分类 · 规则第 \(rule.revision) 版").font(.footnote).foregroundStyle(.secondary)
+                }
                 FolioDivider(inset: 0)
                 LabeledContent("当前分类", value: item.categoryBefore)
                 LabeledContent(plan.isUndo ? "还原为" : "调整为") {

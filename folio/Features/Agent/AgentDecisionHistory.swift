@@ -30,7 +30,12 @@ struct AgentDecisionHistory: View {
         return FolioCard(padding: 16) {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(alignment: .firstTextBaseline) {
-                    Text(first.kind.activity(group.count)).font(.headline)
+                    if let rule = first.rule {
+                        Text("自动分类 · 规则第 \(rule.revision) 版")
+                            .font(.headline).accessibilityIdentifier("actions.rule")
+                    } else {
+                        Text(first.kind.activity(group.count)).font(.headline)
+                    }
                     Spacer(minLength: 4)
                     Text(first.created, format: .dateTime.month().day().hour().minute())
                         .font(.caption).foregroundStyle(.secondary)
@@ -75,12 +80,20 @@ private struct AgentReceiptRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(book.original(for: item)?.title ?? "原消费")
+                Text(item.rule?.merchant ?? book.original(for: item)?.title ?? "原消费")
                 Spacer(minLength: 0)
                 Text(Yuan.format(item.amountFen)).monospacedDigit().minimumScaleFactor(0.65).layoutPriority(1)
             }
             .font(.subheadline.weight(.medium))
+            if item.rule != nil, let entry = book.original(for: item) {
+                Text("\(entry.channel ?? "账单导入") · \(entry.accountName)")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
             Text(description).font(.footnote).foregroundStyle(.secondary)
+            if let rule = item.rule {
+                Text("计入 \(String(rule.cycleStart.prefix(7))) 的规则额度，撤销不返还。")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
             if item.undone {
                 Label(item.kind == .link ? "已解除关联" : "已撤销", systemImage: "arrow.uturn.backward")
                     .font(.footnote).foregroundStyle(.secondary)

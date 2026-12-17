@@ -13,6 +13,14 @@ enum AgentChange: Equatable, Sendable {
 }
 
 struct AgentReceipt: Identifiable, Sendable {
+    struct Rule: Sendable {
+        let grantID: String
+        let ruleID: String
+        let merchant: String
+        let revision: Int
+        let cycleStart: String
+    }
+
     let id: String
     let groupID: String
     let kind: AgentEffect
@@ -29,6 +37,7 @@ struct AgentReceipt: Identifiable, Sendable {
     let created: Date
     let sourceSnapshot: Data
     let undone: Bool
+    let rule: Rule?
 }
 
 /// The native preview and the transaction revalidation use the very same facts.

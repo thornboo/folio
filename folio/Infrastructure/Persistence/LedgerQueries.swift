@@ -99,7 +99,8 @@ enum ManualJournal {
                    \(categoryPath) AS category, undo.occurred_at AS reversed_at, item.statement_id,
                    CASE WHEN t.kind='income' THEN credit.id ELSE debit.id END AS category_posting,
                    d.category_id, d.project_id, d.manually_locked, d.operation_id AS category_operation,
-                   receipt.request_id IS NOT NULL AS agent_assigned, parent.name AS parent_category,
+                   (receipt.request_id IS NOT NULL OR automatic.request_id IS NOT NULL) AS agent_assigned,
+                   parent.name AS parent_category,
                    c.archived_at IS NOT NULL OR parent.archived_at IS NOT NULL AS category_archived,
                    bill.id AS bill_id, bill.name AS bill_name, bill.due_on AS bill_due,
                    g.id AS wish_id, g.name AS wish_name,
@@ -122,6 +123,7 @@ enum ManualJournal {
             LEFT JOIN categories c ON c.id = d.category_id
             LEFT JOIN categories parent ON parent.id = c.parent_id
             LEFT JOIN agent_receipts receipt ON receipt.request_id=d.operation_id AND receipt.kind='classify'
+            LEFT JOIN agent_rule_receipts automatic ON automatic.request_id=d.operation_id
             LEFT JOIN goal_purchases w ON w.transaction_id=t.id AND w.unlinked_by IS NULL
             LEFT JOIN goals g ON g.id=w.goal_id
             LEFT JOIN cash_commitments bill ON bill.id = (

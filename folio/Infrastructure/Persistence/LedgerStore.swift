@@ -21,7 +21,7 @@ struct LedgerStore: Sendable {
 
     static let migrations = [
         "001_initial", "002_planning", "003_imports", "004_order_revisions", "005_wishlist", "006_savings",
-        "007_agent_receipts",
+        "007_agent_receipts", "008_agent_rules",
     ]
 
     static func migrator() throws -> DatabaseMigrator {
@@ -75,6 +75,20 @@ struct LedgerStore: Sendable {
                     "event_active_link", "link_source", "unlink_source", "protect_source", "retain_source_link",
                     "retain_evidence",
                 ]
+                if version >= 8 {
+                    required.formUnion([
+                        "grants", "operation_grant_guard", "grant_only_revoke", "grant_no_delete",
+                        "operations_no_update", "operations_no_delete", "change_log_no_update", "change_log_no_delete",
+                        "agent_rule_versions", "agent_rule_receipts", "agent_rule_quota",
+                        "v_agent_rule_lineage", "v_agent_rule_provenance", "v_agent_rule_audit",
+                        "agent_rule_guard", "agent_rule_revoke_guard", "agent_rule_no_update", "agent_rule_no_delete",
+                        "agent_rule_preserve_insert", "agent_rule_preserve_update",
+                        "agent_rule_receipt_guard", "agent_rule_receipt_no_update", "agent_rule_receipt_no_delete",
+                    ])
+                    _ = try db.makeStatement(sql: "SELECT grant_id,proof FROM v_agent_rule_lineage")
+                    _ = try db.makeStatement(sql: "SELECT request_id FROM v_agent_rule_provenance")
+                    _ = try db.makeStatement(sql: "SELECT request_id,proof FROM v_agent_rule_audit")
+                }
                 if version >= 7 {
                     required.formUnion([
                         "agent_receipts", "agent_by_task", "agent_by_expense", "agent_receipt_guard",

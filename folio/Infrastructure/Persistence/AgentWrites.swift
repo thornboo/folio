@@ -66,20 +66,25 @@ extension LedgerStore {
     ) throws {
         // Old values are part of the receipt proof, not free-form instructions
         // from a possibly damaged activity log.
+        let automatic = receipt.rule != nil
+        let provenance = automatic ? "v_agent_rule_provenance" : "v_agent_receipt_provenance"
+        let audit = automatic ? "v_agent_rule_audit" : "v_agent_receipt_audit"
+        let entity = automatic ? "agent_rule_receipts" : "agent_receipts"
         guard
             try String.fetchOne(
                 db,
                 sql: """
-                    SELECT p.request_id FROM v_agent_receipt_provenance p
-                    JOIN v_agent_receipt_audit a ON a.request_id=p.request_id
-                    JOIN change_log h ON h.operation_id=p.request_id AND h.entity='agent_receipts'
+                    SELECT p.request_id FROM \(provenance) p
+                    JOIN \(audit) a ON a.request_id=p.request_id
+                    JOIN change_log h ON h.operation_id=p.request_id AND h.entity=?
                         AND h.entity_id=p.request_id AND h.field='proof' AND h.new_value=a.proof
                     WHERE p.request_id=?
-                    """, arguments: [receipt.id]) == receipt.id
+                    """, arguments: [entity, receipt.id]) == receipt.id
         else { throw LedgerError.inconsistentData }
         switch receipt.kind {
         case .classify:
-            try AgentClassification.undo(db, command: command, entry: change.entry, originalID: receipt.id)
+            try AgentClassification.undo(
+                db, command: command, entry: change.entry, originalID: receipt.id, grantID: receipt.rule?.grantID)
         case .link:
             guard let event = change.event else { throw AgentFailure.stale }
             try unlinkImport(db, event: event, command: command)

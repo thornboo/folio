@@ -17,9 +17,56 @@ enum AgentClassification {
         try replace(db, command: command, from: prior, to: next)
     }
 
-    static func undo(_ db: Database, command: LedgerCommand, entry: LedgerEntry, originalID: String) throws {
+    /// Called only by the local rule executor. A separate immutable receipt must
+    /// pass the scope and quota checks before the enclosing transaction commits.
+    static func applyRule(
+        _ db: Database, command: LedgerCommand, entry: LedgerEntry, category: LedgerCategory, grantID: String
+    ) throws {
+        let prior = try checked(db, entry: entry)
+        guard !entry.historical, !prior.locked, !prior.archived, prior.categoryID == nil,
+            prior.exists == (prior.operationID != nil)
+        else { throw AgentFailure.stale }
+
+        // Only the owning import can supply the account, merchant and scope.
+        // Look up the exact category ID rather than scanning the category list per item.
+        try db.execute(
+            sql: """
+                INSERT INTO operations(id,actor,action,created_at,grant_id)
+                SELECT ?, 'agent', 'classify', ?, v.grant_id
+                FROM agent_rule_versions v JOIN grants g ON g.id=v.grant_id
+                JOIN categories c ON c.id=v.category_id LEFT JOIN categories p ON p.id=c.parent_id
+                JOIN source_links l ON l.transaction_id=? AND l.created_entry=1 AND l.unlinked_by IS NULL
+                JOIN source_events s ON s.id=l.event_id AND s.import_id=l.import_id AND s.state='accepted'
+                WHERE v.grant_id=? AND g.action='classify' AND g.revoked_at IS NULL
+                  AND g.account_id=v.account_id AND s.account_id=v.account_id AND v.account_id=?
+                  AND s.provider=v.provider AND s.source_scope=v.scope AND s.merchant_hint=v.merchant
+                  AND s.date_only=0 AND s.occurred_at>g.granted_at AND s.occurred_at<=? AND v.expires_at>?
+                  AND s.amount_minor=? AND s.amount_minor<=g.max_per_action_minor
+                  AND c.id=? AND c.kind='expense' AND c.archived_at IS NULL
+                  AND (c.parent_id IS NULL OR (p.kind='expense' AND p.parent_id IS NULL AND p.archived_at IS NULL))
+                  AND coalesce(p.name || ' / ', '') || c.name=?
+                  AND NOT EXISTS (SELECT 1 FROM agent_rule_receipts WHERE source_id=s.id OR posting_id=?)
+                """,
+            arguments: [
+                command.id, command.seconds, entry.id, grantID, entry.draft.accountID,
+                command.seconds, command.seconds, entry.amountFen, category.id, category.path, prior.postingID,
+            ])
+        guard db.changesCount == 1 else { throw AgentFailure.stale }
+        let next = LedgerClassification(
+            postingID: prior.postingID, categoryID: category.id, operationID: command.id,
+            projectID: prior.projectID, locked: false, exists: true)
+        try replace(db, command: command, from: prior, to: next)
+    }
+
+    static func undo(
+        _ db: Database, command: LedgerCommand, entry: LedgerEntry, originalID: String, grantID: String? = nil
+    ) throws {
         let current = try checked(db, entry: entry)
-        guard current.locked, current.operationID == originalID, !current.archived else { throw AgentFailure.stale }
+        guard current.locked == (grantID == nil), current.operationID == originalID, !current.archived,
+            grantID == nil || current.agentAssigned
+        else {
+            throw AgentFailure.stale
+        }
 
         let rows = try Row.fetchAll(
             db,
@@ -27,9 +74,9 @@ enum AgentClassification {
                 SELECT field, old_value, new_value FROM change_log l
                 JOIN operations o ON o.id=l.operation_id
                 WHERE l.operation_id=? AND l.entity='posting_details' AND l.entity_id=?
-                  AND o.actor='user' AND o.action='classify'
+                  AND o.actor=? AND o.grant_id IS ? AND o.action='classify'
                   AND NOT EXISTS (SELECT 1 FROM operations WHERE undo_of=o.id)
-                """, arguments: [originalID, current.postingID])
+                """, arguments: [originalID, current.postingID, grantID == nil ? "user" : "agent", grantID])
         let expected = current.loggedFields
         var old = [String: String?]()
         for row in rows {
@@ -44,6 +91,7 @@ enum AgentClassification {
             operationID: old["operation_id"] ?? nil, projectID: current.projectID,
             locked: false, exists: old["existed"] == "1")
         guard old == prior.loggedFields, prior.exists == (prior.operationID != nil),
+            grantID == nil || prior.categoryID == nil,
             prior.exists || (prior.categoryID == nil && prior.projectID == nil)
         else { throw AgentFailure.stale }
         if let id = prior.categoryID, try !ManualJournal.expenseCategories(db).contains(where: { $0.id == id }) {
