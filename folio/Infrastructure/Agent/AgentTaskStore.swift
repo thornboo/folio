@@ -21,6 +21,7 @@ struct AgentTaskStore: Sendable {
     private let process: String
     private static let processID = UUID()
     private static let schema = "agent_001_reviews"
+    private static let steps = "agent_002_pending_steps"
 
     static func open(_ workspace: AgentWorkspace?) async throws -> AgentTaskStore {
         try AgentTaskStore(workspace: workspace)
@@ -77,6 +78,23 @@ struct AgentTaskStore: Sendable {
                     PRAGMA user_version=1;
                     """)
         }
+        migrator.registerMigration(Self.steps) { db in
+            try db.execute(
+                sql: """
+                    CREATE TABLE agent_steps (
+                        request_id TEXT PRIMARY KEY,
+                        binding TEXT NOT NULL,
+                        task_id TEXT NOT NULL,
+                        group_id TEXT NOT NULL,
+                        digest BLOB NOT NULL CHECK (length(digest)=32),
+                        ordinal INTEGER NOT NULL CHECK (ordinal>=0 AND ordinal<item_count),
+                        item_count INTEGER NOT NULL CHECK (item_count BETWEEN 1 AND 20),
+                        is_undo INTEGER NOT NULL CHECK (is_undo IN (0,1)),
+                        UNIQUE (binding,group_id,ordinal)
+                    ) STRICT;
+                    PRAGMA user_version=2;
+                    """)
+        }
         try queue.read { db in
             let version = try Int.fetchOne(db, sql: "PRAGMA user_version")
             let applied = try migrator.appliedMigrations(db)
@@ -84,6 +102,7 @@ struct AgentTaskStore: Sendable {
             guard
                 (version == 0 && applied.isEmpty && objects == 0)
                     || (version == 1 && applied == [Self.schema])
+                    || (version == 2 && applied == [Self.schema, Self.steps])
             else { throw AgentFailure.invalidCheckpoint }
         }
         try migrator.migrate(queue)
@@ -204,5 +223,75 @@ struct AgentTaskStore: Sendable {
             sql: """
                 INSERT INTO agent_events(task_id,revision,state,created_at) VALUES(?,?,?,?)
                 """, arguments: [job.id, job.revision, state.rawValue, time])
+    }
+}
+
+/// Enough to look up a result after interruption. A step contains neither writable
+/// instruction data nor a confirmation capability.
+struct AgentStepGroup: Sendable, Equatable {
+    let binding: UUID
+    let taskID: UUID
+    let id: UUID
+    let requests: [UUID]
+    let digest: Data
+    let isUndo: Bool
+}
+
+extension AgentTaskStore {
+    func stage(_ group: AgentStepGroup) async throws {
+        guard binding == group.binding.uuidString, (1...20).contains(group.requests.count) else {
+            throw AgentFailure.stale
+        }
+        try await queue.write { db in
+            for (index, request) in group.requests.enumerated() {
+                try db.execute(
+                    sql: """
+                        INSERT INTO agent_steps(request_id,binding,task_id,group_id,digest,ordinal,item_count,is_undo)
+                        VALUES(?,?,?,?,?,?,?,?)
+                        """,
+                    arguments: [
+                        request.uuidString, binding, group.taskID.uuidString, group.id.uuidString, group.digest,
+                        index, group.requests.count, group.isUndo,
+                    ])
+            }
+        }
+    }
+
+    func pendingSteps() async throws -> [AgentStepGroup] {
+        try await queue.read { db in
+            let rows = try Row.fetchAll(
+                db, sql: "SELECT * FROM agent_steps WHERE binding=? ORDER BY group_id,ordinal", arguments: [binding])
+            let grouped = try Dictionary(grouping: rows) { try $0.decode(String.self, forColumn: "group_id") }
+            return try grouped.map { id, steps in
+                guard let first = steps.first, let groupID = UUID(uuidString: id),
+                    let identity = UUID(uuidString: binding),
+                    let task = try UUID(uuidString: first.decode(forColumn: "task_id")),
+                    (1...20).contains(steps.count)
+                else { throw AgentFailure.invalidCheckpoint }
+                let digest: Data = try first.decode(forColumn: "digest")
+                let undo: Bool = try first.decode(forColumn: "is_undo")
+                let requests = try steps.enumerated().map { index, row in
+                    guard try row.decode(Int.self, forColumn: "ordinal") == index,
+                        try row.decode(Int.self, forColumn: "item_count") == steps.count,
+                        try row.decode(Data.self, forColumn: "digest") == digest, digest.count == 32,
+                        try row.decode(Bool.self, forColumn: "is_undo") == undo,
+                        try row.decode(String.self, forColumn: "task_id") == task.uuidString,
+                        let uuid = try UUID(uuidString: row.decode(forColumn: "request_id"))
+                    else { throw AgentFailure.invalidCheckpoint }
+                    return uuid
+                }
+                return AgentStepGroup(
+                    binding: identity, taskID: task, id: groupID, requests: requests, digest: digest, isUndo: undo)
+            }
+        }
+    }
+
+    func finish(_ group: AgentStepGroup) async throws {
+        guard binding == group.binding.uuidString else { throw AgentFailure.stale }
+        try await queue.write { db in
+            try db.execute(
+                sql: "DELETE FROM agent_steps WHERE binding=? AND group_id=? AND digest=?",
+                arguments: [binding, group.id.uuidString, group.digest])
+        }
     }
 }

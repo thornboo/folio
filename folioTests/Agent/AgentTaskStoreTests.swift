@@ -5,6 +5,44 @@ import Testing
 @testable import folio
 
 struct AgentTaskStoreTests {
+    @Test func upgradesDeviceV1WithoutLosingWorkAndKeepsOnlyPendingIdentifiers() async throws {
+        try await AgentTestLedger.withLedger { _, url in
+            let workspace = try await AgentWorkspace.current(beside: url)
+            let first = try await AgentTaskStore.open(workspace)
+            let job = try await first.claim(key: "old", fingerprint: "current", total: 0)
+            try await first.checkpoint(job, page: [], state: .succeeded)
+            try first.close()
+            let device = try DatabaseQueue(path: workspace.database.path)
+            try await device.write { db in
+                try db.execute(
+                    sql: """
+                        DROP TABLE agent_steps;
+                        DELETE FROM grdb_migrations WHERE identifier='agent_002_pending_steps';
+                        PRAGMA user_version=1;
+                        """)
+            }
+            try device.close()
+            let upgraded = try await AgentTaskStore.open(workspace)
+            let recovered = try await upgraded.claim(key: "old", fingerprint: "current", total: 0)
+            #expect(recovered.id == job.id && recovered.state == .succeeded)
+            let group = AgentStepGroup(
+                binding: workspace.binding, taskID: UUID(), id: UUID(), requests: [UUID(), UUID()],
+                digest: Data(repeating: 5, count: 32), isUndo: true)
+            try await upgraded.stage(group)
+            try upgraded.close()
+            let reopened = try await AgentTaskStore.open(workspace)
+            #expect(try await reopened.pendingSteps() == [group])
+            try await reopened.finish(group)
+            #expect(try await reopened.pendingSteps().isEmpty)
+            try await AgentWorkspace.invalidate(beside: url)
+            let next = try await AgentWorkspace.current(beside: url)
+            let restored = try await AgentTaskStore.open(next)
+            await #expect(throws: AgentFailure.stale) { try await restored.stage(group) }
+            try restored.close()
+            try reopened.close()
+        }
+    }
+
     @Test func aMalformedOrNewerCacheFailsClosedAndLeavesTheLedgerUsable() async throws {
         try await AgentTestLedger.withLedger { ledger, url in
             let workspace = try await AgentWorkspace.current(beside: url)
@@ -21,7 +59,7 @@ struct AgentTaskStoreTests {
                 try await malformed.claim(key: "batch", fingerprint: "A", total: 0)
             }
             try malformed.close()
-            try await device.write { db in try db.execute(sql: "PRAGMA user_version=2") }
+            try await device.write { db in try db.execute(sql: "PRAGMA user_version=3") }
             try device.close()
             await #expect(throws: AgentFailure.invalidCheckpoint) { try await AgentTaskStore.open(workspace) }
             #expect(try await ledger.snapshot().cashFen == 500_000)
