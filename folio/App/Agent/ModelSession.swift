@@ -206,6 +206,7 @@ final class ModelSession {
             }
             _ = try ledger.verifyActionScope(revision: revision, binding: binding)
         case .analysis(let revision, let binding, let id):
+            guard item.prompt.canRankSignals else { throw RemoteModelError.privacy }
             guard let current = ledger.currentAnalysis, current.id == id, current.key.revision == revision,
                 settings?.permission?.allowsFinancialTopics == true
             else { throw RemoteModelError.changed }

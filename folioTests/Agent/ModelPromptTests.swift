@@ -93,7 +93,7 @@ struct ModelPromptTests {
             """
         var permission = try JSONDecoder().decode(ModelPermission.self, from: Data(old.utf8))
         #expect(permission.fields == .allowed && permission.allowsFinancialTopics == nil)
-        let finance = try ModelPrompt(signals: [.reserveGap])
+        let finance = try ModelPrompt(signals: [.reserveGap, .spendingRise])
         let ledger = try prompt(.allowed)
         let example = try ModelPrompt.example()
         let analysis = ModelPreview.Purpose.analysis(revision: UUID(), binding: binding, analysis: UUID())
@@ -108,6 +108,7 @@ struct ModelPromptTests {
         #expect(!allows(finance, analysis))
         permission.allowsFinancialTopics = true
         #expect(allows(finance, analysis))
+        #expect(!allows(try ModelPrompt(signals: [.reserveGap]), analysis))
         #expect(!ModelVault.permits(finance, for: analysis, profileID: UUID(), permission: permission))
         #expect(!ModelVault.permits(finance, for: analysis, profileID: profile, permission: nil))
         #expect(!allows(finance, .analysis(revision: UUID(), binding: UUID(), analysis: UUID())))

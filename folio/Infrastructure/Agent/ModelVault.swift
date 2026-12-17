@@ -144,9 +144,7 @@ actor ModelVault {
                 permission.fields.valid
             else { return false }
             if case .analysis = purpose {
-                return permission.allowsFinancialTopics == true && prompt.goal == .analysis
-                    && prompt.fields.isEmpty && !prompt.choices.isEmpty
-                    && prompt.choices.allSatisfy { $0.topic == .financial && $0.signal != nil }
+                return permission.allowsFinancialTopics == true && prompt.canRankSignals
             }
             return !prompt.isExample && (prompt.goal == .reconcile || prompt.goal == .spending)
                 && prompt.fields.valid && prompt.fields.isSubset(of: permission.fields)

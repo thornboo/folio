@@ -292,7 +292,8 @@ final class LedgerSession {
     }
 
     private func beginWrite() -> UUID {
-        finances.clear()
+        // The report is inaccessible while saving. Keep it for a rejected edit,
+        // which may finish without a new snapshot or an intervening view update.
         models.clear()
         generation = UUID()
         loading = false

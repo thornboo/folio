@@ -219,6 +219,40 @@ struct ModelSessionTests {
         #expect(try await fixture.vault.preferences().month.attempts == 0)
     }
 
+    @Test func aSingleTopicCanBePreviewedButNeverDispatchedOrMetered() async throws {
+        let fixture = try ModelFixture()
+        let recorder = ModelRecorder()
+        let ledger = try await financialLedger(fixture, recorder)
+        defer { fixture.finish(ledger) }
+        try ledger.models.prepareAnalysis(in: ledger, signals: [.cashGap])
+        let item = try #require(ledger.models.preview)
+        await #expect(throws: RemoteModelError.privacy) { try await ledger.models.send(item.id, in: ledger) }
+        #expect(await recorder.bodies.isEmpty)
+        #expect(try await fixture.vault.preferences().month.attempts == 0)
+    }
+
+    @Test func aRejectedEditPreservesTheLocalReportButNeverThePermissionToSendIt() async throws {
+        let fixture = try ModelFixture()
+        let recorder = ModelRecorder()
+        let ledger = try await financialLedger(fixture, recorder)
+        defer { fixture.finish(ledger) }
+        let original = try #require(ledger.currentAnalysis)
+        try ledger.models.prepareAnalysis(in: ledger, signals: [.cashGap, .payerGap])
+        let preview = try #require(ledger.models.preview)
+        await #expect(throws: PlanningError.invalidBill) {
+            try await ledger.save { _ in
+                #expect(ledger.currentAnalysis == nil)
+                throw PlanningError.invalidBill
+            }
+        }
+        #expect(ledger.currentAnalysis?.id == original.id)
+        #expect(ledger.models.preview == nil)
+        await #expect(throws: RemoteModelError.changed) { try await ledger.models.send(preview.id, in: ledger) }
+        #expect(await recorder.bodies.isEmpty)
+        await ledger.lock().value
+        #expect(ledger.finances.report == nil && ledger.analysisKey == nil)
+    }
+
     @Test func lateFinancialReplyCannotReplaceAnUpdatedAnalysis() async throws {
         let fixture = try ModelFixture()
         let recorder = ModelRecorder(.late)

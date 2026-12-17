@@ -86,6 +86,13 @@ struct ModelPrompt: Sendable {
     let fields: ModelFields
     private(set) var isExample = false
 
+    /// A single checked topic is useful for previewing the remaining selection.
+    /// It cannot be ranked against anything and must not use a paid request.
+    var canRankSignals: Bool {
+        goal == .analysis && fields.isEmpty && choices.count >= 2
+            && choices.allSatisfy { $0.topic == .financial && $0.signal != nil }
+    }
+
     /// No data from an account or an actual review is needed to verify credentials.
     static let probe = ModelPrompt(
         query: ModelQuery(
