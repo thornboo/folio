@@ -17,7 +17,9 @@ enum BackupValidation {
                 throw BackupError.invalid
             }
             guard version <= LedgerStore.migrations.count else { throw BackupError.newerLedger }
-            let fileSize = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize
+            // A reused URL may still cache the file size from before an in-place migration.
+            let attributes = try FileManager.default.attributesOfItem(atPath: file.path)
+            let fileSize = (attributes[.size] as? NSNumber)?.intValue
             guard let pageCount = try Int.fetchOne(db, sql: "PRAGMA page_count"),
                 let pageSize = try Int.fetchOne(db, sql: "PRAGMA page_size"), pageSize > 0,
                 pageCount > 0, pageCount <= BackupFiles.maximumDatabaseBytes / pageSize,
@@ -32,6 +34,7 @@ enum BackupValidation {
             if version >= 3 { try checkImportLinks(db) }
             if version >= 5 { try checkWishLinks(db) }
             if version >= 6 { try checkSavings(db) }
+            if version >= 7 { try checkAgentReceipts(db) }
             return version
         }
     }
@@ -67,6 +70,33 @@ enum BackupValidation {
         guard actual == reference,
             try migrator.appliedIdentifiers(db) == Set(LedgerStore.migrations.prefix(version))
         else { throw BackupError.invalid }
+    }
+
+    // Check the original operation, not today's category or current import owner. A later
+    // user correction can legitimately detach an observation or replace a classification.
+    private static func checkAgentReceipts(_ db: Database) throws {
+        let invalid = try Row.fetchOne(
+            db,
+            sql: """
+                SELECT 1 FROM agent_receipts GROUP BY group_id
+                HAVING count(*)<>min(item_count) OR count(*)<>max(item_count)
+                    OR min(task_id)<>max(task_id) OR min(digest)<>max(digest)
+                UNION ALL
+                SELECT 1 FROM v_agent_receipt_audit a
+                WHERE NOT EXISTS (SELECT 1 FROM v_agent_receipt_provenance p WHERE p.request_id=a.request_id)
+                   OR NOT EXISTS (
+                        SELECT 1 FROM change_log h WHERE h.operation_id=a.request_id
+                          AND h.entity='agent_receipts' AND h.entity_id=a.request_id
+                          AND h.field='proof' AND h.new_value=a.proof
+                   )
+                UNION ALL
+                SELECT 1 FROM change_log h
+                WHERE h.entity='agent_receipts' AND NOT EXISTS (
+                    SELECT 1 FROM agent_receipts r WHERE r.request_id=h.operation_id AND r.request_id=h.entity_id
+                )
+                LIMIT 1
+                """)
+        guard invalid == nil else { throw BackupError.invalid }
     }
 
     // The staged snapshot replays every goal to verify moved amounts. Also check all links
