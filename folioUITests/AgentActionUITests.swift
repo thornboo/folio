@@ -163,4 +163,44 @@ final class AgentActionUITests: LedgerAppTests {
         tap(app.navigationBars.buttons.firstMatch)
         expectCash("¥12,345,650.40", in: app)
     }
+
+    func testUndoImportOpensOnlyItsClassificationsThenRestoresTheOriginalBalance() {
+        let lines = """
+            \(today) 00:00:01,云朵面馆,支出,28.50,工资卡,交易成功,DEMO-ALI-101
+            \(today) 00:00:02,云朵咖啡,支出,16.80,工资卡,交易成功,DEMO-ALI-102
+            """
+        let app = importBills(lines, balance: "5000")
+        expectText("¥4,954.70", for: app.staticTexts["actions.cash"])
+        tap(app.buttons["actions.categories"])
+        tap(app.buttons["actions.selectSuggested"])
+        tap(app.buttons["actions.previewCategories"])
+        confirm(app)
+        expectText("已确认 1 笔分类", for: app.staticTexts["actions.result"])
+        tap(app.buttons["actions.close"])
+        tap(app.navigationBars.buttons.firstMatch)
+        tap(app.buttons["history.imports"])
+        let batch = app.descendants(matching: .any)["imports.batch.alipay"].firstMatch
+        tap(reveal(batch, in: app))
+        let undo = app.buttons["imports.undoClassifications"]
+        XCTAssertTrue(reveal(undo, in: app).isHittable)
+        expectText("撤销后仍会保留 1 笔", for: app.staticTexts["imports.retained"])
+        capture(app, "A24-Retention")
+        tap(undo)
+        XCTAssertTrue(app.navigationBars["本批分类"].waitForExistence(timeout: 6))
+        XCTAssertFalse(app.buttons["actions.categories"].exists)
+        tap(reveal(app.buttons["actions.undo.classify"], in: app))
+        XCTAssertTrue(app.buttons["确认撤销 1 笔分类"].waitForExistence(timeout: 6))
+        capture(app, "A25-RestoreCategory")
+        confirm(app)
+        expectText("已撤销 1 笔分类", for: app.staticTexts["actions.result"])
+        tap(app.buttons["actions.close"])
+        XCTAssertTrue(undo.waitForNonExistence(timeout: 6))
+        let reverse = reveal(app.buttons["imports.undo"], in: app)
+        XCTAssertTrue(reverse.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+        tap(reverse)
+        tap(app.buttons["确认撤销"])
+        XCTAssertTrue(app.staticTexts["这批导入已撤销。"].waitForExistence(timeout: 5))
+        tap(app.navigationBars.buttons.firstMatch)
+        expectCash("¥5,000.00", in: app)
+    }
 }

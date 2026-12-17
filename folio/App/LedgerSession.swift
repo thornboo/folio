@@ -95,6 +95,17 @@ final class LedgerSession {
         return preview
     }
 
+    func retainedImportEntries(_ batchID: String, revision: UUID) async throws -> Set<String> {
+        guard let store, !saving, case .ready(let snapshot) = state, snapshot.revision == revision else {
+            throw ImportError.stale
+        }
+        let retained = try await store.retainedImportEntries(batchID)
+        guard !saving, case .ready(let updated) = state, updated.revision == revision else {
+            throw ImportError.stale
+        }
+        return retained
+    }
+
     func save(_ action: (LedgerStore) async throws -> Void) async throws {
         guard let store, !saving else { throw LedgerError.inconsistentData }
         // Ignore any earlier refresh that finishes after this write.

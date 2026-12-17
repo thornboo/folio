@@ -11,6 +11,7 @@ struct AgentActionSheet: View {
     @Environment(\.scenePhase) private var phase
     let personal: LedgerSession?
     let preferences: UserDefaults
+    var importClassifications: Set<String>? = nil
     @State private var practice: LedgerSession?
     @State private var decisions = AgentDecisionSession()
     @State private var history = false
@@ -42,7 +43,7 @@ struct AgentActionSheet: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .folioCanvasBackground()
-            .navigationTitle(demo ? "练习账本" : "账单操作")
+            .navigationTitle(importClassifications == nil ? (demo ? "练习账本" : "账单操作") : "本批分类")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -55,7 +56,7 @@ struct AgentActionSheet: View {
                     case .classify:
                         AgentCategorySelection(book: book, present: propose)
                     case .undo(let group):
-                        AgentUndoSelection(book: book, group: group, present: undo)
+                        AgentUndoSelection(book: book, group: group, scope: importClassifications, present: undo)
                     case .confirm(let id):
                         if let plan = decisions.preview, plan.id == id {
                             AgentConfirmation(
@@ -103,20 +104,22 @@ struct AgentActionSheet: View {
     private func content(_ book: AgentActionBook) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                Picker("当前页面", selection: $history) {
-                    Text("整理建议").tag(false)
-                    Text("操作记录").tag(true)
+                if importClassifications == nil {
+                    Picker("当前页面", selection: $history) {
+                        Text("整理建议").tag(false)
+                        Text("操作记录").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    .accessibilityIdentifier("actions.section")
                 }
-                .pickerStyle(.segmented)
-                .accessibilityIdentifier("actions.section")
                 if let message {
                     Label(message, systemImage: "checkmark.circle.fill")
                         .font(.subheadline.weight(.medium)).foregroundStyle(FolioTheme.positive)
                         .accessibilityIdentifier("actions.result")
                 }
                 totals(book)
-                if history {
-                    AgentDecisionHistory(book: book, reverse: undo)
+                if history || importClassifications != nil {
+                    AgentDecisionHistory(book: book, scope: importClassifications, reverse: undo)
                 } else {
                     AgentSuggestions(book: book, propose: propose)
                 }

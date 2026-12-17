@@ -33,7 +33,7 @@ struct ImportCenter: View {
                         FolioSectionHeader("导入记录", subtitle: "\(inbox.batches.count) 批")
                         VStack(spacing: 10) {
                             ForEach(inbox.batches) { batch in
-                                ImportBatchCard(batch: batch, hidden: hidden) { issue = $0 }
+                                ImportBatchCard(batch: batch, snapshot: snapshot, hidden: hidden) { issue = $0 }
                             }
                         }
                     }
@@ -174,7 +174,9 @@ struct ImportCenter: View {
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
                             .padding(10)
-                            .background(FolioTheme.cardSecondary, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .background(
+                                FolioTheme.cardSecondary, in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            )
                             .accessibilityIdentifier("imports.alias")
                         Text("通常留空。同一平台区分不同账号时使用固定别名即可。")
                             .font(.caption)
@@ -269,20 +271,34 @@ struct ImportCenter: View {
 }
 
 private struct ImportBatchCard: View {
+    private struct ClassificationReview: Identifiable {
+        let id = UUID()
+        let requests: Set<String>
+    }
+
     @Environment(LedgerSession.self) private var session
     let batch: ImportBatch
+    let snapshot: LedgerSnapshot
     let hidden: Bool
     let onFailure: (String) -> Void
+    @State private var expanded = false
+    @State private var showAll = false
+    @State private var retained: Set<String>?
+    @State private var review: ClassificationReview?
     @State private var confirming = false
     @State private var request = UUID()
 
+    private var reviewRevision: UUID? {
+        expanded && !hidden && !batch.undone ? snapshot.revision : nil
+    }
+
     var body: some View {
         FolioCard(padding: 15, cornerRadius: 20) {
-            DisclosureGroup {
+            DisclosureGroup(isExpanded: $expanded) {
                 VStack(alignment: .leading, spacing: 8) {
                     FolioDivider(inset: 0).padding(.vertical, 4)
                     if batch.undone {
-                        Text(batch.retained > 0 ? "保留了 \(batch.retained) 笔已有其他来源、已关联储蓄或已核销的账单。" : "这批导入已撤销。")
+                        Text(batch.retained > 0 ? "已撤销导入，保留了 \(batch.retained) 笔有其他来源或后续改动的账单。" : "这批导入已撤销。")
                             .font(.caption).foregroundStyle(.secondary)
                     } else {
                         LabeledContent("已入账", value: "\(batch.added) 笔").font(.caption)
@@ -290,23 +306,34 @@ private struct ImportBatchCard: View {
                         LabeledContent("待确认", value: "\(batch.pending) 笔").font(.caption)
                         LabeledContent("已忽略", value: "\(batch.ignored) 笔").font(.caption)
                         LabeledContent("重复 / 跳过", value: "\(batch.duplicate) / \(batch.skipped) 笔").font(.caption)
+                        if !hidden, let retained, !retained.isEmpty {
+                            retentionDetails(retained)
+                        }
                         Button("撤销这批导入", role: .destructive) { confirming = true }
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(FolioTheme.danger)
                             .padding(.top, 4)
                             .accessibilityIdentifier("imports.undo")
-                            .disabled(hidden)
-                            .confirmationDialog("撤销这批导入？", isPresented: $confirming, titleVisibility: .visible) {
+                            .disabled(hidden || retained == nil)
+                            .confirmationDialog(
+                                "撤销这批导入？", isPresented: $confirming, titleVisibility: .visible, presenting: retained
+                            ) { ids in
                                 Button("确认撤销", role: .destructive) {
                                     Task {
                                         do {
-                                            try await session.save { try await $0.undoImport(batch.id, requestID: request) }
+                                            try await session.save {
+                                                try await $0.undoImport(
+                                                    batch.id, requestID: request, expectedRetained: ids)
+                                            }
                                         } catch { onFailure(messageForLedgerError(error)) }
                                     }
                                 }
                                 Button("取消", role: .cancel) {}
-                            } message: {
-                                Text("撤销本批独立新增的账单，已出账、已关联储蓄或已有其他来源的记录会保留。")
+                            } message: { ids in
+                                Text(
+                                    ids.isEmpty
+                                        ? "将冲销本批独立新增的账单，已有账单只解除本批来源。"
+                                        : "将保留清单中的 \(ids.count) 笔，冲销其余独立新增的账单，并解除本批来源。")
                             }
                     }
                 }
@@ -326,5 +353,56 @@ private struct ImportBatchCard: View {
                 .accessibilityIdentifier("imports.batch.\(batch.source.rawValue)")
             }
         }
+        .task(id: reviewRevision) {
+            confirming = false
+            retained = nil
+            showAll = false
+            guard let reviewRevision else { return }
+            do {
+                let ids = try await session.retainedImportEntries(batch.id, revision: reviewRevision)
+                guard !Task.isCancelled else { return }
+                retained = ids
+            } catch {
+                guard !Task.isCancelled else { return }
+                onFailure(messageForLedgerError(error))
+            }
+        }
+        .sheet(item: $review) { scope in
+            AmountVisibilityGate {
+                AgentActionSheet(
+                    personal: session, preferences: session.preferences, importClassifications: scope.requests)
+            }
+        }
+    }
+
+    private func retentionDetails(_ ids: Set<String>) -> some View {
+        let entries = snapshot.entries.filter { ids.contains($0.id) }
+        let requests = entries.compactMap { entry -> String? in
+            guard let detail = entry.classification, detail.agentAssigned else { return nil }
+            return detail.operationID
+        }
+        return VStack(alignment: .leading, spacing: 8) {
+            FolioDivider(inset: 0)
+            Text("撤销后仍会保留 \(ids.count) 笔")
+                .font(.subheadline.weight(.semibold))
+                .accessibilityIdentifier("imports.retained")
+            ForEach(entries.prefix(showAll ? entries.count : 3)) { entry in
+                VStack(alignment: .leading, spacing: 3) {
+                    LabeledContent(entry.title, value: Yuan.format(entry.amountFen))
+                    Text("\(entry.businessDay) · \(entry.accountName)").foregroundStyle(.secondary)
+                }
+            }
+            if entries.count > 3 {
+                Button(showAll ? "收起" : "查看全部 \(entries.count) 笔") { showAll.toggle() }
+            }
+            Text("有其他来源、已核销、已出账或有后续改动的账单会保留。")
+                .foregroundStyle(.secondary)
+            if !requests.isEmpty {
+                Button("先撤销分类") { review = ClassificationReview(requests: Set(requests)) }
+                    .font(.subheadline.weight(.semibold))
+                    .accessibilityIdentifier("imports.undoClassifications")
+            }
+        }
+        .font(.caption)
     }
 }

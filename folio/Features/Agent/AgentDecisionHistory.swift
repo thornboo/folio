@@ -2,16 +2,18 @@ import SwiftUI
 
 struct AgentDecisionHistory: View {
     let book: AgentActionBook
+    let scope: Set<String>?
     let reverse: ([String]) -> Void
 
     var body: some View {
-        if book.history.isEmpty {
+        let receipts = book.history.filter { scope?.contains($0.id) ?? true }
+        if receipts.isEmpty {
             ContentUnavailableView(
                 "还没有操作记录", systemImage: "clock.arrow.circlepath",
                 description: Text("确认分类、关联或退款后，可在这里查看和撤销。"))
         } else {
-            let grouped = Dictionary(grouping: book.history, by: \.groupID)
-            let ids = book.history.filter { grouped[$0.groupID]?.first?.id == $0.id }
+            let grouped = Dictionary(grouping: receipts, by: \.groupID)
+            let ids = receipts.filter { grouped[$0.groupID]?.first?.id == $0.id }
             LazyVStack(alignment: .leading, spacing: 14) {
                 ForEach(ids) { item in
                     if let group = grouped[item.groupID] {
@@ -96,11 +98,12 @@ private struct AgentReceiptRow: View {
 struct AgentUndoSelection: View {
     let book: AgentActionBook
     let group: String
+    let scope: Set<String>?
     let present: ([String]) -> Void
     @State private var selected = Set<String>()
 
     var body: some View {
-        let receipts = book.history.filter { $0.groupID == group }
+        let receipts = book.history.filter { $0.groupID == group && (scope?.contains($0.id) ?? true) }
         let available = receipts.filter { book.canReverse($0) }.map(\.id)
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
