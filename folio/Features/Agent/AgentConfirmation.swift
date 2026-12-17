@@ -103,17 +103,6 @@ struct AgentConfirmation: View {
                     .font(.footnote).foregroundStyle(.secondary)
                 } else if let change = plan.changes.first, let event = change.event {
                     evidence(change, event)
-                    if let manualReview {
-                        Button("匹配不对？手动核对原流水") {
-                            verified = false
-                            reviewingOriginal = true
-                        }
-                        .frame(minHeight: 44)
-                        .accessibilityIdentifier("actions.reviewOriginal")
-                        .sheet(isPresented: $reviewingOriginal) {
-                            AmountVisibilityGate { ImportReviewView(event: event, snapshot: manualReview) }
-                        }
-                    }
                 }
             }
             .frame(maxWidth: 640).padding(16).frame(maxWidth: .infinity)
@@ -125,6 +114,22 @@ struct AgentConfirmation: View {
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
                 Button("取消", action: cancel).disabled(busy).accessibilityIdentifier("actions.cancel")
+            }
+            if manualReview != nil, plan.changes.first?.event != nil {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("手动核对") {
+                        verified = false
+                        reviewingOriginal = true
+                    }
+                    .disabled(busy)
+                    .accessibilityLabel("手动核对原流水")
+                    .accessibilityIdentifier("actions.reviewOriginal")
+                }
+            }
+        }
+        .sheet(isPresented: $reviewingOriginal) {
+            if let manualReview, let event = plan.changes.first?.event {
+                AmountVisibilityGate { ImportReviewView(event: event, snapshot: manualReview) }
             }
         }
         .safeAreaInset(edge: .bottom) {
