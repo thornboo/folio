@@ -58,7 +58,7 @@ struct ActivityTabView: View {
         let grouped = Dictionary(grouping: expenses) { $0.category ?? "未分类" }
         return grouped.map { name, items in
             let sum = items.reduce(Int64(0)) { $0 + max(0, $1.amountFen - $1.refundedFen) }
-            let style = FolioCategoryStyle.forCategory(name == "未分类" ? nil : name, kind: .expense)
+            let style = FolioCategoryStyle.forCategory(items.first?.primaryCategory, kind: .expense)
             return (name: name, amount: sum, color: style.color)
         }
         .sorted { $0.amount > $1.amount }
@@ -241,7 +241,8 @@ struct ActivityTabView: View {
 
                 HStack(spacing: 12) {
                     summaryColumn(label: monthOffset == 0 ? "本月支出" : "当月支出", value: monthExpenseFen, tint: .primary)
-                    summaryColumn(label: monthOffset == 0 ? "本月收入" : "当月收入", value: monthIncomeFen, tint: FolioTheme.positive)
+                    summaryColumn(
+                        label: monthOffset == 0 ? "本月收入" : "当月收入", value: monthIncomeFen, tint: FolioTheme.positive)
                     summaryColumn(
                         label: monthOffset == 0 ? "本月结余" : "当月结余",
                         value: net,
@@ -365,7 +366,8 @@ struct ActivityTabView: View {
     }
 
     private func dayCard(day: String, items: [LedgerEntry]) -> some View {
-        let dayExpense = items
+        let dayExpense =
+            items
             .filter { !$0.isReversed && $0.kind == .expense }
             .reduce(Int64(0)) { $0 + max(0, $1.amountFen - $1.refundedFen) }
         return VStack(alignment: .leading, spacing: 8) {

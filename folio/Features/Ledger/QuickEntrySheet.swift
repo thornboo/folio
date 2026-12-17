@@ -168,7 +168,8 @@ struct QuickEntrySheet: View {
     @State private var request = UUID()
     @FocusState private var editingMemo: Bool
 
-    init(snapshot: LedgerSnapshot, initialAccountID: String? = nil, editing: LedgerEntry? = nil, fullEdit: Bool = true) {
+    init(snapshot: LedgerSnapshot, initialAccountID: String? = nil, editing: LedgerEntry? = nil, fullEdit: Bool = true)
+    {
         self.snapshot = snapshot
         self.editing = editing
         self.fullEdit = fullEdit
@@ -353,7 +354,8 @@ struct QuickEntrySheet: View {
                 if let editing {
                     FolioCard {
                         HStack(spacing: 12) {
-                            let style = FolioCategoryStyle.forCategory(category.isEmpty ? nil : category, kind: kind, title: memo)
+                            let name = category == editing.category ? editing.primaryCategory : category
+                            let style = FolioCategoryStyle.forCategory(name, kind: kind, title: memo)
                             FolioIconBadge(symbol: style.symbol, color: style.color, size: 46)
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(editing.title).font(.headline)
@@ -557,13 +559,15 @@ struct QuickEntrySheet: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("互换转出和转入账户")
-                    transferPicker(title: "转入", selection: $destinationID, excluding: accountID, id: "entry.destination")
+                    transferPicker(
+                        title: "转入", selection: $destinationID, excluding: accountID, id: "entry.destination")
                 }
             }
         }
     }
 
-    private func transferPicker(title: String, selection: Binding<String>, excluding: String?, id: String) -> some View {
+    private func transferPicker(title: String, selection: Binding<String>, excluding: String?, id: String) -> some View
+    {
         let options = accounts.filter { $0.id != excluding }
         let selectedName = accounts.first(where: { $0.id == selection.wrappedValue })?.name ?? "请选择"
         return Menu {
@@ -635,7 +639,8 @@ struct QuickEntrySheet: View {
         let old = accountID
         accountID = newID
         if destinationID == newID {
-            destinationID = accounts.first(where: { $0.id == old })?.id
+            destinationID =
+                accounts.first(where: { $0.id == old })?.id
                 ?? accounts.first(where: { $0.id != newID })?.id ?? ""
         }
         if selectedCard?.kind == .payLater && channel.isEmpty {

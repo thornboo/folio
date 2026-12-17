@@ -75,7 +75,7 @@ extension LedgerEntry {
         if kind == .refund { return "arrow.uturn.left.circle" }
         if kind == .income { return "arrow.down.left.circle" }
         if title.contains("咖啡") || title.localizedCaseInsensitiveContains("coffee") { return "cup.and.saucer" }
-        switch category {
+        switch primaryCategory {
         case "餐饮": return "fork.knife"
         case "交通": return "tram"
         case "购物": return "bag"

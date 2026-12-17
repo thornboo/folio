@@ -40,7 +40,8 @@ struct LedgerClassification: Equatable, Sendable {
     let locked: Bool
     let exists: Bool
     var agentAssigned = false
-    var isSubcategory = false
+    var parentName: String?
+    var isSubcategory: Bool { parentName != nil }
     var archived = false
 }
 
@@ -81,6 +82,7 @@ struct LedgerEntry: Identifiable, Sendable {
     var memo: String? { draft.memo }
     var channel: String? { draft.channel }
     var category: String? { draft.category }
+    var primaryCategory: String? { classification?.parentName ?? category }
     var isReversed: Bool { reversedAt != nil }
 
     var canEditCategory: Bool {

@@ -99,7 +99,7 @@ enum ManualJournal {
                    \(categoryPath) AS category, undo.occurred_at AS reversed_at, item.statement_id,
                    CASE WHEN t.kind='income' THEN credit.id ELSE debit.id END AS category_posting,
                    d.category_id, d.project_id, d.manually_locked, d.operation_id AS category_operation,
-                   receipt.request_id IS NOT NULL AS agent_assigned, c.parent_id IS NOT NULL AS child_category,
+                   receipt.request_id IS NOT NULL AS agent_assigned, parent.name AS parent_category,
                    c.archived_at IS NOT NULL OR parent.archived_at IS NOT NULL AS category_archived,
                    bill.id AS bill_id, bill.name AS bill_name, bill.due_on AS bill_due,
                    g.id AS wish_id, g.name AS wish_name,
@@ -149,7 +149,7 @@ enum ManualJournal {
                 postingID: row["category_posting"], categoryID: row["category_id"],
                 operationID: operation, projectID: row["project_id"],
                 locked: row["manually_locked"] ?? false, exists: operation != nil,
-                agentAssigned: row["agent_assigned"], isSubcategory: row["child_category"],
+                agentAssigned: row["agent_assigned"], parentName: row["parent_category"],
                 archived: row["category_archived"])
             return LedgerEntry(
                 id: row["id"], draft: draft, accountName: row["account_name"],

@@ -121,6 +121,8 @@ struct AgentDecisionTests {
         #expect(credited.snapshot.imports.pending.count == 2 && credited.history.count == 4)
         let meal = try #require(credited.snapshot.entries.first { $0.id == refund.changes[0].entry.id })
         #expect(meal.amountFen - meal.refundedFen == 2_000)
+        #expect(meal.primaryCategory == "餐饮" && meal.category == "餐饮 / 正餐")
+        #expect(meal.symbol == "fork.knife" && meal.categoryStyle.symbol == "fork.knife")
         #expect(credited.review.isEmpty)
         await #expect(throws: AgentFailure.stale) { try await fixture.decisions.confirm(refund.id, in: fixture.ledger) }
 
@@ -174,6 +176,33 @@ struct AgentDecisionTests {
         let restored = try fixture.book
         #expect(restored.history.count == 3 && restored.history.allSatisfy(\.undone))
         #expect(restored.snapshot.cashFen == 504_000 && restored.snapshot.todayExpenseFen == 6_000)
+    }
+
+    @Test func livingCostsUseTheParentCategoryAndOnlyTheUnrefundedAmount() async throws {
+        let fixture = try await AgentPracticeTest()
+        defer { fixture.ledger.lock() }
+        try await fixture.ledger.save { store in
+            try await store.savePlanning(.init(dailyFloorFen: 5_000))
+        }
+        try await fixture.decisions.load(from: fixture.ledger)
+        let initial = try fixture.book.snapshot.plan
+        // The coffee and bus already cover ¥20 of a ¥50 daily allowance.
+        #expect(initial.livingCostFen == 148_000)
+        let batch = try await fixture.apply(fixture.suggestions)
+        let classified = try fixture.book.snapshot.plan
+        #expect(classified.livingCostFen == 145_150)
+        #expect(classified.projection?.availableToAllocateFen == 358_850)
+        let refund = try await fixture.apply([fixture.action(.refund)])
+        let credited = try fixture.book.snapshot.plan
+        #expect(credited.livingCostFen == 146_000)
+        // Returning ¥8.50 to cash also restores ¥8.50 of essential spending room.
+        #expect(credited.projection?.availableToAllocateFen == 358_850)
+        try await fixture.undo(refund.steps.requests.map(\.uuidString))
+        #expect(try fixture.book.snapshot.plan.livingCostFen == 145_150)
+        try await fixture.undo(batch.steps.requests.map(\.uuidString))
+        let restored = try fixture.book.snapshot.plan
+        #expect(restored.livingCostFen == initial.livingCostFen)
+        #expect(restored.projection?.availableToAllocateFen == initial.projection?.availableToAllocateFen)
     }
 
     @Test nonisolated func aCreditPurchaseCannotBeRefundedToCashThroughAProposal() async throws {

@@ -154,7 +154,7 @@ extension LedgerEntry {
         if isReversed {
             return FolioCategoryStyle(symbol: "arrow.uturn.backward.circle.fill", color: .secondary)
         }
-        return FolioCategoryStyle.forCategory(category, kind: kind, title: title)
+        return FolioCategoryStyle.forCategory(primaryCategory, kind: kind, title: title)
     }
 
     var amountColor: Color {
