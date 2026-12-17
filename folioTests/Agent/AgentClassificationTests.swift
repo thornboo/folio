@@ -98,7 +98,14 @@ struct AgentClassificationTests {
             let before = try await store.snapshot()
             let entry = try #require(before.entries.first)
             let category = try #require(before.expenseCategories.first { $0.id == "trip" })
+            let originalPlan = try await store.retainedImportEntries(batch)
+            #expect(originalPlan.isEmpty)
             let id = try await apply(entry, category, in: store)
+            let protected = try await store.retainedImportEntries(batch)
+            #expect(protected == [entry.id])
+            await #expect(throws: ImportError.stale) {
+                try await store.undoImport(batch, expectedRetained: originalPlan)
+            }
             let current = try #require(try await store.snapshot().entries.first)
             #expect(current.classification?.agentAssigned == true)
             #expect(current.category == "旅行开销")
@@ -107,7 +114,11 @@ struct AgentClassificationTests {
             let restored = try await store.snapshot()
             #expect(restored.entries.first?.classification == entry.classification)
             #expect(restored.cashFen == before.cashFen)
-            try await store.undoImport(batch)
+            #expect(try await store.retainedImportEntries(batch) == originalPlan)
+            await #expect(throws: ImportError.stale) {
+                try await store.undoImport(batch, expectedRetained: protected)
+            }
+            try await store.undoImport(batch, expectedRetained: originalPlan)
             #expect(try await store.snapshot().entries.first?.isReversed == true)
         }
     }

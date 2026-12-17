@@ -53,8 +53,11 @@ struct ReconciliationTests {
             #expect(again.duplicates == 5 && again.importCount == 0)
             await #expect(throws: ImportError.noChanges) { _ = try await reopened.commitImport(again) }
             let request = UUID()
-            try await reopened.undoImport(batch, requestID: request)
-            try await reopened.undoImport(batch, requestID: request)
+            let plan = try await reopened.retainedImportEntries(batch)
+            #expect(plan.isEmpty)
+            try await reopened.undoImport(batch, requestID: request, expectedRetained: plan)
+            try await reopened.undoImport(batch, requestID: request, expectedRetained: plan)
+            await #expect(throws: ImportError.stale) { _ = try await reopened.retainedImportEntries(batch) }
             let undone = try await reopened.snapshot(on: date)
             #expect(undone.entries.allSatisfy(\.isReversed) && undone.cashFen == 500_000 && undone.todayExpenseFen == 0)
             #expect(undone.imports.pending.isEmpty && undone.imports.linked.isEmpty)
@@ -80,7 +83,10 @@ struct ReconciliationTests {
             let id = try #require(linked.entries.first?.id)
             #expect(linked.imports.linked[id]?.count == 2 && linked.entries.count == 1)
             #expect(linked.cashFen == 498_320 && linked.todayExpenseFen == 1680)
-            try await store.undoImport(owner)
+            let plan = try await store.retainedImportEntries(owner)
+            #expect(plan == [id])
+            #expect(try await store.retainedImportEntries(support).isEmpty)
+            try await store.undoImport(owner, expectedRetained: plan)
             let retained = try await store.snapshot()
             #expect(retained.cashFen == 498_320 && retained.imports.linked[id]?.count == 1)
             #expect(retained.imports.batches.first(where: { $0.id == owner })?.retained == 1)
@@ -218,7 +224,7 @@ struct ReconciliationTests {
     @Test func cashRefundRestoresPrincipalWithoutBecomingIncome() async throws {
         try await ledger { store, bank, _ in
             let purchase = try document(coffee)
-            try await store.commitImport(store.previewImport(purchase))
+            let owner = try await store.commitImport(store.previewImport(purchase))
             let file = try document(
                 """
                 2025-01-03 10:00:00,早安咖啡退款,收入,6.80,工资卡,退款成功,A05
@@ -242,7 +248,10 @@ struct ReconciliationTests {
             await #expect(throws: ImportError.invalidChoice) {
                 try await store.resolveImport(excessive, as: .refund(expense: original.id))
             }
-            try await store.undoImport(batch)
+            #expect(try await store.retainedImportEntries(owner) == [original.id])
+            #expect(try await store.retainedImportEntries(batch).isEmpty)
+            try await store.undoImport(batch, expectedRetained: [])
+            #expect(try await store.retainedImportEntries(owner).isEmpty)
             let undone = try await store.snapshot(on: original.occurredAt)
             #expect(undone.todayExpenseFen == 1680 && undone.cashFen == 498_320 && undone.imports.pending.isEmpty)
         }
@@ -478,7 +487,9 @@ extension ReconciliationTests {
             }
             let saved = try await store.snapshot(on: file.lines[0].date)
             #expect(saved.cashFen == 499_320 && saved.todayExpenseFen == 680 && saved.imports.pending.isEmpty)
-            try await store.undoImport(group)
+            let plan = try await store.retainedImportEntries(group)
+            #expect(plan.isEmpty)
+            try await store.undoImport(group, expectedRetained: plan)
             let undone = try await store.snapshot(on: file.lines[0].date)
             #expect(undone.cashFen == 500_000 && undone.todayExpenseFen == 0)
         }
@@ -514,7 +525,9 @@ extension ReconciliationTests {
                 let relinked = try await store.snapshot()
                 #expect(relinked.imports.batches.first?.added == 1)
             }
-            try await store.undoImport(batch)
+            let plan = try await store.retainedImportEntries(batch)
+            #expect(plan == (reattach ? [] : [id]))
+            try await store.undoImport(batch, expectedRetained: plan)
             let after = try await store.snapshot()
             #expect(after.cashFen == (reattach ? 500_000 : 498_320))
             #expect(after.imports.batches.first?.retained == (reattach ? 0 : 1))
