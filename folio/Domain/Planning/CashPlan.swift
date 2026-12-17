@@ -8,9 +8,10 @@ struct CashPlan: Sendable {
     let projection: SpendingPlan.Projection?
     let issue: PlanningError?
     private let inputs: SpendingPlan
-    private let spentToday: Int64
+    let spentToday: Int64
     private let accounts: [LedgerAccount]
 
+    var cashFen: Int64? { inputs.cashFen }
     var fixedPaymentsFen: Int64 { inputs.fixedPaymentsFen }
     var wishesFen: Int64 { inputs.wishesFen }
     var savingsFen: Int64 { inputs.savingsFen }
@@ -90,6 +91,11 @@ struct CashPlan: Sendable {
 
     struct Trial: Sendable {
         let projection: SpendingPlan.Projection
+        let amountFen: Int64
+        let cashFen: Int64
+        let spentToday: Int64
+        let livingCostFen: Int64?
+        let creditName: String?
         let dailyFen: Int64
         let dueOn: String?
         let insufficientCash: Bool
@@ -152,13 +158,15 @@ struct CashPlan: Sendable {
                 }
             }
         }
+        let spent = countsAsLiving ? try sumFen(spentToday, amountFen) : spentToday
         if countsAsLiving {
-            simulation.remainingLivingCostFen = try settings.remainingLivingCost(
-                in: window, spentToday: sumFen(spentToday, amountFen))
+            simulation.remainingLivingCostFen = try settings.remainingLivingCost(in: window, spentToday: spent)
         }
         let result = try simulation.project()
         return Trial(
-            projection: result, dailyFen: max(0, result.discretionaryFen) / Int64(window.days), dueOn: due,
+            projection: result, amountFen: amountFen, cashFen: simulation.cashFen ?? cash,
+            spentToday: spent, livingCostFen: simulation.remainingLivingCostFen, creditName: credit?.name,
+            dailyFen: max(0, result.discretionaryFen) / Int64(window.days), dueOn: due,
             insufficientCash: insufficient,
             exceedsLimit: credit?.availableFen.map { amountFen > $0 } ?? false, payerGap: payerGap)
     }
