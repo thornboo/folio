@@ -48,7 +48,11 @@ struct FolioApp: App {
             .environment(\.locale, Locale(identifier: "zh_CN"))
             .task { await session.load() }
             .onChange(of: phase) {
-                if phase == .active { Task { await session.load() } }
+                if phase == .active {
+                    Task { await session.load() }
+                } else {
+                    session.models.clear(forgetSettings: true)
+                }
             }
             .onReceive(
                 NotificationCenter.default.publisher(for: UIApplication.protectedDataWillBecomeUnavailableNotification)

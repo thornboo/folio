@@ -1,0 +1,176 @@
+import Foundation
+import Observation
+import UIKit
+
+struct ModelPreview: Identifiable, Sendable {
+    enum Purpose: Equatable, Sendable {
+        case connection
+        case example
+        case ledger(revision: UUID, binding: UUID)
+    }
+
+    let id = UUID()
+    let profile: ModelProfile
+    let version: UUID
+    let purpose: Purpose
+    let prompt: ModelPrompt
+    let expires = ContinuousClock.now.advanced(by: .seconds(300))
+
+    fileprivate init(profile: ModelProfile, version: UUID, purpose: Purpose, prompt: ModelPrompt) {
+        self.profile = profile
+        self.version = version
+        self.purpose = purpose
+        self.prompt = prompt
+    }
+}
+
+struct ModelResult: Sendable {
+    let choices: [ModelPrompt.Choice]
+    let usage: ModelUsage?
+}
+
+/// An in-memory ticket can be created only by the foreground confirmation
+/// path. It never leaves this process, even if delivery status is uncertain.
+actor ModelConsent {
+    private var preview: ModelPreview?
+
+    fileprivate init(_ preview: ModelPreview) {
+        self.preview = preview
+    }
+
+    func consume() throws -> ModelPreview {
+        guard let value = preview, .now < value.expires else { throw RemoteModelError.changed }
+        preview = nil
+        return value
+    }
+}
+
+extension AgentCoordinator {
+    /// Opt-in ranking is a single exchange per preview, independent of the
+    /// automatic local tool loop. Never serialize an AgentReport or snapshot.
+    static func reviewPrompt(_ report: AgentReport, goal: ModelGoal, fields: ModelFields) throws -> ModelPrompt {
+        let counts = Dictionary(grouping: report.findings, by: \.kind).mapValues(\.count)
+        let repeated = report.small.groups.filter { !$0.id.isEmpty && $0.entries.count > 1 }
+        return try ModelPrompt(
+            goal: goal, fields: fields, refunds: counts[.refund, default: 0], duplicates: counts[.link, default: 0],
+            review: counts[.review, default: 0] + counts[.ambiguous, default: 0],
+            incoming: counts[.possibleReturn, default: 0], small: report.small.entries.count,
+            repeatCounts: repeated.map(\.entries.count), totalBand: SpendingBand(total: report.small.totalFen))
+    }
+}
+
+@MainActor @Observable
+final class ModelSession {
+    private(set) var settings: ModelPreferences?
+    private(set) var preview: ModelPreview?
+    private(set) var result: ModelResult?
+    private(set) var busy = false
+    @ObservationIgnored private let vault: ModelVault
+    @ObservationIgnored private let transport: any ModelTransport
+    @ObservationIgnored private var worker: Task<ModelResult, Error>?
+    @ObservationIgnored private var generation = UUID()
+
+    init(vault: ModelVault, transport: any ModelTransport = SystemModelTransport()) {
+        self.vault = vault
+        self.transport = transport
+    }
+
+    func clear(forgetSettings: Bool = false) {
+        generation = UUID()
+        worker?.cancel()
+        worker = nil
+        busy = false
+        preview = nil
+        result = nil
+        if forgetSettings { settings = nil }
+    }
+
+    func reload() async throws {
+        clear(forgetSettings: true)
+        let token = generation
+        let loaded = try await vault.preferences()
+        try Task.checkCancellation()
+        guard token == generation else { throw RemoteModelError.cancelled }
+        settings = loaded
+    }
+
+    func edit(_ edit: ModelVault.Edit) async throws {
+        guard let settings else { throw RemoteModelError.storage }
+        clear()
+        let token = generation
+        let updated = try await vault.change(edit, version: settings.version)
+        guard token == generation else { throw RemoteModelError.cancelled }
+        self.settings = updated
+    }
+
+    func prepareCheck(_ id: UUID, example: Bool) throws {
+        clear()
+        guard let settings, let profile = settings.profiles.first(where: { $0.id == id }) else {
+            throw RemoteModelError.changed
+        }
+        preview = try ModelPreview(
+            profile: profile, version: settings.version, purpose: example ? .example : .connection,
+            prompt: example ? ModelPrompt.example() : .probe)
+    }
+
+    func prepareReview(in ledger: LedgerSession, goal: ModelGoal, fields: ModelFields) throws {
+        clear()
+        guard let settings, case .ready(let snapshot, let report) = ledger.agent.state else {
+            throw RemoteModelError.changed
+        }
+        let scope = try ledger.reviewWorkspace(for: snapshot.revision)
+        guard let profile = settings.active(in: scope.binding), let permission = settings.permission,
+            fields.valid, fields.isSubset(of: permission.fields)
+        else { throw RemoteModelError.privacy }
+        let prompt = try AgentCoordinator.reviewPrompt(report, goal: goal, fields: fields)
+        preview = ModelPreview(
+            profile: profile, version: settings.version,
+            purpose: .ledger(revision: snapshot.revision, binding: scope.binding), prompt: prompt)
+    }
+
+    private func validate(_ item: ModelPreview, in ledger: LedgerSession, generation token: UUID) throws {
+        guard generation == token, settings?.version == item.version, .now < item.expires,
+            !Task.isCancelled, UIApplication.shared.isProtectedDataAvailable,
+            UIApplication.shared.applicationState == .active
+        else { throw RemoteModelError.changed }
+        if case .ledger(let revision, let binding) = item.purpose {
+            guard case .ready(let snapshot, _) = ledger.agent.state, snapshot.revision == revision else {
+                throw RemoteModelError.changed
+            }
+            _ = try ledger.verifyActionScope(revision: revision, binding: binding)
+        }
+    }
+
+    /// Consume this preview synchronously before suspending. A retry, including
+    /// after a timeout, needs a fresh preview and another deliberate tap.
+    func send(_ id: UUID, in ledger: LedgerSession) async throws {
+        guard !busy, let item = preview, item.id == id else { throw RemoteModelError.changed }
+        preview = nil
+        let token = generation
+        try validate(item, in: ledger, generation: token)
+        busy = true
+        let worker = Task { [vault, transport] in
+            try await vault.exchange(ModelConsent(item), via: transport) { [weak self, weak ledger] in
+                guard let self, let ledger else { throw RemoteModelError.cancelled }
+                try self.validate(item, in: ledger, generation: token)
+            }
+        }
+        self.worker = worker
+        defer {
+            if generation == token {
+                self.worker = nil
+                busy = false
+            }
+        }
+        let outcome = await withTaskCancellationHandler {
+            await worker.result
+        } onCancel: {
+            worker.cancel()
+        }
+        let latest = try? await vault.preferences()
+        try validate(item, in: ledger, generation: token)
+        guard let latest, latest.version == item.version else { throw RemoteModelError.changed }
+        settings = latest
+        result = try outcome.get()
+    }
+}

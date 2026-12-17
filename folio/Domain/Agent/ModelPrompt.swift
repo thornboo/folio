@@ -1,0 +1,132 @@
+import Foundation
+
+enum ModelGoal: String, CaseIterable, Encodable, Sendable {
+    case reconcile, spending
+}
+
+enum ModelTopic: String, Encodable, Sendable {
+    case refund, duplicate, review, incoming, small, repeated
+}
+
+enum SpendingBand: String, Encodable, Sendable {
+    case low = "under_30"
+    case medium = "from_30_to_100"
+    case high = "at_least_100"
+
+    init(total: Int64) {
+        self = total < 3_000 ? .low : total < 10_000 ? .medium : .high
+    }
+}
+
+/// The only financial payload the adapter can encode. Free-form text, dates,
+/// names, account numbers and exact amounts have no representation here.
+struct ModelPrompt: Sendable {
+    struct Choice: Encodable, Sendable, Identifiable {
+        let id: String
+        let topic: ModelTopic
+        let count: Int
+        let window: String?
+        let band: SpendingBand?
+
+        fileprivate init(_ topic: ModelTopic, count: Int, window: Bool, band: SpendingBand?) {
+            id = String(UUID().uuidString.prefix(8))
+            self.topic = topic
+            self.count = count
+            self.window = window ? "last_30_days" : nil
+            self.band = band
+        }
+    }
+
+    private struct Payload: Encodable {
+        let goal: ModelGoal
+        let choices: [Choice]
+    }
+
+    let query: ModelQuery
+    let choices: [Choice]
+    let goal: ModelGoal?
+    let fields: ModelFields
+
+    /// No data from an account or an actual review is needed to verify credentials.
+    static let probe = ModelPrompt(
+        query: ModelQuery(
+            instruction: #"Respond with exactly one JSON object: {"picks":["ready"]}. No other text."#,
+            payload: "Return the JSON connection check.", maxOutputTokens: 512),
+        choices: [], goal: nil, fields: [])
+
+    private init(query: ModelQuery, choices: [Choice], goal: ModelGoal?, fields: ModelFields) {
+        self.query = query
+        self.choices = choices
+        self.goal = goal
+        self.fields = fields
+    }
+
+    /// A deterministic set of invented counts; aliases are still new for every trial.
+    static func example() throws -> ModelPrompt {
+        try ModelPrompt(
+            goal: .reconcile, fields: .allowed, refunds: 1, duplicates: 2, review: 1, incoming: 0, small: 20,
+            repeatCounts: [18], totalBand: .high)
+    }
+
+    init(
+        goal: ModelGoal, fields: ModelFields, refunds: Int, duplicates: Int, review: Int, incoming: Int,
+        small: Int, repeatCounts: [Int], totalBand: SpendingBand?
+    ) throws {
+        guard fields.valid else { throw RemoteModelError.privacy }
+        var choices: [Choice] = []
+        func add(_ topic: ModelTopic, _ count: Int, band: SpendingBand? = nil) {
+            guard count > 0 else { return }
+            let window = (topic == .small || topic == .repeated) && fields.contains(.window)
+            choices.append(Choice(topic, count: count, window: window, band: band))
+        }
+        add(.refund, refunds)
+        add(.duplicate, duplicates)
+        add(.incoming, incoming)
+        add(.review, review)
+        add(.small, small, band: fields.contains(.band) && small >= 2 ? totalBand : nil)
+        if fields.contains(.groups) {
+            // Sort by the disclosed count only. Ledger groups are normally sorted by money.
+            for count in repeatCounts.filter({ $0 >= 2 }).sorted(by: >).prefix(3) { add(.repeated, count) }
+        }
+        guard !choices.isEmpty, Set(choices.map(\.id)).count == choices.count else {
+            throw RemoteModelError.privacy
+        }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        let payload = try encoder.encode(Payload(goal: goal, choices: choices))
+        let instruction = """
+            You help a user decide what to review first. Rank the most useful 1 to 3 distinct choices for their goal. \
+            For reconcile, prevent double counting and verify possible credits. For spending, look for repeated \
+            small purchases. A repeated choice is one anonymous merchant group inside small. A band, if present, \
+            is for the overall small total, not individual prices. Use only the given choices. \
+            Reply ONLY with a JSON object containing picks, an array of exact ids in priority order. \
+            Example format: {"picks":["ID_FROM_CHOICES"]}. No prose, tools or markup.
+            """
+        self.init(
+            query: ModelQuery(
+                instruction: instruction, payload: String(decoding: payload, as: UTF8.self), maxOutputTokens: 1024),
+            choices: choices, goal: goal, fields: fields)
+    }
+
+    /// There is one legal key and the only legal values are the offered ASCII aliases.
+    /// Check the canonical shape as well as decoding, so duplicate keys, escaped names,
+    /// stray fields and tool invocations can never be silently accepted by Codable.
+    func selected(by text: String) throws -> [Choice] {
+        struct Picks: Codable { let picks: [String] }
+        guard text.utf8.count <= 16 * 1024 else { throw RemoteModelError.tooLarge }
+        let compact = text.utf8.filter { ![9, 10, 13, 32].contains($0) }
+        guard compact.count <= 128, compact.filter({ $0 == 91 }).count == 1,
+            let selection = try? JSONDecoder().decode(Picks.self, from: Data(text.utf8)),
+            (1...3).contains(selection.picks.count), Set(selection.picks).count == selection.picks.count,
+            let encoded = try? JSONEncoder().encode(selection), encoded.elementsEqual(compact)
+        else { throw RemoteModelError.invalidReply }
+        if goal == nil {
+            guard selection.picks == ["ready"] else { throw RemoteModelError.invalidReply }
+            return []
+        }
+        return try selection.picks.map { id in
+            guard let choice = choices.first(where: { $0.id == id }) else { throw RemoteModelError.invalidReply }
+            return choice
+        }
+    }
+}

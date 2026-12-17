@@ -113,6 +113,10 @@ struct ContentView: View {
                 nativeTabView
             }
         }
+        .onChange(of: hidden) {
+            if hidden { session.models.clear() }
+        }
+        .onChange(of: selectedTab) { session.models.clear() }
         .task(id: reviewRequest) {
             guard !Task.isCancelled else { return }
             guard let request = reviewRequest else {

@@ -122,4 +122,59 @@ actor ModelVault {
         inFlight?.task.cancel()
         return result
     }
+
+    /// The device meter is shared across profiles. Uncertain attempts stay
+    /// counted, even across a process restart, an edit, or a backup restore.
+    func exchange(
+        _ consent: ModelConsent, via transport: any ModelTransport,
+        validate: @MainActor @Sendable () throws -> Void
+    ) async throws -> ModelResult {
+        let item = try await consent.consume()
+        try await validate()
+        guard inFlight == nil else { throw RemoteModelError.busy }
+        let now = Date()
+        var records = try load(at: now)
+        guard item.version == records.version,
+            let credential = records.credentials.first(where: { $0.id == item.profile.id }),
+            try credential.profile == item.profile
+        else { throw RemoteModelError.changed }
+        if case .ledger(_, let binding) = item.purpose {
+            guard let allowed = records.permission, allowed.binding == binding,
+                allowed.profileID == item.profile.id, allowed.fields.valid, item.prompt.fields.valid,
+                item.prompt.fields.isSubset(of: allowed.fields)
+            else { throw RemoteModelError.privacy }
+        }
+        let request = try ModelCodec.request(
+            endpoint: item.profile.endpoint, key: credential.key, query: item.prompt.query)
+        try Task.checkCancellation()
+        try records.month.reserve(at: now)
+        try store(records)
+        let period = records.month.period
+        // The protected write can block. Recheck the foreground scope immediately
+        // before transfer and discard a ticket revoked while waiting.
+        try await validate()
+        guard inFlight == nil, try load(at: Date()).version == item.version else { throw RemoteModelError.changed }
+        try Task.checkCancellation()
+        let task = Task {
+            try Task.checkCancellation()
+            return try await transport.send(request)
+        }
+        inFlight = (item.id, task)
+        defer { inFlight = nil }
+        let data = try await withTaskCancellationHandler {
+            try await task.value
+        } onCancel: {
+            task.cancel()
+        }
+        let answer = try ModelCodec.decode(data, wire: item.profile.endpoint.wire)
+        var latest = try load(at: Date())
+        if let usage = answer.usage, latest.month.period == period {
+            try latest.month.settle(usage)
+            try store(latest)
+        }
+        try Task.checkCancellation()
+        guard item.version == latest.version, !task.isCancelled else { throw RemoteModelError.changed }
+        try await validate()
+        return try ModelResult(choices: item.prompt.selected(by: answer.text), usage: answer.usage)
+    }
 }

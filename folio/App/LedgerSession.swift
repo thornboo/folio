@@ -25,6 +25,7 @@ final class LedgerSession {
     private let practice: AgentDemo?
     let preferences: UserDefaults
     let agent = AgentSession()
+    @ObservationIgnored private(set) lazy var models = ModelSession(vault: ModelVault(ledger: file))
 
     init() {
         practice = nil
@@ -44,10 +45,13 @@ final class LedgerSession {
     }
 
     #if DEBUG
-        init(file: URL) {
+        init(file: URL, modelTransport: (any ModelTransport)? = nil) {
             practice = nil
             self.file = file
             preferences = UserDefaults(suiteName: "folio.tests.\(UUID().uuidString)") ?? .standard
+            if let modelTransport {
+                models = ModelSession(vault: ModelVault(ledger: file), transport: modelTransport)
+            }
         }
     #endif
 
@@ -124,6 +128,7 @@ final class LedgerSession {
     }
 
     private func publish(_ data: LedgerSnapshot) {
+        models.clear()
         agent.clear()
         // Establish the baseline before the first import. An unavailable device
         // cache must never prevent opening or saving the user's ledger.
@@ -222,6 +227,7 @@ final class LedgerSession {
     }
 
     private func runRestore(_ work: @Sendable @escaping () async throws -> Void) async throws {
+        models.clear(forgetSettings: true)
         agent.clear()
         try AgentWorkspace.invalidate(beside: file)
         workspace = nil
@@ -232,6 +238,7 @@ final class LedgerSession {
     }
 
     private func beginWrite() -> UUID {
+        models.clear()
         generation = UUID()
         loading = false
         saving = true
@@ -239,6 +246,7 @@ final class LedgerSession {
     }
 
     func lock() {
+        models.clear(forgetSettings: true)
         agentApproval?.invalidate()
         agentApproval = nil
         restoration?.cancel()
@@ -255,6 +263,7 @@ final class LedgerSession {
     }
 
     private func showFailure(_ error: Error) {
+        models.clear(forgetSettings: true)
         agent.clear()
         store = nil
         canRecover = false
