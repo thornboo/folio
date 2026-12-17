@@ -47,6 +47,13 @@ struct FinancialAnalysis: Sendable {
         if spending?.frequentGroup != nil { result.append(.repeatedSmall) }
         return result
     }
+
+    /// Only the initial preview proposes all topics. Returning to an updated
+    /// report must not opt back into any topic, even when all prior choices vanished.
+    func previewSelection(retaining previous: Set<FinancialSignal>?) -> Set<FinancialSignal> {
+        let available = Set(signals)
+        return previous?.intersection(available) ?? available
+    }
 }
 
 extension AgentCoordinator {

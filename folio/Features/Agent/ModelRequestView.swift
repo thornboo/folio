@@ -102,6 +102,16 @@ struct ModelRequestView: View {
                     description: Text(mode == .analysis ? "可排序的提醒不足两项。本次没有发送请求。" : "没有待核对记录或近期小额消费。本次没有发送请求。"))
             } else if let owner, let preview = session.preview, preview.id == owner, let settings = session.settings {
                 disclosure(preview, settings)
+            } else if mode == .analysis, selection?.isEmpty == true, let report = ledger.currentAnalysis {
+                List {
+                    Section {
+                        Text("尚未选中提醒。请重新勾选本次要分享的类型，再核对发送内容。")
+                            .accessibilityIdentifier("models.noSelection")
+                    }
+                    .listRowBackground(FolioTheme.card)
+                    signalToggles(report)
+                }
+                .scrollContentBackground(.hidden)
             } else {
                 ProgressView("正在准备本机预览")
             }
@@ -254,7 +264,6 @@ struct ModelRequestView: View {
                             rebuild()
                         })
                 )
-                .disabled(selected && selection?.count == 1)
                 .accessibilityIdentifier("models.signal.\(signal.rawValue)")
             }
         } header: {
@@ -288,12 +297,7 @@ struct ModelRequestView: View {
                     needsPermission = true
                     return
                 }
-                let available = Set(report.signals)
-                selection = selection?.intersection(available) ?? available
-                guard selection?.isEmpty == false else {
-                    noItems = true
-                    return
-                }
+                selection = report.previewSelection(retaining: selection)
             } else if mode == .personal {
                 guard let binding = ledger.modelBinding, let settings = session.settings,
                     settings.active(in: binding) != nil, let grant = settings.permission
@@ -322,7 +326,13 @@ struct ModelRequestView: View {
             switch mode {
             case .connection(let id): try session.prepareCheck(id, example: false)
             case .example(let id): try session.prepareCheck(id, example: true)
-            case .analysis: try session.prepareAnalysis(in: ledger, signals: selection ?? [])
+            case .analysis:
+                guard let selection, !selection.isEmpty else {
+                    session.discard(owner)
+                    owner = nil
+                    return
+                }
+                try session.prepareAnalysis(in: ledger, signals: selection)
             case .personal:
                 if case .ready(_, let report) = ledger.agent.state, report.findings.isEmpty,
                     report.small.entries.isEmpty
