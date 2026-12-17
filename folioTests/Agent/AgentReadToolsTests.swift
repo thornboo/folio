@@ -4,6 +4,54 @@ import Testing
 @testable import folio
 
 struct AgentReadToolsTests {
+    @Test func dateOnlyBankIncomeCannotBeCreditedAgainAsAWalletRefund() async throws {
+        try await AgentTestLedger.withLedger { store, _ in
+            try await AgentTestLedger.load([AgentTestLedger.lunch, AgentTestLedger.refund], into: store)
+            try await AgentTestLedger.load(
+                ["2025-01-02,银行入账,收入,8.50,工资卡,成功,BANK001"], into: store, source: .bank)
+            let before = try await store.snapshot()
+            let income = try #require(before.imports.pending.first { $0.source == .bank })
+            let wallet = try #require(before.imports.pending.first { $0.reason == .refund })
+            let account = try #require(before.accounts.first)
+            let original = try #require(before.entries.first)
+            #expect(income.line.dateOnly)
+            try await store.resolveImport(income, as: .record(.income, account: account.id, category: nil))
+            let funded = try await store.snapshot()
+            #expect(AgentReadTools(snapshot: funded).candidates(for: wallet).kind == .possibleReturn)
+            await #expect(throws: ImportError.possibleReturn) {
+                try await store.resolveImport(wallet, as: .refund(expense: original.id))
+            }
+            #expect(try await store.snapshot().cashFen == funded.cashFen)
+        }
+    }
+
+    @Test func eitherOrderOfBankAndWalletImportsRetainsTheWalletRefund() async throws {
+        for bankFirst in [true, false] {
+            try await AgentTestLedger.withLedger { store, _ in
+                let bank = AgentTestLedger.lunch.replacingOccurrences(of: "WX001", with: "BANK01")
+                if bankFirst { try await AgentTestLedger.load([bank], into: store, source: .bank) }
+                try await AgentTestLedger.load([AgentTestLedger.lunch, AgentTestLedger.refund], into: store)
+                if !bankFirst { try await AgentTestLedger.load([bank], into: store, source: .bank) }
+                let data = try await store.snapshot()
+                let event = try #require(data.imports.pending.first { $0.reason == .refund })
+                #expect(data.entries.count == 1 && data.imports.pending.count == 1)
+                #expect(AgentReadTools(snapshot: data).candidates(for: event).kind == .refund)
+            }
+        }
+    }
+
+    @Test func repeatedExternalOrderAcrossWalletScopesCannotOfferALink() async throws {
+        try await AgentTestLedger.withLedger { store, _ in
+            let bank = AgentTestLedger.lunch.replacingOccurrences(of: "WX001", with: "BANK-01")
+            try await AgentTestLedger.load([AgentTestLedger.lunch], into: store, alias: "个人")
+            try await AgentTestLedger.load([bank], into: store, source: .bank)
+            try await AgentTestLedger.load([AgentTestLedger.lunch], into: store, alias: "工作")
+            let data = try await store.snapshot()
+            let conflict = try #require(data.imports.pending.first)
+            #expect(AgentReadTools(snapshot: data).candidates(for: conflict).transactionID == nil)
+        }
+    }
+
     @Test func bankReceiptWithOtherSamePriceSpendingOnlyPointsToTheVerifiedMerchant() async throws {
         try await AgentTestLedger.withLedger { store, _ in
             try await AgentTestLedger.load([AgentTestLedger.lunch], into: store)

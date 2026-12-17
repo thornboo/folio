@@ -73,7 +73,15 @@ extension ImportEvidence {
             {
                 return false
             }
-            if line.dateOnly { return entry.businessDay == line.day }
+            // A date-only bank credit has no reliable minute to compare. Treat
+            // same-day cash as a possible return even when the wallet has a time.
+            if line.dateOnly
+                || linked[entry.id]?.contains(where: {
+                    $0.source == .bank && !$0.undone && $0.state == "accepted" && $0.line.dateOnly
+                }) == true
+            {
+                return entry.businessDay == line.day
+            }
             return abs(entry.occurredAt.timeIntervalSince(line.date)) <= 120
         }
     }

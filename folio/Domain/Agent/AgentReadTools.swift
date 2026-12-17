@@ -80,6 +80,15 @@ struct AgentReadTools: Sendable {
         purchases = byMerchant
         incoming = returns
         sharedExpenses = shared
+        // An order visible in more than one provider scope, or a revision with
+        // the same external number, needs the original manual review flow.
+        let allEvidence = snapshot.imports.pending + snapshot.imports.linked.values.flatMap { $0 }
+        let identities = Dictionary(grouping: allEvidence.filter { $0.line.externalID != nil && !$0.undone }) {
+            OrderKey(source: $0.source, external: $0.line.externalID, refund: $0.line.kind == .refund)
+        }
+        for group in identities.values where group.count > 1 {
+            contested.formUnion(group.map(\.id))
+        }
         // A single purchase can support several genuine partial refunds, but it
         // cannot cover more than its remaining amount or two competing links.
         var links = [String: [String]]()
@@ -133,6 +142,12 @@ struct AgentReadTools: Sendable {
         return match(event)
     }
 
+    private struct OrderKey: Hashable {
+        let source: StatementSource
+        let external: String?
+        let refund: Bool
+    }
+
     private func match(_ event: ImportEvidence) -> AgentFinding {
         func result(_ kind: AgentFinding.Kind, _ target: String? = nil) -> AgentFinding {
             AgentFinding(eventID: event.id, kind: kind, transactionID: target)
@@ -156,6 +171,8 @@ struct AgentReadTools: Sendable {
             guard
                 links.contains(where: {
                     !$0.undone && $0.state == "accepted" && $0.line.kind.ordinary == .expense
+                        && !contested.contains($0.id) && $0.conflictsWith == nil && (refund || $0.createdEntry)
+                        && $0.line.direction == .outgoing && $0.line.date <= now
                         && $0.line.externalID != nil && !$0.line.dateOnly && $0.line.merchant == line.merchant
                         && $0.accountID == account && $0.line.amountFen == entry.amountFen
                         && (refund
