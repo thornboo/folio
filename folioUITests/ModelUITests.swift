@@ -89,10 +89,17 @@ final class ModelUITests: LedgerAppTests {
             XCTAssertFalse(save.isEnabled)
         }
         input("test-only", in: app.secureTextFields["models.key"])
+        // With a compact keyboard viewport the Form lazily unloads its first section.
+        let picker = app.buttons["models.protocol"].firstMatch
+        if !picker.exists || !picker.isHittable {
+            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.38))
+            let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.86))
+            start.press(forDuration: 0.1, thenDragTo: end)
+        }
         XCTAssertTrue(save.isEnabled)
-        tap(app.buttons["models.protocol"].firstMatch)
+        tap(picker)
         tap(app.buttons["OpenAI 兼容 · Chat Completions"].firstMatch)
-        expectText("https://generativelanguage.googleapis.com/v1beta/chat/completions", for: destination)
+        expectText("https://generativelanguage.googleapis.com/v1beta/chat/completions", for: show(destination, app))
         XCTAssertFalse(save.isEnabled)
     }
 
