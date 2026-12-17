@@ -2,6 +2,12 @@ import Foundation
 
 /// Proof of one still-current human choice, never inferred from a lock bit.
 struct CategoryChoice: Hashable, Sendable {
+    /// A choice can regain eligibility later without becoming a new user action.
+    struct History: Sendable {
+        let selections: [CategoryChoice: Int64]
+        let recordedThrough: Int64
+    }
+
     let transactionID: String
     let postingID: String
     let operationID: String
@@ -27,6 +33,7 @@ struct RuleSuggestion: Identifiable, Equatable, Sendable {
     let examples: [Example]
     let evidenceID: String
     let newestChoice: Int64
+    let recordedThrough: Int64
 
     var id: String { source.id }
 }
@@ -34,7 +41,8 @@ struct RuleSuggestion: Identifiable, Equatable, Sendable {
 extension RuleBook {
     /// Consider only exact scopes that have never had a rule, even a paused
     /// or expired one. One conflicting explicit choice suspends the suggestion.
-    func suggestions(from choices: [CategoryChoice: Int64], preferencesID: UUID) -> [RuleSuggestion] {
+    func suggestions(from history: CategoryChoice.History, preferencesID: UUID) -> [RuleSuggestion] {
+        let choices = history.selections
         guard trusted, choices.count >= RuleSuggestion.minimum else { return [] }
         let reserved = Set(versions.map(\.source.id))
         let available = Dictionary(uniqueKeysWithValues: categories.map { ($0.id, $0) })
@@ -74,7 +82,7 @@ extension RuleBook {
                 RuleSuggestion(
                     scope: scope, preferencesID: preferencesID, source: source, category: category,
                     count: seen.count, examples: samples, evidenceID: StatementValues.digest([id] + proof),
-                    newestChoice: newest))
+                    newestChoice: newest, recordedThrough: history.recordedThrough))
         }
         return result.sorted {
             if $0.count != $1.count { return $0.count > $1.count }

@@ -301,6 +301,47 @@ struct RuleSuggestionTests {
         #expect(f.habits.suggestions.first?.count == 4)
     }
 
+    @Test func undoingARefundDoesNotTurnAnOldChoiceIntoANewReminder() async throws {
+        let f = try await RulesFixture()
+        defer { f.finish() }
+        try await f.choose([10, 11, 12])
+        try await f.choose([13])
+        try await f.post(["2025-01-04 15:00:00,云朵小铺,收入,1.20,工资卡,退款成功,LATEST-REFUND"])
+        let event = try #require(try f.data.imports.pending.first)
+        let purchase = try #require(try f.data.entries.first { $0.amountFen == 1320 })
+        try await f.ledger.save { try await $0.resolveImport(event, as: .refund(expense: purchase.id)) }
+        let refund = try #require(try f.data.entries.first { $0.kind == .refund })
+        try await f.learn()
+        let hint = try #require(f.habits.suggestions.first)
+        #expect(hint.count == 3)
+        try await f.habits.change(.later(hint), in: f.ledger)
+        try await f.ledger.save { _ = try await $0.reverse(transactionID: refund.id) }
+        await f.habits.refresh(in: f.ledger)
+        #expect(try f.data.entries.first { $0.id == purchase.id }?.refundedFen == 0)
+        #expect(f.habits.suggestions.isEmpty)
+        try await f.choose([14])
+        await f.habits.refresh(in: f.ledger)
+        #expect(f.habits.suggestions.first?.count == 5)
+    }
+
+    @Test func anAlreadyRecordedFuturePurchaseIsNotANewChoiceWhenItsDateArrives() async throws {
+        let f = try await RulesFixture()
+        defer { f.finish() }
+        try await f.choose([10, 11, 12])
+        try await f.choose([13])
+        try f.setTime("2025-01-03 11:00:12")
+        try await f.learn()
+        let hint = try #require(f.habits.suggestions.first)
+        #expect(hint.count == 3)
+        try await f.habits.change(.later(hint), in: f.ledger)
+        try f.setTime("2025-01-03 11:00:14")
+        await f.habits.refresh(in: f.ledger)
+        #expect(f.habits.suggestions.isEmpty)
+        try await f.choose([14])
+        await f.habits.refresh(in: f.ledger)
+        #expect(f.habits.suggestions.first?.count == 5)
+    }
+
     @Test func oldSuggestionsCannotSurviveOptOutMaskOrNewPermission() async throws {
         let f = try await RulesFixture()
         defer { f.finish() }

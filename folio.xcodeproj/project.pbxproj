@@ -349,6 +349,7 @@
 		5FB8F8E7171E0318EC8CF000 /* BackupCipher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupCipher.swift; sourceTree = "<group>"; };
 		62566F8A5BBC1853D7587C2D /* HabitPreferences.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HabitPreferences.swift; sourceTree = "<group>"; };
 		62971AD2EE845A7E637B8D6E /* SmallSpending.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SmallSpending.swift; sourceTree = "<group>"; };
+		62C8AF39DA581B09AD0DF401 /* agent-habits.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "agent-habits.md"; sourceTree = "<group>"; };
 		62EC4EE4C2291CED51BFDAD8 /* LedgerCommands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LedgerCommands.swift; sourceTree = "<group>"; };
 		630DEBB5A01B17D2F0D62D4A /* LedgerEditors.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LedgerEditors.swift; sourceTree = "<group>"; };
 		63A7F6C934E91767BFC573F5 /* AgentCoordinatorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentCoordinatorTests.swift; sourceTree = "<group>"; };
@@ -704,6 +705,7 @@
 			isa = PBXGroup;
 			children = (
 				4DD4E7FD01EF2987BF07F175 /* agent-actions.md */,
+				62C8AF39DA581B09AD0DF401 /* agent-habits.md */,
 				A56F23EC76BCD01DA5FDED09 /* agent-providers.md */,
 				6FA6616EED968EDE769EAEAF /* agent-rules.md */,
 				1F41374FBA69B892CE55AA7F /* agent-storage.md */,

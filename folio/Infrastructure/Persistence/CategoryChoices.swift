@@ -6,7 +6,7 @@ extension CategoryChoice {
     /// picker choice with its receipt. A bulk "select suggestions" is none of these.
     /// The operation order belongs to this binding. Unlike the purchase date it
     /// also advances for a correction or the late import of an older purchase.
-    static func current(in db: Database, now: Int64) throws -> [Self: Int64] {
+    static func current(in db: Database, now: Int64) throws -> History {
         let rows = try Row.fetchAll(
             db,
             sql: """
@@ -34,11 +34,15 @@ extension CategoryChoice {
                   )
                 """,
             arguments: [now - RuleSuggestion.window, now])
-        return rows.reduce(into: [:]) { result, row in
+        let selections = rows.reduce(into: [Self: Int64]()) { result, row in
             let choice = Self(
                 transactionID: row["id"], postingID: row["posting_id"], operationID: row["operation_id"],
                 categoryID: row["category_id"])
             result[choice] = row["ordinal"]
         }
+        // Read in the same transaction. Exclude every pre-existing operation
+        // from a later reminder, including choices currently hidden by a refund.
+        let latest = try Int64.fetchOne(db, sql: "SELECT max(rowid) FROM operations") ?? 0
+        return History(selections: selections, recordedThrough: latest)
     }
 }

@@ -6,7 +6,9 @@
 
 [第五阶段](agent-habits.md)沿用两套现行结构。批量分类里的逐笔菜单选择随同一笔确认写入分类意图，使用现有变更日志的 chosen_category_id 字段，关联回执和目标分类。直接勾选、批量接受建议和旧版回执没有这个标志。撤销后取当前分录指向的操作重新核验。账本内不增加习惯表。
 
-设备工作区另有 [ClassificationPreferences](../../folio/Infrastructure/Agent/HabitPreferences.swift) 文件，使用完整文件保护并排除在系统备份之外。它保存开关、绑定和偏好版本，以及仅在忽略时使用的来源摘要和操作顺序。顺序只在该设备绑定内比较，撤回和过期不会触发新提醒。商户名、分类、金额和个人资料不写入该文件。后台和锁定时清空内存中的建议，换库后不继承学习开关。
+设备工作区另有 [ClassificationPreferences](../../folio/Infrastructure/Agent/HabitPreferences.swift) 文件，使用完整文件保护并排除在系统备份之外。它保存开关、绑定和偏好版本，以及仅在忽略时使用的来源摘要和操作顺序。商户名、分类、金额和个人资料不写入该文件。后台和锁定时清空内存中的建议，换库后不继承学习开关。
+
+选择「下次手动分类后提醒」时，保存本次统计所见的账本最新操作序号。只有同来源的有效手选序号大于它时才重新提示。撤销退款、旧账到达记录日期或其他来源发生新操作都不算新的手选。操作顺序只在当前设备和账本绑定内比较。
 
 [第七份账本迁移](../../folio/Infrastructure/Persistence/Migrations/007_agent_receipts.sql)在 v6 上增加 `agent_receipts`。每一行对应一个用户确认的分类、关联或退款请求。组 ID、组内次序、数量、摘要及来源证据与账本事实一起提交。`v_agent_receipt_provenance` 和 `v_agent_receipt_audit` 用于核验实际操作、分录、来源和操作日志。撤销追加新操作和日志，原回执保留。账本备份包含这些记录，恢复时[验证](../../folio/Infrastructure/Backup/BackupValidation.swift)它们之间的关系。
 

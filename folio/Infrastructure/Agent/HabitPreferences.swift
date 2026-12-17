@@ -1,7 +1,7 @@
 import Foundation
 
 /// The ledger contains the original choices. This device file contains only
-/// consent, opaque source tokens and a local choice counter for snoozes.
+/// consent, opaque source tokens and a local operation counter for snoozes.
 struct HabitPreferences: Codable, Equatable, Sendable {
     enum Change {
         case learning(Bool)
@@ -52,7 +52,7 @@ struct HabitPreferences: Codable, Equatable, Sendable {
             next.enabled = enabled
         case .later(let suggestion):
             guard permits(suggestion) else { throw AgentFailure.stale }
-            next.dismissed[subject(suggestion)] = suggestion.newestChoice
+            next.dismissed[subject(suggestion)] = suggestion.recordedThrough
         case .mute(let suggestion):
             guard permits(suggestion) else { throw AgentFailure.stale }
             let key = subject(suggestion)

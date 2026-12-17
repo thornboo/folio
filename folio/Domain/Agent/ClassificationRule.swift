@@ -123,12 +123,12 @@ struct RuleBook: Sendable {
     /// The restricted book never leaves this method or reaches a rule preview.
     static func suggestions(
         in snapshot: LedgerSnapshot, scope: RuleScope, versions: [RuleVersion], now: Int64,
-        choices: [CategoryChoice: Int64], preferencesID: UUID
+        choices: CategoryChoice.History, preferencesID: UUID
     ) -> [RuleSuggestion] {
-        guard choices.count >= RuleSuggestion.minimum else { return [] }
+        guard choices.selections.count >= RuleSuggestion.minimum else { return [] }
         let book = RuleBook(
             snapshot: snapshot, scope: scope, versions: versions, now: now, trusted: true,
-            choiceIDs: Set(choices.keys.map(\.transactionID)))
+            choiceIDs: Set(choices.selections.keys.map(\.transactionID)))
         return book.suggestions(from: choices, preferencesID: preferencesID)
     }
 
