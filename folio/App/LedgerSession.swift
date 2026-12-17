@@ -20,11 +20,14 @@ final class LedgerSession {
     private var store: LedgerStore?
     private var generation = UUID()
     @ObservationIgnored private var workspace: AgentWorkspace?
+    @ObservationIgnored var agentApproval: AgentApproval?
     private let file: URL
+    private let practice: AgentDemo?
     let preferences: UserDefaults
     let agent = AgentSession()
 
     init() {
+        practice = nil
         #if DEBUG
             let environment = ProcessInfo.processInfo.environment
             let fixtureID = environment["FOLIO_TEST_LEDGER"].flatMap(UUID.init(uuidString:))
@@ -42,10 +45,17 @@ final class LedgerSession {
 
     #if DEBUG
         init(file: URL) {
+            practice = nil
             self.file = file
             preferences = UserDefaults(suiteName: "folio.tests.\(UUID().uuidString)") ?? .standard
         }
     #endif
+
+    init(practice: AgentDemo, preferences: UserDefaults) {
+        self.practice = practice
+        file = practice.file
+        self.preferences = preferences
+    }
 
     func load() async {
         if let restoration { _ = await restoration.result }
@@ -66,7 +76,7 @@ final class LedgerSession {
                 let active = try await LedgerLocation(primary: file).activeFile()
                 db = try await LedgerStore.open(at: active)
             }
-            let data = try await db.snapshot()
+            let data = try await db.snapshot(on: practice?.day ?? Date())
             guard token == generation else { return }
             canRecover = false
             store = db
@@ -93,7 +103,7 @@ final class LedgerSession {
         try await action(store)
         // The commit succeeded. A read failure must never invite the user to post it again.
         do {
-            let data = try await store.snapshot()
+            let data = try await store.snapshot(on: practice?.day ?? Date())
             guard generation == token else { return }
             publish(data)
         } catch {
@@ -121,6 +131,29 @@ final class LedgerSession {
         }
         guard let workspace else { throw AgentFailure.invalidCheckpoint }
         return workspace
+    }
+
+    func actionBook() async throws -> AgentActionBook {
+        guard case .ready(let snapshot) = state, let store else { throw AgentFailure.stale }
+        let workspace = try reviewWorkspace(for: snapshot.revision)
+        let device = try await AgentTaskStore.open(workspace)
+        defer { try? device.close() }
+        let recovered = try await store.reconcileAgentSteps(device)
+        let book = try await store.actionBook(for: snapshot, binding: workspace.binding, recovered: recovered)
+        try Task.checkCancellation()
+        _ = try verifyActionScope(revision: snapshot.revision, binding: workspace.binding)
+        return book
+    }
+
+    func verifyActionScope(revision: UUID, binding: UUID) throws -> AgentWorkspace {
+        let local = try reviewWorkspace(for: revision)
+        guard local.binding == binding, case .ready(let data) = state else { throw AgentFailure.stale }
+        let current = try AgentWorkspace.current(beside: file, existing: data.imports.batches)
+        guard local == current else {
+            workspace = nil
+            throw AgentFailure.stale
+        }
+        return local
     }
 
     struct Review: Identifiable, Sendable {
@@ -195,6 +228,8 @@ final class LedgerSession {
     }
 
     func lock() {
+        agentApproval?.invalidate()
+        agentApproval = nil
         restoration?.cancel()
         agent.clear()
         workspace = nil

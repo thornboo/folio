@@ -88,7 +88,7 @@ struct AgentCoordinatorTests {
         _ = try await AgentCoordinator.simulate(
             .init(amountFen: 999_999, payment: .account(account.id)), in: snapshot, using: spy)
         let calls = await spy.calls
-        #expect(Set(calls.map(\.tool)) == Set(AgentTool.allCases))
+        #expect(Set(calls.map(\.tool)) == [.summary, .candidates, .small, .available, .simulate])
         #expect(Set(calls.map(\.alias)).count == calls.count)
         #expect(await spy.observed.contains(.finding(.refund)))
         #expect(report.findings.filter { $0.kind == .refund }.count == 1)

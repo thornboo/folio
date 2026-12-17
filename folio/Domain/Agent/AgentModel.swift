@@ -1,7 +1,7 @@
 import Foundation
 
 enum AgentFailure: Error, Equatable {
-    case invalidRequest, invalidCheckpoint, stale, busy, cancelled, failed
+    case invalidRequest, invalidCheckpoint, stale, busy, cancelled, failed, verifying
 }
 
 enum AgentTool: String, Sendable, CaseIterable {
@@ -10,6 +10,8 @@ enum AgentTool: String, Sendable, CaseIterable {
     case small = "spending.small"
     case available = "plan.available"
     case simulate = "plan.simulate"
+    case proposeCategory = "category.propose"
+    case proposeReview = "review.propose"
 }
 
 /// The model sees a one-use alias, never a transaction ID, merchant, amount or account.
@@ -30,6 +32,7 @@ struct AgentTurn: Sendable {
         case small(count: Int)
         case available(Bool)
         case simulated
+        case categorySelection(count: Int)
     }
 
     let offers: [AgentCall]
@@ -62,6 +65,10 @@ struct SimulatedAgentModel: AgentModel {
             }
         case .summary(let pending) where turn.observations.count <= pending:
             tool = .candidates
+        case .categorySelection(let count) where (1...20).contains(count):
+            tool = .proposeCategory
+        case .finding(.link), .finding(.refund):
+            tool = .proposeReview
         case .available:
             tool = .small
         default:
