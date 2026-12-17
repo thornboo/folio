@@ -139,11 +139,13 @@ final class LedgerSession {
         return try await store.queue.read { db in
             try Task.checkCancellation()
             let registry = try RuleRegistry(db, now: time.seconds)
-            let book = registry.book(snapshot, scope: scope, clockValid: time.reliable)
-            guard book.trusted else { throw AgentFailure.stale }
+            guard time.reliable, time.seconds >= registry.lastAction else { throw AgentFailure.stale }
             let choices = try CategoryChoice.current(in: db, now: time.seconds)
             try Task.checkCancellation()
-            return book.suggestions(from: choices, preferencesID: preferences.version).filter(preferences.permits)
+            return RuleBook.suggestions(
+                in: snapshot, scope: scope, versions: registry.versions, now: time.seconds,
+                choices: choices, preferencesID: preferences.version
+            ).filter(preferences.permits)
         }
     }
 

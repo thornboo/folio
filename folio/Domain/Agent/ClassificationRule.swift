@@ -116,6 +116,26 @@ struct RuleBook: Sendable {
     private let examples: [String: [LedgerEntry]]
 
     init(snapshot: LedgerSnapshot, scope: RuleScope, versions: [RuleVersion], now: Int64, trusted: Bool) {
+        self.init(snapshot: snapshot, scope: scope, versions: versions, now: now, trusted: trusted, choiceIDs: nil)
+    }
+
+    /// A foreground refresh only needs merchants backed by a current choice.
+    /// The restricted book never leaves this method or reaches a rule preview.
+    static func suggestions(
+        in snapshot: LedgerSnapshot, scope: RuleScope, versions: [RuleVersion], now: Int64,
+        choices: [CategoryChoice: Int64], preferencesID: UUID
+    ) -> [RuleSuggestion] {
+        guard choices.count >= RuleSuggestion.minimum else { return [] }
+        let book = RuleBook(
+            snapshot: snapshot, scope: scope, versions: versions, now: now, trusted: true,
+            choiceIDs: Set(choices.keys.map(\.transactionID)))
+        return book.suggestions(from: choices, preferencesID: preferencesID)
+    }
+
+    private init(
+        snapshot: LedgerSnapshot, scope: RuleScope, versions: [RuleVersion], now: Int64,
+        trusted: Bool, choiceIDs: Set<String>?
+    ) {
         self.scope = scope
         self.versions = versions
         self.categories = snapshot.expenseCategories
@@ -124,15 +144,17 @@ struct RuleBook: Sendable {
         var collected: [RuleSource] = []
         var examples = [String: [LedgerEntry]]()
         let accounts = Set(snapshot.accounts.map(\.id) + snapshot.creditAccounts.map(\.id))
-        for entry in snapshot.entries where accounts.contains(entry.draft.accountID) {
-            guard let source = RuleSource.observed(entry, in: snapshot.imports) else { continue }
+        for entry in snapshot.entries {
+            guard choiceIDs?.contains(entry.id) != false, accounts.contains(entry.draft.accountID),
+                let source = RuleSource.observed(entry, in: snapshot.imports)
+            else { continue }
             let key = source.id
             if examples[key] == nil { collected.append(source) }
             examples[key, default: []].append(entry)
         }
         // A previously confirmed scope remains editable after its original import is undone.
-        for version in versions where accounts.contains(version.source.accountID) && examples[version.source.id] == nil
-        {
+        for version in versions
+        where choiceIDs == nil && accounts.contains(version.source.accountID) && examples[version.source.id] == nil {
             collected.append(version.source)
         }
         self.sources = collected

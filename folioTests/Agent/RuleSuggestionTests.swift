@@ -368,6 +368,28 @@ struct RuleSuggestionTests {
         #expect(try await f.ledger.ruleBook().versions.isEmpty)
     }
 
+    @Test func aRecentHabitLeavesOlderChoicesAndUnclassifiedHistoryInTheTrial() async throws {
+        let f = try await RulesFixture()
+        defer { f.finish() }
+        try await f.choose([10, 11, 12], "餐饮")
+        try f.setTime("2025-05-05 12:00:00")
+        let recent = (1...3).map {
+            f.bill("SPRING-\($0)", "\($0).00", at: "2025-05-01 12:00:0\($0)")
+        }
+        let options = ImportOptions(categories: [2: "出差", 3: "出差", 4: "出差"])
+        try await f.ledger.commitImport(f.preview(recent, options: options))
+        try await f.learn()
+        let hint = try #require(f.habits.suggestions.first)
+        #expect(hint.category.id == "trip" && hint.count == 3)
+        #expect(hint.examples.map(\.amountFen) == [300, 200, 100])
+        let preview = try await f.proposed(hint)
+        #expect(preview.samples.count == 7 && preview.hits == 1)
+        try await f.ledger.enableRule(preview)
+        #expect(try f.data.entries.filter { $0.category == "餐饮" }.count == 3)
+        #expect(try f.data.entries.filter { $0.category == "出差" }.count == 3)
+        #expect(try f.data.entries.filter { $0.category == nil }.count == 1)
+    }
+
     @Test func previewMayChangeCategoryAndLimitsButCannotSwitchSourceOrBypassTheLedger() async throws {
         let f = try await RulesFixture()
         defer { f.finish() }
