@@ -27,6 +27,26 @@ extension FinancialSignal {
 }
 
 extension FinancialAnalysis {
+    func headline(for signal: FinancialSignal) -> String? {
+        func start(_ date: String) -> String {
+            if date == key.day { return "今天" }
+            return date.prefix(4) == key.day.prefix(4) ? String(date.suffix(5)) : date
+        }
+        switch signal {
+        case .cashGap:
+            guard let forecast, let day = forecast.firstCashGapDay else { return nil }
+            return "\(start(day))起现金不足 · 本期差 \(Yuan.format(forecast.cashGapFen))"
+        case .livingGap:
+            guard let forecast, let day = forecast.firstBudgetGapDay else { return nil }
+            return "\(start(day))起生活费不足 · 差 \(Yuan.format(forecast.budgetGapFen))"
+        case .wishGap:
+            guard let purchase, let impact = purchase.impact else { return nil }
+            let amount = impact.additionalCashGapFen > 0 ? impact.additionalCashGapFen : impact.additionalGapFen
+            return "买「\(purchase.wish.draft.name)」会新增 \(Yuan.format(amount)) 缺口"
+        default: return evidence(for: signal)
+        }
+    }
+
     func evidence(for signal: FinancialSignal) -> String? {
         switch signal {
         case .cashGap:
@@ -51,7 +71,7 @@ extension FinancialAnalysis {
             guard let purchase, let impact = purchase.impact else { return nil }
             let increase = impact.additionalCashGapFen > 0 ? impact.additionalCashGapFen : impact.additionalGapFen
             let kind = impact.additionalCashGapFen > 0 ? "现金" : "预算"
-            return "今天用现金买「\(purchase.wish.draft.name)」会新增 \(Yuan.format(increase)) \(kind)缺口"
+            return "按目标价用现金买「\(purchase.wish.draft.name)」，会新增\(kind)缺口 \(Yuan.format(increase))"
         }
     }
 }

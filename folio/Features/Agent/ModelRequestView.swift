@@ -224,7 +224,7 @@ struct ModelRequestView: View {
                 }
                 .buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
                 .accessibilityIdentifier("models.send")
-                .disabled(used >= limit || (mode == .analysis && preview.prompt.choices.count < 2))
+                .disabled(used >= limit || (mode == .analysis && !preview.prompt.canRankSignals))
             }
             .frame(maxWidth: 640)
             .padding(.horizontal, 18).padding(.vertical, 10)
@@ -252,6 +252,9 @@ struct ModelRequestView: View {
             Text("本次分享的提醒类型")
         } footer: {
             Text("至少选两项才能排序。服务商可以据此推知你的财务状况。只发送勾选的类型和随机编号，金额、笔数、日期、账户和心愿名称都留在本机。")
+            if report.signals.contains(.wishGap) {
+                Text("心愿提醒按优先心愿的目标价和现金合计计算，临时试算不会更改本次提醒。")
+            }
         }
         .listRowBackground(FolioTheme.card)
     }

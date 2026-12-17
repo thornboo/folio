@@ -31,6 +31,12 @@ struct WishDetail: View {
                             .foregroundStyle(.secondary)
                     } else {
                         actionsSection
+                        NavigationLink(value: LedgerDestination.wishImpact(wish.id)) {
+                            Label("查看购买对资金的影响", systemImage: "chart.line.downtrend.xyaxis")
+                                .font(.subheadline.weight(.semibold))
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                        }
+                        .accessibilityIdentifier("wish.impact")
                     }
                 } else if let purchase {
                     receiptCard(purchase)

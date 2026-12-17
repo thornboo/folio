@@ -151,6 +151,9 @@ struct HomeTabView: View {
                 )
 
                 alertsSection
+                FinancialAnalysisEntry(
+                    hidden: hidden, payer: snapshot.plan.gaps.first, paymentPlan: { switchTab(.plan, .budget) },
+                    open: { push(.analysis($0)) })
                 todayCard
             }
             .frame(maxWidth: 640)
@@ -172,71 +175,35 @@ struct HomeTabView: View {
 
     @ViewBuilder
     private var alertsSection: some View {
-        if !snapshot.imports.pending.isEmpty || (snapshot.plan.gaps.first != nil && !hidden) {
-            VStack(spacing: 10) {
-                if !snapshot.imports.pending.isEmpty {
-                    Button {
-                        push(.imports)
-                    } label: {
-                        HStack(spacing: 12) {
-                            FolioIconBadge(symbol: "tray.full.fill", color: FolioTheme.accent, size: 36)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("有 \(snapshot.imports.pending.count) 笔导入流水待确认")
-                                    .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(.primary)
-                                Text("核对后才会更新账户余额")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.tertiary)
-                        }
-                        .padding(14)
-                        .background(
-                            FolioTheme.accent.opacity(0.08),
-                            in: RoundedRectangle(cornerRadius: FolioRadius.control, style: .continuous)
-                        )
-                        .overlay {
-                            RoundedRectangle(cornerRadius: FolioRadius.control, style: .continuous)
-                                .strokeBorder(FolioTheme.accent.opacity(0.18), lineWidth: 1)
-                        }
+        if !snapshot.imports.pending.isEmpty {
+            Button {
+                push(.imports)
+            } label: {
+                HStack(spacing: 12) {
+                    FolioIconBadge(symbol: "tray.full.fill", color: FolioTheme.accent, size: 36)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("有 \(snapshot.imports.pending.count) 笔导入流水待确认")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.primary)
+                        Text("核对后才会更新账户余额")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("home.pending")
+                    Spacer()
+                    Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.tertiary)
                 }
-
-                if let gap = snapshot.plan.gaps.first, !hidden {
-                    Button {
-                        switchTab(.plan, .budget)
-                    } label: {
-                        HStack(spacing: 12) {
-                            FolioIconBadge(symbol: "exclamationmark.triangle.fill", color: FolioTheme.warning, size: 36)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("「\(gap.name)」余额可能不够扣款")
-                                    .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(FolioTheme.warning)
-                                Text("本期待付还差 \(Yuan.format(gap.amountFen))")
-                                    .font(.caption)
-                                    .monospacedDigit()
-                                    .foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(FolioTheme.warning)
-                        }
-                        .padding(14)
-                        .background(
-                            FolioTheme.warning.opacity(0.10),
-                            in: RoundedRectangle(cornerRadius: FolioRadius.control, style: .continuous)
-                        )
-                        .overlay {
-                            RoundedRectangle(cornerRadius: FolioRadius.control, style: .continuous)
-                                .strokeBorder(FolioTheme.warning.opacity(0.22), lineWidth: 1)
-                        }
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("home.gap")
+                .padding(14)
+                .background(
+                    FolioTheme.accent.opacity(0.08),
+                    in: RoundedRectangle(cornerRadius: FolioRadius.control, style: .continuous)
+                )
+                .overlay {
+                    RoundedRectangle(cornerRadius: FolioRadius.control, style: .continuous)
+                        .strokeBorder(FolioTheme.accent.opacity(0.18), lineWidth: 1)
                 }
             }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("home.pending")
         }
     }
 

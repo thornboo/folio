@@ -32,6 +32,11 @@
 - [CategoryChoice](../../folio/Infrastructure/Persistence/CategoryChoices.swift) 核对当前分类的操作与来源。[RuleSuggestion](../../folio/Domain/Agent/RuleSuggestion.swift) 按精确商户范围筛选证据，最近三笔只用于展示，判断冲突时考虑整个 90 天窗口。[HabitSession](../../folio/App/Agent/HabitSession.swift) 在前台按账本版本重算，[本机偏好](../../folio/Infrastructure/Agent/HabitPreferences.swift) 与设备绑定一起失效。
 - [建议卡和学习开关](../../folio/Features/Agent/HabitViews.swift) 沿用规则编辑器。启用前复查学习许可，提交事务内再读取有效证据。可运行[建议定位测试](../../folioTests/Agent/AgentFocusTests.swift)和[习惯测试](../../folioTests/Agent/RuleSuggestionTests.swift)。
 
+## 已落地的第六阶段
+
+- [财务分析](../../folio/App/Agent/FinancialAnalysis.swift)独立于文件导入，绑定快照、业务日和单笔上限。退出前台或隐藏金额后清空，晚到的结果无法替换新的分析。
+- [现金预测](../../folio/Domain/Planning/CashForecast.swift)、[小额对比](../../folio/Domain/Agent/SmallSpendingAnalysis.swift)和[心愿影响](../../folio/Domain/Wishlist/WishImpact.swift)只读同一份账本。具体日期口径、试算示例和独立授权见[第六阶段说明](agent-finance.md)。
+
 ## 后续完整方案的文件职责
 
 | 建议位置 | 负责 | 不能做 |
@@ -194,6 +199,8 @@ enum PauseReason: Sendable { case locked, stale, budget, unknownUsage, needsRevi
 | 2 · 人工确认 | 只关联证据不改余额。用户核对后记 850 分退款，余额 504850 分、净支出 5150 分、待办 2。重复确认、提交后杀进程、刷新失败均只出现一次。批量分类改一项后整个旧批失效。精确撤销后可正常撤销原导入 | 缺确认、信用退款、已退款、订单冲突、同价不同订单一律不自动合并或过账 |
 | 3 · 外部建议 | [四种协议](../../folioTests/Agent/ModelIntegrationTests.swift)、[设备密钥](../../folioTests/Agent/ModelVaultTests.swift)、[跨窗口与恢复](../../folioTests/Agent/ModelSessionTests.swift)、[前后台与预览](../../folioUITests/ModelUITests.swift) | 默认零请求，撤权、掩码、后台和旧预览无法继续，模型不能写账 |
 | 4 · 自动分类 | 单笔限额 3000 分，月累计 3000 分。先归类 1680 分，换版本后再归类 1320 分可行，1321 分不可行。撤权或超过额度后，同商户新导入的无分类记录仍为空。另测并发、跨月、撤销、旧回调、时钟回拨、手工锁、同名子类及同来源重导 | 授权失效产生 0 笔新改动，账户余额、储蓄和债务完全不变 |
+| 5 · 习惯建议 | 手选证据达到门槛后出现分类草稿，取消预览不会生成规则 | 采纳模型建议不构成手选证据 |
+| 6 · 财务分析 | 手记和导入都能预警，日期随周期更新。购买、退款、预留和信用还款口径与实际账本一致 | 未授权不外发，模型排序不改账，缺失余额或还款计划时不猜测 |
 | 后续 · 私有记忆与完整计费 | 删除会话不丢已提交回执。敏感记忆缺确认不保存。用捕获请求的假服务验字段及目标切换，输入注入、超额、伪造确认、撤权和计费未知都不能额外发送。试算与原生数字一致 | 无配置走本地路径。日志仅含有限原因码、次数和耗时，禁止正文、密钥、账户和金额 |
 | 每个可写阶段 | 旧版本升级、损坏或篡改文件、全库备份恢复及撤回、替换中断和设备库缺失。用已取消任务及相同 ID 的旧备份验证失活。复跑[现有工程回归](swift.md)以及[储蓄转存](savings.md) | 旧规则、旧请求和旧路由触发次数均为 0，历史回执可读，原有账本可独立使用 |
 

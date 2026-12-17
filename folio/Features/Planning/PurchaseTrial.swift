@@ -91,7 +91,7 @@ struct PurchaseTrial: View {
 struct PurchaseImpact: View {
     let plan: CashPlan
     let trial: CashPlan.Trial
-    var wishSavings: Int64 = 0
+    var impact: WishImpact?
 
     var body: some View {
         let after = trial.projection
@@ -117,8 +117,18 @@ struct PurchaseImpact: View {
             }
             .padding(.vertical, 5)
 
-            if wishSavings > 0 {
-                LabeledContent("动用心愿预留", value: Yuan.format(wishSavings))
+            if let impact {
+                if impact.appliedFen > 0 {
+                    LabeledContent("动用心愿预留", value: Yuan.format(impact.appliedFen))
+                }
+                if impact.releasedFen > 0 {
+                    LabeledContent("释放剩余预留", value: Yuan.format(impact.releasedFen))
+                }
+                if impact.additionalCashGapFen > 0, let day = impact.after.firstCashGapDay {
+                    warning("\(day) 起现金预计不足，本次购买新增 \(Yuan.format(impact.additionalCashGapFen)) 现金缺口。")
+                } else if impact.additionalGapFen > 0, let day = impact.after.firstBudgetGapDay {
+                    warning("\(day) 起预算预计不足，本次购买新增 \(Yuan.format(impact.additionalGapFen)) 预算缺口。")
+                }
             }
             if trial.insufficientCash { warning("超过当前可用现金余额。") }
             if trial.exceedsLimit { warning("超过该信用账户记录的可用额度。") }
@@ -130,12 +140,17 @@ struct PurchaseImpact: View {
             }
             if let due = trial.dueOn {
                 LabeledContent("预计还款日", value: due)
-                if !plan.window.includes(due) && !plan.settings.reserveFutureCredit {
-                    warning(
-                        wishSavings > 0
-                            ? "还款日在本期之后，已攒的钱会先留作还款，差额后续仍需偿还。"
-                            : "还款日在本期之后，当前未开启提前预留，下期记得留足还款金。"
-                    )
+                if !plan.window.includes(due) {
+                    if let impact {
+                        if impact.futureUnreservedFen > 0 {
+                            warning("还款日在本期之后，仍需另外准备 \(Yuan.format(impact.futureUnreservedFen))。")
+                        } else {
+                            Text("还款日在本期之后，本次价款已全额计入还款预留。")
+                                .font(.footnote).foregroundStyle(.secondary)
+                        }
+                    } else if !plan.settings.reserveFutureCredit {
+                        warning("还款日在本期之后，当前未开启提前预留，下期记得留足还款金。")
+                    }
                 }
             }
             if let previous = plan.projection {

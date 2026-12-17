@@ -169,6 +169,51 @@ final class ModelUITests: LedgerAppTests {
         XCTAssertEqual(XCTWaiter.wait(for: [change], timeout: 5), .completed)
     }
 
+    func testFinancialRankingRequiresItsOwnGrantAndNeverSendsBalances() {
+        let app = launch()
+        addAccount(app, name: "工资卡", balance: "1200")
+        openTab("tab.plan", in: app)
+        financeBill(app, name: "本月房租", amount: "1500", payer: "工资卡")
+        openTab("tab.home", in: app)
+        tap(show(app.buttons["home.analysis"], app))
+        tap(app.buttons["finance.rank"])
+        tap(app.buttons["models.configure"])
+        add(app)
+        tap(profile(app))
+        flip("models.enable", app)
+        let grant = show(app.switches["models.finance.enable"].firstMatch, app)
+        XCTAssertEqual(grant.value as? String, "0")
+        if grant.frame.maxY > app.frame.maxY - 130 { app.swipeUp() }
+        capture(app, "Q14-Grant")
+        flip("models.finance.enable", app)
+        tap(app.navigationBars.buttons.firstMatch)
+        tap(app.navigationBars.buttons.firstMatch)
+        let send = app.buttons["models.send"]
+        XCTAssertTrue(send.waitForExistence(timeout: 6))
+        XCTAssertTrue(send.isEnabled)
+        XCTAssertFalse(app.staticTexts["models.success"].exists)
+        capture(app, "Q15-Preview")
+        flip("models.signal.payerGap", app)
+        XCTAssertFalse(send.isEnabled)
+        flip("models.signal.payerGap", app)
+        tap(show(app.buttons["查看发送原文"], app))
+        let payload = show(app.staticTexts["models.payload"], app).label
+        XCTAssertTrue(payload.contains("cashGap") && payload.contains("payerGap"))
+        for item in ["count", "工资卡", "本月房租", "¥", "test-only", today] {
+            XCTAssertFalse(payload.contains(item))
+        }
+        tap(send)
+        expectText("建议优先查看", for: app.staticTexts["models.success"])
+        XCTAssertTrue(app.staticTexts["models.local.cashGap"].label.contains("¥300.00"))
+        XCTAssertTrue(app.staticTexts["models.local.payerGap"].label.contains("工资卡"))
+        XCTAssertFalse(liveRoute(app).exists)
+        capture(app, "Q16-Ranked")
+        tap(app.buttons["models.close"])
+        expectText("¥300.00", for: app.staticTexts["forecast.cash"])
+        tap(app.navigationBars.buttons.firstMatch)
+        expectCash("¥1,200.00", in: app)
+    }
+
     func testReviewStartsLocallyAndRevocationKeepsTheSavedProfile() {
         let app = launch()
         addAccount(app, name: "工资卡", balance: "5000")

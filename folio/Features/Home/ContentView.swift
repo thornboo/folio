@@ -7,6 +7,8 @@ enum LedgerDestination: Hashable {
     case wish(String)
     case imports
     case agent
+    case analysis(FinancialPage)
+    case wishImpact(String)
     case agentDemo
     case models
     case rules
@@ -133,11 +135,8 @@ struct ContentView: View {
             }
         }
         .task(id: analysisRequest) {
-            guard !Task.isCancelled else { return }
-            guard let request = analysisRequest else {
-                session.finances.clear()
-                return
-            }
+            // A single inactive window must not clear another window's report.
+            guard !Task.isCancelled, let request = analysisRequest else { return }
             await session.finances.refresh(request, in: session)
         }
         .task(id: habitRevision) {
@@ -253,6 +252,14 @@ struct ContentView: View {
             }
         case .imports:
             ImportCenter(snapshot: snapshot, hidden: $hidden)
+        case .analysis(let page):
+            AmountVisibilityGate {
+                FinancialAnalysisView(snapshot: snapshot, hidden: $hidden, page: page)
+            }
+        case .wishImpact(let id):
+            AmountVisibilityGate {
+                WishImpactView(snapshot: snapshot, wishID: id, hidden: $hidden)
+            }
         case .agent:
             AmountVisibilityGate {
                 AgentReviewView(

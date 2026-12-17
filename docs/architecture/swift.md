@@ -39,6 +39,7 @@ folio/
 │   │   │   ├── AgentFocus.swift
 │   │   │   ├── AgentProposals.swift
 │   │   │   ├── AgentSession.swift
+│   │   │   ├── FinancialAnalysis.swift
 │   │   │   ├── HabitSession.swift
 │   │   │   ├── ModelSession.swift
 │   │   │   └── RuleSession.swift
@@ -56,7 +57,8 @@ folio/
 │   │   │   ├── ModelPreferences.swift
 │   │   │   ├── ModelPrompt.swift
 │   │   │   ├── RulePhrase.swift
-│   │   │   └── RuleSuggestion.swift
+│   │   │   ├── RuleSuggestion.swift
+│   │   │   └── SmallSpendingAnalysis.swift
 │   │   ├── Import/
 │   │   │   ├── EvidenceReview.swift
 │   │   │   ├── ImportModels.swift
@@ -70,6 +72,7 @@ folio/
 │   │   │   ├── SmallSpending.swift
 │   │   │   └── Yuan.swift
 │   │   ├── Planning/
+│   │   │   ├── CashForecast.swift
 │   │   │   ├── CashPlan.swift
 │   │   │   ├── PlanningModels.swift
 │   │   │   ├── PlanningWindow.swift
@@ -79,7 +82,8 @@ folio/
 │   │   │   └── SavingsBook.swift
 │   │   └── Wishlist/
 │   │       ├── Wish.swift
-│   │       └── WishAllocation.swift
+│   │       ├── WishAllocation.swift
+│   │       └── WishImpact.swift
 │   ├── Infrastructure/
 │   │   ├── Agent/
 │   │   │   ├── AgentDemo.swift
@@ -153,12 +157,15 @@ folio/
 │   │   │   ├── AgentSuggestions.swift
 │   │   │   ├── AgentSpendingCard.swift
 │   │   │   ├── ClassificationRulesView.swift
+│   │   │   ├── FinancialAnalysisView.swift
+│   │   │   ├── FinancialLabels.swift
 │   │   │   ├── HabitViews.swift
 │   │   │   ├── ModelLabels.swift
 │   │   │   ├── ModelRequestView.swift
 │   │   │   ├── ModelResultView.swift
 │   │   │   ├── RuleConfirmation.swift
-│   │   │   └── RuleEditor.swift
+│   │   │   ├── RuleEditor.swift
+│   │   │   └── SpendingComparisonView.swift
 │   │   ├── Backup/
 │   │   │   ├── BackupCenter.swift
 │   │   │   ├── BackupExportView.swift
@@ -188,6 +195,7 @@ folio/
 │   │   │   └── StatementEditor.swift
 │   │   ├── Planning/
 │   │   │   ├── BillEditor.swift
+│   │   │   ├── CashForecastView.swift
 │   │   │   ├── PlanTabView.swift
 │   │   │   ├── PlanView.swift
 │   │   │   ├── PlanningEditor.swift
@@ -210,6 +218,7 @@ folio/
 │   │       ├── WishCheckout.swift
 │   │       ├── WishDetail.swift
 │   │       ├── WishEditor.swift
+│   │       ├── WishImpactView.swift
 │   │       ├── WishLabels.swift
 │   │       ├── WishlistView.swift
 │   │       └── WishMoneyEditor.swift
@@ -227,6 +236,7 @@ folio/
 │   │   ├── AgentSessionTests.swift
 │   │   ├── AgentTaskStoreTests.swift
 │   │   ├── AgentTestLedger.swift
+│   │   ├── FinancialAnalysisTests.swift
 │   │   ├── ModelCodecTests.swift
 │   │   ├── ModelEndpointTests.swift
 │   │   ├── ModelIntegrationTests.swift
@@ -237,7 +247,8 @@ folio/
 │   │   ├── RulePhraseTests.swift
 │   │   ├── RuleSchemaTests.swift
 │   │   ├── RuleSessionTests.swift
-│   │   └── RuleSuggestionTests.swift
+│   │   ├── RuleSuggestionTests.swift
+│   │   └── SmallSpendingAnalysisTests.swift
 │   ├── FolioTests.swift
 │   ├── SmallSpendingTests.swift
 │   ├── Backup/
@@ -256,6 +267,7 @@ folio/
 │   │   ├── StatementReaderTests.swift
 │   │   └── XLSXReaderTests.swift
 │   ├── Planning/
+│   │   ├── CashForecastTests.swift
 │   │   ├── CashPlanTests.swift
 │   │   ├── PlanningWindowTests.swift
 │   │   └── SpendingPlanTests.swift
@@ -265,6 +277,7 @@ folio/
 │   ├── Wishlist/
 │   │   ├── WishAllocationTests.swift
 │   │   ├── WishCreditTests.swift
+│   │   ├── WishImpactTests.swift
 │   │   ├── WishlistTests.swift
 │   │   └── WishPurchaseTests.swift
 │   └── Persistence/
@@ -286,6 +299,7 @@ folio/
     ├── AgentActionUITests.swift
     ├── AgentUITests.swift
     ├── BackupUITests.swift
+    ├── FinanceUITests.swift
     ├── FolioUITests.swift
     ├── ImportUITests.swift
     ├── ModelUITests.swift

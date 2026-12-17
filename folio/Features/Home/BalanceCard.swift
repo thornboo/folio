@@ -81,9 +81,7 @@ struct BalanceCard: View {
             } else if let projection = snapshot.plan.projection, let daily = snapshot.plan.dailyFen {
                 VStack(alignment: .leading, spacing: 8) {
                     if projection.discretionaryFen < 0 && !hidden {
-                        Label("当前资金有缺口，建议核对待付和预留", systemImage: "exclamationmark.triangle.fill")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(FolioTheme.warning)
+                        statPill("\(snapshot.plan.window.days) 天 · 待付和预留超出余额", id: "home.deficit")
                     } else {
                         statPill(
                             "\(snapshot.plan.window.days) 天 · 日均 \(hidden ? "••••" : Yuan.format(daily))",

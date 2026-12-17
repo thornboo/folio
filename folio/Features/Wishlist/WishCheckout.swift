@@ -64,11 +64,12 @@ struct WishCheckout: View {
             } else {
                 payment
                 if price > 0 {
-                    if let trial = try? snapshot.plan.simulate(
-                        amountFen: price, credit: card, applyingWishFen: wish.reservedFen, cashAccountID: payer?.id,
+                    if let impact = try? WishImpact(
+                        wish: wish, in: snapshot, payment: card == nil ? .account(accountID) : .credit(accountID),
+                        priceFen: price,
                         countsAsLiving: category == "餐饮" || category == "交通")
                     {
-                        PurchaseImpact(plan: snapshot.plan, trial: trial, wishSavings: wish.reservedFen)
+                        PurchaseImpact(plan: snapshot.plan, trial: impact.trial, impact: impact)
                     } else {
                         Text("暂时无法试算，请核对账户余额、还款日期和资金计划。").foregroundStyle(Color.planWarning)
                     }

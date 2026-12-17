@@ -13,7 +13,13 @@ struct AgentSpendingCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            FolioSectionHeader("收支概览", subtitle: demo ? "示例账本" : "当前账本")
+            FolioSectionHeader("收支概览", subtitle: demo ? "示例账本" : "当前账本") {
+                if !demo {
+                    NavigationLink("财务分析", value: LedgerDestination.analysis(.cash))
+                        .font(.subheadline.weight(.semibold))
+                        .accessibilityIdentifier("agent.analysis")
+                }
+            }
             FolioCard {
                 VStack(alignment: .leading, spacing: 14) {
                     metric("现金余额", snapshot.cashFen, "agent.cash")

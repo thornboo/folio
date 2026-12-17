@@ -54,7 +54,7 @@ struct SmallSpendingView: View {
                                 Spacer()
                                 FolioHelpTip(
                                     title: "小额消费统计规则",
-                                    message: "按原消费金额是否低于上限判断，合计金额已自动扣除退款。转账、还款和待确认导入流水不计入。"
+                                    message: "按原消费金额不高于上限判断，合计金额已自动扣除退款。转账、还款和待确认导入流水不计入。"
                                 )
                             }
                             Text(hidden ? "••••" : Yuan.format(group?.totalFen ?? summary.totalFen))
