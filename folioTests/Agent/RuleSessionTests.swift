@@ -55,10 +55,10 @@ private struct RulesFixture {
     }
 
     func plan(
-        single: Int64 = 3000, monthly: Int64 = 3000, category: String = "tea", days: Int = 90
+        single: Int64 = 3000, monthly: Int64 = 3000, category: String = "tea", days: Int = 90, merchant: String = "云朵小铺"
     ) async throws -> RulePreview {
         let book = try await ledger.ruleBook()
-        let source = try #require(book.sources.first { $0.merchant == "云朵小铺" && $0.accountName == "工资卡" })
+        let source = try #require(book.sources.first { $0.merchant == merchant && $0.accountName == "工资卡" })
         let target = try #require(book.categories.first { $0.id == category })
         return try book.preview(
             RuleDraft(source: source, category: target, singleFen: single, monthlyFen: monthly, days: days))
@@ -384,6 +384,75 @@ struct RuleSessionTests {
         #expect(data.entries.first { $0.amountFen == 320 }?.category == "餐饮")
         #expect(data.entries.first { $0.amountFen == 550 }?.category == "餐饮 / 饮品")
         #expect(try await f.ledger.ruleBook().versions.first?.usedFen == 550)
+    }
+
+    @Test func explicitRulesDisplaceMerchantGuessesWithoutFallingBackAfterQuotaOrPause() async throws {
+        let f = try await RulesFixture()
+        defer { f.finish() }
+        let shop = "南风咖啡"
+        let seed = f.bill("SHOP-1", "9.95", at: "2025-01-03 11:30:00", merchant: shop)
+        try await f.ledger.commitImport(f.preview([seed], options: .init(categories: [2: "出差"])))
+        let mirror = f.bill("BANK-1", "9.95", at: "2025-01-03 11:30:30", merchant: shop)
+        let linked = try await f.preview([mirror], source: .bank)
+        #expect(linked.matchedCount == 1)
+        try await f.ledger.commitImport(linked)
+        let next = f.bill("SHOP-2", "11.25", merchant: shop)
+        let previous = try await f.preview([next])
+        #expect(previous.items.first?.line.category == "餐饮")
+        #expect(previous.items.first?.category == "出差")
+        let otherCard = f.bill("SHOP-3", "11.25", account: "备用卡", merchant: shop)
+        #expect(try await f.preview([otherCard]).items.first?.category == "餐饮")
+        #expect(try await f.preview([next], alias: "工作").items.first?.category == "餐饮")
+        #expect(try await f.preview([next], source: .alipay).items.first?.category == "餐饮")
+        #expect(try await f.preview([next], source: .bank).items.first?.category == "餐饮")
+
+        try await f.ledger.enableRule(f.plan(single: 2000, monthly: 2000, merchant: shop))
+        try f.setTime("2025-01-08 12:00:00")
+        await #expect(throws: ImportError.stale) { try await f.ledger.commitImport(previous) }
+        let lines = [next, f.bill("SHOP-4", "8.76", merchant: shop), f.bill("SHOP-5", "20.01", merchant: shop)]
+        let explicit = try await f.preview(lines, options: .init(categories: [2: "出差", 3: "", 4: "餐饮"]))
+        #expect(explicit.ruleNotices.isEmpty && explicit.items.map(\.category) == ["出差", nil, "餐饮"])
+        let preview = try await f.preview(lines)
+        #expect(preview.items.first?.line.id == previous.items.first?.line.id)
+        #expect(preview.automaticCount == 1 && preview.items.allSatisfy { $0.category == nil })
+        #expect(preview.ruleNotices[3]?.exclusion == "超过本月可用额度")
+        #expect(preview.ruleNotices[4]?.exclusion == "超过单笔上限")
+        try await f.ledger.commitImport(preview)
+        let entries = try f.data.entries
+        #expect(entries.first { $0.amountFen == 1125 }?.classification?.categoryID == "tea")
+        #expect(entries.first { $0.amountFen == 995 }?.category == "出差")
+        #expect(entries.filter { $0.category == nil }.count == 3)
+        let updated = try await f.ledger.ruleBook()
+        let version = try #require(updated.versions.first)
+        #expect(version.usedFen == 1125)
+        try await f.ledger.pauseRule(version, in: updated)
+        let paused = try await f.preview([f.bill("SHOP-6", "1.20", merchant: shop)])
+        #expect(paused.automaticCount == 0 && paused.items.first?.category == nil)
+        #expect(try BackupValidation.inspect(f.file) == LedgerStore.migrations.count)
+    }
+
+    @Test func productAndTradeCluesSurviveAConflictingMerchantNameAndRule() async throws {
+        let f = try await RulesFixture()
+        defer { f.finish() }
+        try await f.post([f.bill("CLUE-1", "6.00", at: "2025-01-03 10:00:00", merchant: "南风咖啡")])
+        try await f.ledger.enableRule(f.plan(days: 5, merchant: "南风咖啡"))
+        try f.setTime("2025-01-08 12:00:00")
+        let csv = """
+            交易时间,商户,交易分类,商品说明,收支,金额,支付方式,交易状态,流水号
+            2025-01-07 10:00:00,南风咖啡,,地铁票,支出,3.20,工资卡,成功,CLUE-2
+            2025-01-07 10:00:10,南风咖啡,购物,,支出,4.00,工资卡,成功,CLUE-3
+            2025-01-07 10:00:20,南风咖啡,,日常,支出,5.50,工资卡,成功,CLUE-4
+            """
+        let doc = try StatementReader.decode(Data(csv.utf8), format: "csv", preferredSource: .wechat)
+        let preview = try await f.ledger.previewImport(doc, options: .init())
+        #expect(preview.items.map(\.category) == ["交通", "购物", nil])
+        #expect(preview.automaticCount == 1 && preview.ruleNotices[4]?.applies == true)
+        try await f.ledger.commitImport(preview)
+        #expect(try await f.ledger.ruleBook().versions.first?.usedFen == 550)
+        try f.setTime("2025-01-12 12:00:00")
+        let next = f.bill("CLUE-5", "2.80", at: "2025-01-11 10:00:00", merchant: "南风咖啡")
+        let expired = try await f.preview([next])
+        #expect(expired.automaticCount == 0 && expired.items.first?.category == nil)
     }
 
     @Test func twoApprovalsCompeteForOneRemainingAllowance() async throws {

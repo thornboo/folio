@@ -14,12 +14,19 @@ enum ImportQueries {
         guard let window = PlanningWindow(today: today, cadence: try PlanningQueries.settings(db).cadence) else {
             throw PlanningError.invalidDate
         }
+        // Include inactive versions too. A historical guess must never stand in for
+        // a stopped, expired, exhausted or not-yet-reauthorized rule.
+        let sources = try Row.fetchAll(
+            db, sql: "SELECT DISTINCT account_id,merchant FROM agent_rule_versions WHERE provider=? AND scope=?",
+            arguments: [document.source.rawValue, document.scope])
         let planner = ImportPlanner(
             document: document,
             accounts: try ImportAccount.choices(LedgerStore.cashAccounts(db), CreditQueries.accounts(db)),
             entries: try ManualJournal.entries(db),
             bills: try PlanningQueries.outstandingBills(db, before: window.endExclusive),
-            evidence: try evidence(db, includeUndone: true))
+            evidence: try evidence(db, includeUndone: true),
+            ruleSources: Set(
+                sources.map { RuleSource.key($0["account_id"], document.source, document.scope, $0["merchant"]) }))
         return try planner.preview(options: options)
     }
 

@@ -184,7 +184,8 @@ private struct StatementRow {
             id: StatementValues.digest(fields), row: number, kind: kind, direction: direction, amountFen: fen,
             date: stamp.time, dateOnly: stamp.dayOnly, merchant: merchant.isEmpty ? header.source.name : merchant,
             method: method.isEmpty ? "未注明方式" : method, category: category, externalID: external, reason: reason,
-            identifiedMerchant: !party.isEmpty && merchant.utf8.elementsEqual(value(StatementHeader.parties).utf8))
+            identifiedMerchant: !party.isEmpty && merchant.utf8.elementsEqual(value(StatementHeader.parties).utf8),
+            transactionCategory: StatementValues.suggestedCategory(for: kind, text: trade + " " + item))
     }
 
     private func money() throws -> (Int64, StatementLine.Direction?) {

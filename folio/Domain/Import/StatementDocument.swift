@@ -73,6 +73,8 @@ struct StatementLine: Identifiable, Equatable, Sendable {
     let reason: ImportReason?
     // Item descriptions and masked or truncated names cannot establish an exact merchant.
     var identifiedMerchant = false
+    // Preview only. A trade or product hint can stand on its own without the merchant name.
+    var transactionCategory: String?
 
     var day: String { BusinessDay.local(date) }
     var seconds: Int64 { Int64(date.timeIntervalSince1970) }

@@ -7,6 +7,7 @@ struct ImportPlanner {
     let entries: [LedgerEntry]
     let bills: [PlannedBill]
     let evidence: [ImportEvidence]
+    var ruleSources: Set<String> = []
 
     func preview(options: ImportOptions, now: Date = Date()) throws -> ImportPreview {
         let known = evidence.filter { $0.source == document.source && $0.scope == document.scope }
@@ -51,9 +52,17 @@ struct ImportPlanner {
 
         for line in document.lines {
             let account = mapping[line.method].flatMap { byID[$0] }
-            let category =
-                options.categories[line.row].map { cleaned($0) }
-                ?? suggestions.categories[line.categoryKey] ?? line.category
+            let category: String?
+            if let explicit = options.categories[line.row] {
+                category = cleaned(explicit)
+            } else if let account, line.kind.ordinary == .expense, line.identifiedMerchant, !ruleSources.isEmpty,
+                ruleSources.contains(RuleSource.key(account.id, document.source, document.scope, line.merchant))
+            {
+                // RuleImport applies only after a separate grant and quota check.
+                category = line.transactionCategory
+            } else {
+                category = account.flatMap { suggestions.categories[line.categoryKey(account: $0.id)] } ?? line.category
+            }
             var proposal = ImportProposal(
                 line: line, accountID: account?.id, category: category,
                 decision: .excluded, conflictsWith: nil)
@@ -135,13 +144,13 @@ struct ImportPlanner {
             if item.line.method != "未注明方式", !item.line.method.contains("••••") {
                 methods[item.line.method, default: []].insert(entry.draft.accountID)
             }
-            // A batch confirmation only applies to the selected rows. This import
-            // path also can't round-trip a child ID through a root category name.
-            if let category = entry.category, item.line.merchant != document.source.name,
+            // A linked bank receipt is not a second choice of category. Batch confirmations
+            // only apply to selected rows, and a root label cannot round-trip a child ID.
+            if item.createdEntry, let category = entry.category, item.line.merchant != document.source.name,
                 let detail = entry.classification, detail.locked, !detail.agentAssigned,
                 !detail.isSubcategory, !detail.archived
             {
-                merchantCategories[item.line.categoryKey, default: []].insert(category)
+                merchantCategories[item.line.categoryKey(account: entry.draft.accountID), default: []].insert(category)
             }
         }
         for method in document.methods where methods[method] == nil && method != "未注明方式" {
@@ -160,7 +169,7 @@ extension StatementLine {
     fileprivate var identity: String? {
         externalID.map { (kind == .refund ? "refund:" : "transaction:") + $0 }
     }
-    fileprivate var categoryKey: String { kind.rawValue + ":" + merchant }
+    fileprivate func categoryKey(account: String) -> String { account + ":" + kind.rawValue + ":" + merchant }
 }
 
 /// Time and price alone never cause a merge. A unique bank/payment pair also needs
