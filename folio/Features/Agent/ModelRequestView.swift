@@ -235,7 +235,7 @@ struct ModelRequestView: View {
     }
 
     private func rebuild() {
-        guard !expired, phase == .active, !session.busy else { return }
+        guard !expired, phase == .active else { return }
         do {
             switch mode {
             case .connection(let id): try session.prepareCheck(id, example: false)

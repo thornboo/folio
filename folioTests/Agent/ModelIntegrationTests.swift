@@ -59,7 +59,7 @@ struct ModelIntegrationTests {
             .save(id: nil, endpoint: endpoint, key: key), version: initial.version)
         let profile = try #require(saved.profiles.first)
         let ledger = LedgerSession(file: fixture.file, modelTransport: OfflineProbe(endpoint: endpoint, key: key))
-        defer { ledger.lock() }
+        defer { fixture.finish(ledger) }
         await ledger.load()
         let session = ledger.models
         try await session.reload()

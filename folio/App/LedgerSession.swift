@@ -251,7 +251,10 @@ final class LedgerSession {
         return generation
     }
 
-    func lock() {
+    /// State is locked immediately. Callers removing a temporary ledger must
+    /// wait for the old database queue to relinquish its files.
+    @discardableResult
+    func lock() -> Task<Void, Never> {
         models.clear(forgetSettings: true)
         agentApproval?.invalidate()
         agentApproval = nil
@@ -265,7 +268,7 @@ final class LedgerSession {
         state = .locked
         let previous = store
         store = nil
-        Task { try? await previous?.close() }
+        return Task { try? await previous?.close() }
     }
 
     private func showFailure(_ error: Error) {

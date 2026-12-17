@@ -82,7 +82,7 @@ struct ModelSessionTests {
         let fixture = try ModelFixture()
         let recorder = ModelRecorder()
         let ledger = try await ready(fixture, recorder)
-        defer { ledger.lock() }
+        defer { fixture.finish(ledger) }
         let session = ledger.models
         #expect(throws: RemoteModelError.privacy) {
             try session.prepareReview(in: ledger, goal: .reconcile, fields: .counts)
@@ -122,7 +122,7 @@ struct ModelSessionTests {
         let fixture = try ModelFixture()
         let recorder = ModelRecorder()
         let ledger = try await ready(fixture, recorder)
-        defer { ledger.lock() }
+        defer { fixture.finish(ledger) }
         let session = ledger.models
         let profile = try #require(session.settings?.profiles.first)
         try session.prepareCheck(profile.id, example: false)
@@ -143,11 +143,42 @@ struct ModelSessionTests {
         #expect(await recorder.bodies.count == 1)
     }
 
+    @Test func inspectingSettingsInAnotherWindowCannotCancelAnAuthorizedRequest() async throws {
+        let fixture = try ModelFixture()
+        let recorder = ModelRecorder(.late)
+        let ledger = try await ready(fixture, recorder)
+        defer { fixture.finish(ledger) }
+        let session = ledger.models
+        let id = try await authorize(ledger)
+        let profileID = try #require(session.preview?.profile.id)
+        try await session.reload()
+        try #require(session.owns(id, in: ledger))
+        let request = Task { try await session.send(id, in: ledger) }
+        try await recorder.started()
+        do {
+            try await session.reload()
+            #expect(session.busy && session.owns(id, in: ledger))
+            #expect(throws: RemoteModelError.busy) { try session.prepareCheck(profileID, example: true) }
+            #expect(throws: RemoteModelError.busy) {
+                try session.prepareReview(in: ledger, goal: .spending, fields: .counts)
+            }
+        } catch {
+            await recorder.unblock()
+            throw error
+        }
+        await recorder.unblock()
+        try await request.value
+        try await session.reload()
+        #expect(session.owns(id, in: ledger) && session.result != nil)
+        #expect(session.settings?.month.attempts == 1 && session.settings?.month.measured == 1)
+        #expect(await recorder.bodies.count == 1)
+    }
+
     @Test func aNewReportOnTheSameLedgerRevisionInvalidatesTheOldDisclosure() async throws {
         let fixture = try ModelFixture()
         let recorder = ModelRecorder()
         let ledger = try await ready(fixture, recorder)
-        defer { ledger.lock() }
+        defer { fixture.finish(ledger) }
         let id = try await authorize(ledger)
         guard case .ready(let snapshot) = ledger.state else { throw AgentFailure.stale }
         let scope = try ledger.reviewWorkspace(for: snapshot.revision)
@@ -163,7 +194,7 @@ struct ModelSessionTests {
         let fixture = try ModelFixture()
         let recorder = ModelRecorder()
         let ledger = try await ready(fixture, recorder)
-        defer { ledger.lock() }
+        defer { fixture.finish(ledger) }
         let session = ledger.models
         let first = try await authorize(ledger)
         try await session.send(first, in: ledger)
@@ -202,7 +233,7 @@ struct ModelSessionTests {
         let fixture = try ModelFixture()
         let recorder = ModelRecorder()
         let ledger = try await ready(fixture, recorder)
-        defer { ledger.lock() }
+        defer { fixture.finish(ledger) }
         let id = try await authorize(ledger)
         ledger.preferences.set(true, forKey: "maskAmounts")
         await #expect(throws: AgentFailure.stale) { try await ledger.models.send(id, in: ledger) }
@@ -222,13 +253,13 @@ struct ModelSessionTests {
         let fixture = try ModelFixture()
         let recorder = ModelRecorder(.late)
         let ledger = try await ready(fixture, recorder)
-        defer { ledger.lock() }
+        defer { fixture.finish(ledger) }
         let id = try await authorize(ledger)
         let task = Task { try await ledger.models.send(id, in: ledger) }
         try await recorder.started()
         await #expect(throws: RemoteModelError.changed) { try await ledger.models.send(id, in: ledger) }
         switch invalidate {
-        case .lock: ledger.lock()
+        case .lock: await ledger.lock().value
         case .revoke: try await ledger.models.edit(.permission(nil))
         case .refresh: await ledger.load()
         case .cancel: ledger.models.clear()
@@ -246,7 +277,7 @@ struct ModelSessionTests {
         let fixture = try ModelFixture()
         let recorder = ModelRecorder(.timeout)
         let ledger = try await ready(fixture, recorder)
-        defer { ledger.lock() }
+        defer { fixture.finish(ledger) }
         let session = ledger.models
         try await session.edit(.limit(1))
         let profile = try #require(session.settings?.profiles.first)
@@ -265,7 +296,7 @@ struct ModelSessionTests {
         let fixture = try ModelFixture()
         let recorder = ModelRecorder(.invalid)
         let ledger = try await ready(fixture, recorder)
-        defer { ledger.lock() }
+        defer { fixture.finish(ledger) }
         let id = try await authorize(ledger)
         await #expect(throws: RemoteModelError.invalidReply) { try await ledger.models.send(id, in: ledger) }
         #expect(await recorder.bodies.count == 1)

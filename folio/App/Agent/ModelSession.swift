@@ -103,11 +103,13 @@ final class ModelSession {
     }
 
     func reload() async throws {
-        clear()
+        // Settings are shared across scenes. Reading an unchanged Keychain
+        // record must not consume another window's preview or cancel its POST.
         let token = generation
         let loaded = try await vault.preferences()
         try Task.checkCancellation()
         guard token == generation else { throw RemoteModelError.cancelled }
+        if owner != nil, settings?.version != loaded.version { clear() }
         settings = loaded
     }
 
@@ -121,6 +123,7 @@ final class ModelSession {
     }
 
     func prepareCheck(_ id: UUID, example: Bool) throws {
+        guard !busy else { throw RemoteModelError.busy }
         clear()
         guard let settings, let profile = settings.profiles.first(where: { $0.id == id }) else {
             throw RemoteModelError.changed
@@ -132,6 +135,7 @@ final class ModelSession {
     }
 
     func prepareReview(in ledger: LedgerSession, goal: ModelGoal, fields: ModelFields) throws {
+        guard !busy else { throw RemoteModelError.busy }
         clear()
         guard let settings, case .ready(let snapshot, let report) = ledger.agent.state else {
             throw RemoteModelError.changed

@@ -22,6 +22,15 @@ final class ModelFixture: Sendable {
         try? FileManager.default.removeItem(at: file.deletingLastPathComponent())
     }
 
+    @MainActor
+    func finish(_ ledger: LedgerSession) {
+        let closing = ledger.lock()
+        Task {
+            await closing.value
+            withExtendedLifetime(self) {}
+        }
+    }
+
     func add(
         _ address: String = "https://gateway.invalid/v1", model: String = "test", key: String = "fixture-secret"
     ) async throws -> ModelPreferences {
