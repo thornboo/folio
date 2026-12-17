@@ -76,10 +76,15 @@ extension LedgerStore {
         }
     }
 
+    enum CategoryInput: Equatable, Sendable {
+        case manual, importHint, importChoice
+        case preserving(String)
+    }
+
     /// Import decisions use the same posting rules inside their enclosing write transaction.
     static func postEntry(
         _ db: Database, command: LedgerCommand, input: EntryDraft, settling bill: PlannedBill? = nil,
-        batch: ImportPostings? = nil, historical: Bool = false
+        batch: ImportPostings? = nil, historical: Bool = false, categoryInput: CategoryInput = .manual
     ) throws {
         guard input.amountFen > 0 else { throw LedgerError.invalidAmount }
         if let bill, input.kind != .expense || bill.amountFen != input.amountFen {
@@ -113,8 +118,8 @@ extension LedgerStore {
             let other = try counterpart(db, kind: isExpense ? .expense : .income)
             try command.insertLine(db, account: input.accountID, amount: delta)
             let line = try command.insertLine(db, account: other, amount: -delta)
-            if let name = input.category {
-                try command.classify(db, line: line, name: name, kind: input.kind)
+            if input.category != nil || categoryInput == .importChoice {
+                try command.reclassify(db, line: line, name: input.category, kind: input.kind, source: categoryInput)
             }
             if funding.isCredit {
                 try command.scheduleCredit(db, accountID: input.accountID, amount: input.amountFen, batch: batch)
@@ -203,7 +208,15 @@ extension LedgerStore {
             let reverseDate = max(Date(), original.occurredAt)
             let reverseCommand = try LedgerCommand(UUID(), date: reverseDate)
             try Self.reverseEntry(db, command: reverseCommand, transactionID: original.id)
-            try Self.postEntry(db, command: recordCommand, input: input)
+            // The editor displays a full path. Retain its actual ID when only
+            // the amount, memo or other financial fields have changed.
+            var categoryInput = CategoryInput.manual
+            if original.kind == input.kind, original.category == input.category,
+                let id = original.classification?.categoryID
+            {
+                categoryInput = .preserving(id)
+            }
+            try Self.postEntry(db, command: recordCommand, input: input, categoryInput: categoryInput)
             return recordCommand.id
         }
     }
@@ -371,27 +384,13 @@ struct LedgerCommand: Sendable {
         return lineID
     }
 
-    func classify(_ db: Database, line: String, name: String, kind: EntryKind) throws {
-        let existing = try String.fetchOne(
-            db,
-            sql: """
-                SELECT id FROM categories WHERE name=? AND kind=? AND parent_id IS NULL AND archived_at IS NULL
-                """, arguments: [name, kind.rawValue])
-        let categoryID = existing ?? UUID().uuidString
-        if existing == nil {
-            try db.execute(
-                sql: "INSERT INTO categories(id,name,kind) VALUES (?,?,?)",
-                arguments: [categoryID, name, kind.rawValue])
-        }
-        try db.execute(
-            sql: """
-                INSERT INTO posting_details(posting_id,category_id,manually_locked,operation_id) VALUES (?,?,1,?)
-                """, arguments: [line, categoryID, id])
-    }
-
-    func reclassify(_ db: Database, line: String, name: String?, kind: EntryKind) throws {
+    func reclassify(
+        _ db: Database, line: String, name: String?, kind: EntryKind, source: LedgerStore.CategoryInput = .manual
+    ) throws {
         var categoryID: String?
-        if let name {
+        if case .preserving(let id) = source {
+            categoryID = id
+        } else if let name {
             let existing = try String.fetchOne(
                 db,
                 sql: """
@@ -407,12 +406,12 @@ struct LedgerCommand: Sendable {
         }
         try db.execute(
             sql: """
-                INSERT INTO posting_details(posting_id,category_id,manually_locked,operation_id) VALUES (?,?,1,?)
+                INSERT INTO posting_details(posting_id,category_id,manually_locked,operation_id) VALUES (?,?,?,?)
                 ON CONFLICT(posting_id) DO UPDATE SET
                     category_id = excluded.category_id,
-                    manually_locked = 1,
+                    manually_locked = excluded.manually_locked,
                     operation_id = excluded.operation_id
-                """, arguments: [line, categoryID, id])
+                """, arguments: [line, categoryID, source != .importHint, id])
     }
 
     func post(_ db: Database, batch: ImportPostings? = nil, on affectedDay: String? = nil) throws {

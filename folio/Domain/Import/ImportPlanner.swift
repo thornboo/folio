@@ -135,7 +135,12 @@ struct ImportPlanner {
             if item.line.method != "未注明方式", !item.line.method.contains("••••") {
                 methods[item.line.method, default: []].insert(entry.draft.accountID)
             }
-            if let category = entry.category, item.line.merchant != document.source.name {
+            // A batch confirmation only applies to the selected rows. This import
+            // path also can't round-trip a child ID through a root category name.
+            if let category = entry.category, item.line.merchant != document.source.name,
+                let detail = entry.classification, detail.locked, !detail.agentAssigned,
+                !detail.isSubcategory, !detail.archived
+            {
                 merchantCategories[item.line.categoryKey, default: []].insert(category)
             }
         }

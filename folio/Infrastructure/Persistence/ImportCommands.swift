@@ -10,7 +10,9 @@ extension LedgerStore {
             if try batch.alreadyApplied(db) {
                 let previous = try String.fetchOne(
                     db, sql: "SELECT payload_hash FROM import_batches WHERE id=?", arguments: [batch.id])
-                guard previous == payload else { throw LedgerError.mismatchedRetry }
+                guard previous == payload || previous == preview.legacyFingerprint else {
+                    throw LedgerError.mismatchedRetry
+                }
                 return batch.id
             }
             let current = try ImportQueries.preview(db, document: preview.document, options: preview.options)
@@ -49,8 +51,17 @@ extension LedgerStore {
                         let draft = EntryDraft(
                             kind: kind, amountFen: line.amountFen, accountID: account,
                             channel: current.document.source.name, memo: line.merchant, category: item.category)
+                        let explicit = current.options.categories[line.row] != nil
                         try Self.postEntry(
-                            db, command: command, input: draft, batch: postings, historical: item.historical)
+                            db, command: command, input: draft, batch: postings, historical: item.historical,
+                            categoryInput: explicit ? .importChoice : .importHint)
+                        if explicit || item.category != line.category {
+                            // Keep the file's original label even when the preview selected a different one.
+                            try command.log(
+                                db, entity: "source_events", key: line.id,
+                                field: explicit ? "chosen_category" : "suggested_category",
+                                old: line.category, new: item.category)
+                        }
                         try batch.storeEvidence(db, item: item, document: current.document, reason: nil)
                         try command.linkSource(
                             db, eventID: line.id, transactionID: command.id, batch: batch.id, created: true)
@@ -104,6 +115,12 @@ extension LedgerCommand {
 
 extension ImportPreview {
     fileprivate var fingerprint: String {
+        // An explicit choice can confirm the same label as the file or deliberately clear it.
+        let explicit = items.filter { $0.decision == .post && options.categories[$0.line.row] != nil }
+        return StatementValues.digest(["import-v7", legacyFingerprint] + explicit.map(\.line.id))
+    }
+
+    fileprivate var legacyFingerprint: String {
         var fields = [document.source.rawValue, document.scope, String(skipped)]
         for item in items {
             fields.append(contentsOf: [

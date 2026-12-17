@@ -4,23 +4,26 @@ import GRDB
 extension LedgerStore {
     /// All results see the same SQLite snapshot.
     func snapshot(on date: Date = Date()) async throws -> LedgerSnapshot {
+        try await queue.read { db in try Self.snapshot(db, on: date) }
+    }
+
+    static func snapshot(_ db: Database, on date: Date) throws -> LedgerSnapshot {
         let today = BusinessDay.local(date)
-        return try await queue.read { db in
-            let accounts = try Self.cashAccounts(db)
-            let cash = try Int64.fetchOne(db, sql: "SELECT cash_minor FROM v_available_cash")
-            let entries = try ManualJournal.entries(db)
-            let expenses = try ManualJournal.spending(db, on: today)
-            let imports = try ImportQueries.inbox(db)
-            let savings = try SavingsQueries.book(
-                db, today: today, entries: entries, accounts: accounts, hasPending: !imports.pending.isEmpty)
-            return LedgerSnapshot(
-                accounts: accounts, creditAccounts: try CreditQueries.accounts(db), entries: entries, cashFen: cash,
-                todayExpenseFen: expenses,
-                imports: imports,
-                wishes: try WishQueries.all(db),
-                savings: savings,
-                plan: try PlanningQueries.plan(db, today: today, cash: cash, accounts: accounts, entries: entries))
-        }
+        let accounts = try Self.cashAccounts(db)
+        let cash = try Int64.fetchOne(db, sql: "SELECT cash_minor FROM v_available_cash")
+        let entries = try ManualJournal.entries(db)
+        let expenses = try ManualJournal.spending(db, on: today)
+        let imports = try ImportQueries.inbox(db)
+        let savings = try SavingsQueries.book(
+            db, today: today, entries: entries, accounts: accounts, hasPending: !imports.pending.isEmpty)
+        return LedgerSnapshot(
+            accounts: accounts, creditAccounts: try CreditQueries.accounts(db), entries: entries, cashFen: cash,
+            todayExpenseFen: expenses,
+            imports: imports,
+            wishes: try WishQueries.all(db),
+            savings: savings,
+            plan: try PlanningQueries.plan(db, today: today, cash: cash, accounts: accounts, entries: entries),
+            expenseCategories: try ManualJournal.expenseCategories(db))
     }
 
     /// The payment form and the write transaction must agree on funds held by this account.
@@ -49,6 +52,21 @@ extension LedgerStore {
 /// A manual journal has a single outgoing line. Repayments may have many incoming
 /// principal lines on the same account. Read the total once from the outgoing line.
 enum ManualJournal {
+    private static let categoryPath = "coalesce(parent.name || ' / ', '') || c.name"
+
+    static func expenseCategories(_ db: Database) throws -> [LedgerCategory] {
+        try Row.fetchAll(
+            db,
+            sql: """
+                SELECT c.id, \(categoryPath) AS path FROM categories c
+                LEFT JOIN categories parent ON parent.id=c.parent_id
+                WHERE c.kind='expense' AND c.archived_at IS NULL
+                    AND (c.parent_id IS NULL OR (parent.kind='expense' AND parent.archived_at IS NULL))
+                ORDER BY path, c.id
+                """
+        ).map { LedgerCategory(id: $0["id"], path: $0["path"]) }
+    }
+
     /// A refund reduces its original day's expense, even when money comes back later.
     private static let returnedAmount = """
         COALESCE((SELECT sum(fp.amount_minor) FROM transactions f
@@ -78,7 +96,11 @@ enum ManualJournal {
             SELECT t.id, t.kind, t.business_day, t.occurred_at, t.memo, t.channel,
                    -credit.amount_minor AS amount, src.id AS account_id, src.name AS account_name,
                    dst.id AS destination_id, dst.name AS destination_name,
-                   c.name AS category, undo.occurred_at AS reversed_at, item.statement_id,
+                   \(categoryPath) AS category, undo.occurred_at AS reversed_at, item.statement_id,
+                   CASE WHEN t.kind='income' THEN credit.id ELSE debit.id END AS category_posting,
+                   d.category_id, d.project_id, d.manually_locked, d.operation_id AS category_operation,
+                   receipt.request_id IS NOT NULL AS agent_assigned, c.parent_id IS NOT NULL AS child_category,
+                   c.archived_at IS NOT NULL OR parent.archived_at IS NOT NULL AS category_archived,
                    bill.id AS bill_id, bill.name AS bill_name, bill.due_on AS bill_due,
                    g.id AS wish_id, g.name AS wish_name,
                    CASE WHEN t.kind='transfer' THEN coalesce((
@@ -98,6 +120,8 @@ enum ManualJournal {
                                                           WHEN t.kind = 'expense' THEN t.id END
             LEFT JOIN posting_details d ON d.posting_id = CASE WHEN t.kind = 'income' THEN credit.id ELSE debit.id END
             LEFT JOIN categories c ON c.id = d.category_id
+            LEFT JOIN categories parent ON parent.id = c.parent_id
+            LEFT JOIN agent_receipts receipt ON receipt.request_id=d.operation_id AND receipt.kind='classify'
             LEFT JOIN goal_purchases w ON w.transaction_id=t.id AND w.unlinked_by IS NULL
             LEFT JOIN goals g ON g.id=w.goal_id
             LEFT JOIN cash_commitments bill ON bill.id = (
@@ -120,6 +144,13 @@ enum ManualJournal {
                 memo: row["memo"], category: row["category"])
             let reversed: Int64? = row["reversed_at"]
             let seconds: Int64 = row["occurred_at"]
+            let operation: String? = row["category_operation"]
+            let classification = LedgerClassification(
+                postingID: row["category_posting"], categoryID: row["category_id"],
+                operationID: operation, projectID: row["project_id"],
+                locked: row["manually_locked"] ?? false, exists: operation != nil,
+                agentAssigned: row["agent_assigned"], isSubcategory: row["child_category"],
+                archived: row["category_archived"])
             return LedgerEntry(
                 id: row["id"], draft: draft, accountName: row["account_name"],
                 destinationName: row["destination_name"],
@@ -132,7 +163,8 @@ enum ManualJournal {
                 }, originalExpenseID: row["related_id"], refundedFen: row["refunded_minor"],
                 historical: row["historical"] ?? false,
                 linkedWish: (row["wish_id"] as String?).map { .init(id: $0, name: row["wish_name"]) },
-                savingsLinkedFen: row["savings_linked"])
+                savingsLinkedFen: row["savings_linked"],
+                classification: kind == .expense || kind == .income ? classification : nil)
         }
     }
 }

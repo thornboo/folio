@@ -25,6 +25,25 @@ struct EntryDraft: Equatable, Sendable {
     var category: String?
 }
 
+struct LedgerCategory: Identifiable, Equatable, Sendable {
+    let id: String
+    let path: String
+}
+
+/// Even an uncategorized expense has a specific posting. A missing details row
+/// and a row with a nil category have different undo and import semantics.
+struct LedgerClassification: Equatable, Sendable {
+    let postingID: String
+    let categoryID: String?
+    let operationID: String?
+    let projectID: String?
+    let locked: Bool
+    let exists: Bool
+    var agentAssigned = false
+    var isSubcategory = false
+    var archived = false
+}
+
 struct LedgerEntry: Identifiable, Sendable {
     struct WishLink: Sendable {
         let id: String
@@ -51,6 +70,7 @@ struct LedgerEntry: Identifiable, Sendable {
     let historical: Bool
     var linkedWish: WishLink?
     var savingsLinkedFen: Int64 = 0
+    var classification: LedgerClassification?
 
     var unassignedTransferFen: Int64 {
         kind == .transfer && !isReversed && !historical ? max(0, amountFen - savingsLinkedFen) : 0
@@ -96,6 +116,7 @@ struct LedgerSnapshot: Sendable {
     let wishes: [Wish]
     let savings: SavingsBook
     let plan: CashPlan
+    var expenseCategories: [LedgerCategory] = []
 
     var isEmpty: Bool { accounts.isEmpty && creditAccounts.isEmpty }
 
