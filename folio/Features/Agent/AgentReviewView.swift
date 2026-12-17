@@ -3,6 +3,7 @@ import SwiftUI
 struct AgentReviewEntry: View {
     let demo: Bool
     var pending = 0
+    var ruleCount = 0
     let open: () -> Void
 
     var body: some View {
@@ -16,6 +17,9 @@ struct AgentReviewEntry: View {
                         if demo {
                             Text("用四份虚构账单试一试，不会写入你的账本")
                                 .font(.caption).foregroundStyle(.secondary)
+                        } else if ruleCount > 0 {
+                            Text("\(ruleCount) 条分类规则建议").font(.caption.weight(.medium))
+                                .foregroundStyle(FolioTheme.accent)
                         }
                     }
                     Spacer(minLength: 0)
@@ -117,7 +121,7 @@ struct AgentReviewView: View {
                                         FolioIconBadge(symbol: "tag", color: FolioTheme.accent, size: 38)
                                         VStack(alignment: .leading, spacing: 2) {
                                             Text("自动分类").font(.subheadline.weight(.semibold))
-                                            Text("按你确认的规则整理新导入的支出")
+                                            Text(ledger.habits.enabled ? "管理本机建议和已确认的规则" : "按规则整理新支出，也可开启分类习惯学习")
                                                 .font(.caption).foregroundStyle(.secondary)
                                         }
                                         Spacer(minLength: 0)
@@ -252,6 +256,7 @@ private struct AgentReviewCards: View {
                 }
                 if !report.sharedExpenses.isEmpty { sharedExpenses }
             }
+            if !demo { HabitHighlights() }
             AgentSpendingCard(snapshot: snapshot, report: report, demo: demo) {
                 open(report.smallSelection)
             }

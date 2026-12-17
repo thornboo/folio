@@ -98,6 +98,11 @@ struct ContentView: View {
         return ReviewRequest(revision: snapshot.revision, limit: smallLimit, manual: manual, retry: retry)
     }
 
+    private var habitRevision: UUID? {
+        guard phase == .active, !hidden, !session.saving, !snapshot.isEmpty else { return nil }
+        return snapshot.revision
+    }
+
     var body: some View {
         Group {
             if snapshot.isEmpty {
@@ -120,6 +125,14 @@ struct ContentView: View {
                 session.invalidateRules()
                 session.models.clear()
             }
+        }
+        .task(id: habitRevision) {
+            guard !Task.isCancelled else { return }
+            guard habitRevision != nil else {
+                session.habits.clear()
+                return
+            }
+            await session.habits.refresh(in: session)
         }
         .task(id: reviewRequest) {
             guard !Task.isCancelled else { return }

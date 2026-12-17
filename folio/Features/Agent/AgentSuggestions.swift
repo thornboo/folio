@@ -234,7 +234,7 @@ struct AgentCategorySelection: View {
                             .fontWeight(.medium)
                         if !choices.isEmpty { Image(systemName: "chevron.up.chevron.down").font(.caption2) }
                     }
-                    .font(.subheadline).frame(minHeight: 30)
+                    .font(.subheadline).frame(minHeight: 44)
                 }
                 .disabled(full || choices.isEmpty)
                 .accessibilityIdentifier("actions.pickCategory")

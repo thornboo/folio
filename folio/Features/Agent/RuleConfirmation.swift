@@ -40,6 +40,11 @@ struct RuleConfirmation: View {
             .monospacedDigit()
             .listRowBackground(FolioTheme.card)
             Section {
+                if let suggestion = plan.suggestion {
+                    Text("作为依据的 \(suggestion.count) 笔已手动分类，试算会跳过这些记录。")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                        .accessibilityIdentifier("habits.skipExplanation")
+                }
                 LabeledContent("可归类 \(plan.hits) 笔", value: "跳过 \(plan.samples.count - plan.hits) 笔")
                     .font(.headline).accessibilityIdentifier("rule.samples")
                 ForEach(plan.samples.prefix(3)) { item in

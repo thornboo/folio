@@ -13,6 +13,7 @@ struct RuleSuggestion: Identifiable, Equatable, Sendable {
     struct Example: Identifiable, Equatable, Sendable {
         let id: String
         let day: String
+        let occurredAt: Date
         let amountFen: Int64
     }
 
@@ -60,7 +61,10 @@ extension RuleBook {
                 newest = max(newest, sequence)
                 proof.append(operation)
                 if samples.count < RuleSuggestion.minimum {
-                    samples.append(.init(id: entry.id, day: entry.businessDay, amountFen: entry.amountFen))
+                    samples.append(
+                        .init(
+                            id: entry.id, day: entry.businessDay, occurredAt: entry.occurredAt,
+                            amountFen: entry.amountFen))
                 }
             }
             guard targets.count == 1, let id = targets.first, let category = available[id],

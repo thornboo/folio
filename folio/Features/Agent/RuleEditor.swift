@@ -4,6 +4,7 @@ struct RuleEditorRequest: Identifiable {
     let id = UUID()
     let book: RuleBook
     let previous: RuleVersion?
+    var suggestion: RuleSuggestion?
 }
 
 struct RuleEditor: View {
@@ -30,9 +31,13 @@ struct RuleEditor: View {
         self.request = request
         let book = request.book
         let old = request.previous
-        _source = State(initialValue: old?.source ?? (book.sources.count == 1 ? book.sources.first : nil))
+        let proposed = request.suggestion
+        _source = State(
+            initialValue: old?.source ?? proposed?.source ?? (book.sources.count == 1 ? book.sources.first : nil))
         let previous = old.flatMap { book.categories.contains($0.category) ? $0.category.id : nil }
-        _categoryID = State(initialValue: previous ?? (book.categories.count == 1 ? book.categories[0].id : ""))
+        _categoryID = State(
+            initialValue: previous ?? proposed?.category.id ?? (book.categories.count == 1 ? book.categories[0].id : "")
+        )
         _single = State(initialValue: old.map { Yuan.input($0.singleFen) } ?? "30")
         _monthly = State(initialValue: old.map { Yuan.input($0.monthlyFen) } ?? "300")
         _days = State(initialValue: old.map { max(1, min(365, Int(($0.expires - $0.granted + 86399) / 86400))) } ?? 90)
@@ -50,7 +55,11 @@ struct RuleEditor: View {
     var body: some View {
         NavigationStack {
             Form {
-                if request.previous == nil { shortcut }
+                if let suggestion = request.suggestion {
+                    evidence(suggestion)
+                } else if request.previous == nil {
+                    shortcut
+                }
                 scope
                 limits
                 Section {
@@ -68,7 +77,7 @@ struct RuleEditor: View {
             .scrollDismissesKeyboard(.interactively)
             .scrollContentBackground(.hidden)
             .folioCanvasBackground()
-            .navigationTitle(request.previous == nil ? "新建规则" : "修改规则")
+            .navigationTitle(request.suggestion != nil ? "规则草稿" : (request.previous == nil ? "新建规则" : "修改规则"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -96,6 +105,32 @@ struct RuleEditor: View {
         } message: {
             Text("预览已失效或账本暂不可用。这次没有启用规则。")
         }
+    }
+
+    private func evidence(_ suggestion: RuleSuggestion) -> some View {
+        Section {
+            DisclosureGroup {
+                ForEach(suggestion.examples) { item in
+                    let style = Date.FormatStyle(date: .omitted, time: .standard, locale: Locale(identifier: "zh_CN"))
+                    LabeledContent(
+                        "\(item.day)  \(item.occurredAt.formatted(style))", value: Yuan.format(item.amountFen)
+                    )
+                    .font(.subheadline).monospacedDigit()
+                    .accessibilityIdentifier("habits.example")
+                }
+            } label: {
+                VStack(alignment: .leading, spacing: 5) {
+                    Label("为什么推荐", systemImage: "sparkles").font(.subheadline.weight(.semibold))
+                        .foregroundStyle(FolioTheme.accent)
+                    Text(suggestion.reason + "查看最近 3 笔。")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                }
+            }
+            .accessibilityIdentifier("habits.evidence")
+        } footer: {
+            Text("原账单保持不变。可调整分类、额度和有效期，确认后才会应用到新支出。")
+        }
+        .listRowBackground(FolioTheme.card)
     }
 
     private var shortcut: some View {
@@ -131,7 +166,7 @@ struct RuleEditor: View {
 
     private var scope: some View {
         Section {
-            if request.previous == nil {
+            if request.previous == nil && request.suggestion == nil {
                 NavigationLink {
                     RuleSourcePicker(sources: book.sources, selected: $source)
                 } label: {
@@ -216,7 +251,8 @@ struct RuleEditor: View {
             do {
                 let fresh = try await ledger.ruleBook()
                 guard fresh.scope == book.scope, phase == .active else { throw AgentFailure.stale }
-                plan = try fresh.preview(draft)
+                if let suggestion = request.suggestion { try ledger.habits.validate(suggestion, in: ledger) }
+                plan = try fresh.preview(draft, suggestion: request.suggestion)
             } catch { stale = true }
         }
     }

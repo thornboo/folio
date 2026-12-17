@@ -9,6 +9,7 @@ struct ActivityTabView: View {
     }
 
     let snapshot: LedgerSnapshot
+    @Environment(LedgerSession.self) private var ledger
     @Binding var hidden: Bool
     @Binding var smallLimit: Int
     let present: (LedgerSheet) -> Void
@@ -115,7 +116,10 @@ struct ActivityTabView: View {
                 }
 
                 if search.isEmpty {
-                    AgentReviewEntry(demo: false, pending: hidden ? 0 : snapshot.imports.pending.count) { push(.agent) }
+                    AgentReviewEntry(
+                        demo: false, pending: hidden ? 0 : snapshot.imports.pending.count,
+                        ruleCount: hidden ? 0 : ledger.habits.suggestions.count
+                    ) { push(.agent) }
                     monthlySummaryCard
                 }
 

@@ -114,6 +114,17 @@ struct ClassificationRulesView: View {
                     .buttonStyle(.borderedProminent)
                     .accessibilityIdentifier("rules.add")
                 }
+                HabitControls()
+                let suggestions = ledger.habits.suggestions
+                if !suggestions.isEmpty && book.trusted && book.scope == suggestions.first?.scope {
+                    FolioSectionHeader("分类规则建议", subtitle: "\(suggestions.count) 条")
+                    ForEach(suggestions) { suggestion in
+                        HabitSuggestionCard(suggestion: suggestion) {
+                            editor = RuleEditorRequest(book: book, previous: nil, suggestion: suggestion)
+                        }
+                    }
+                }
+                if !book.versions.isEmpty { FolioSectionHeader("我的规则") }
                 ForEach(book.versions) { rule in
                     RuleVersionCard(
                         rule: rule, status: book.status(rule),
