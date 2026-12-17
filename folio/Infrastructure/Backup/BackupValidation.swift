@@ -94,6 +94,25 @@ enum BackupValidation {
                 WHERE h.entity='agent_receipts' AND NOT EXISTS (
                     SELECT 1 FROM agent_receipts r WHERE r.request_id=h.operation_id AND r.request_id=h.entity_id
                 )
+                UNION ALL
+                -- Native corrections need no marker. When present, an Agent marker must
+                -- point to the exact receipt corrected by this operation.
+                SELECT 1 FROM change_log h
+                WHERE h.entity='agent_undo' AND NOT EXISTS (
+                    SELECT 1 FROM operations u JOIN agent_receipts r ON r.request_id=h.old_value
+                    WHERE u.id=h.operation_id AND u.actor='user' AND u.grant_id IS NULL AND (
+                        (r.kind='classify' AND u.action='undo' AND u.undo_of=r.request_id)
+                        OR (r.kind='link' AND u.action='match' AND EXISTS (
+                            SELECT 1 FROM source_links l WHERE l.operation_id=r.request_id
+                              AND l.event_id=r.source_id AND l.transaction_id=r.transaction_id
+                              AND l.created_entry=0 AND l.unlinked_by=u.id
+                        ))
+                        OR (r.kind='refund' AND u.action='undo' AND u.undo_of=r.refund_id AND EXISTS (
+                            SELECT 1 FROM transactions t WHERE t.operation_id=u.id
+                              AND t.kind='reversal' AND t.status='posted' AND t.related_id=r.refund_id
+                        ))
+                    )
+                )
                 LIMIT 1
                 """)
         guard invalid == nil else { throw BackupError.invalid }

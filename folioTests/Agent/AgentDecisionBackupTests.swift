@@ -22,6 +22,7 @@ struct AgentDecisionBackupTests {
         try await test.undo(category.steps.requests.map(\.uuidString))
         let previous = try test.book
         #expect(previous.history.allSatisfy(\.undone) && previous.snapshot.cashFen == 504_000)
+        #expect(try BackupValidation.inspect(test.demo.file) == LedgerStore.migrations.count)
         let abandoned = try await test.preview(test.suggestions)
         let oldDevice = try await AgentTaskStore.open(AgentWorkspace.current(beside: test.demo.file))
         try await oldDevice.stage(abandoned.steps)
@@ -93,6 +94,33 @@ struct AgentDecisionBackupTests {
             try test.decisions.prepareUndo(link.steps.requests.map(\.uuidString), in: ledger)
         }
         #expect(relinked.snapshot.cashFen == 504_000)
+        // Native corrections have no Agent undo marker and can legitimately replace the active link.
+        #expect(try BackupValidation.inspect(test.demo.file) == LedgerStore.migrations.count)
+    }
+
+    @Test(arguments: [AgentEffect.classify, .link, .refund])
+    func aBackupCannotRedirectAnUndoToAnotherValidReceipt(_ kind: AgentEffect) async throws {
+        let test = try await AgentPracticeTest()
+        defer { test.ledger.lock() }
+        let categories = try await test.apply(test.suggestions)
+        let plan = kind == .classify ? categories : try await test.apply([test.action(kind)])
+        let target = plan.steps.requests[0].uuidString
+        let other = categories.steps.requests[1].uuidString
+        let undo = try await test.undo([target])
+        let operation = undo.steps.requests[0].uuidString
+        #expect(try BackupValidation.inspect(test.demo.file) == LedgerStore.migrations.count)
+        try await test.database { db in
+            let guardSQL = try String.fetchOne(
+                db, sql: "SELECT sql FROM sqlite_schema WHERE name='change_log_no_update'")
+            let restoreGuard = try #require(guardSQL)
+            try db.execute(sql: "DROP TRIGGER change_log_no_update")
+            try db.execute(
+                sql: "UPDATE change_log SET old_value=? WHERE operation_id=? AND entity='agent_undo'",
+                arguments: [other, operation])
+            #expect(db.changesCount == 1)
+            try db.execute(sql: restoreGuard)
+        }
+        #expect(throws: BackupError.invalid) { try BackupValidation.inspect(test.demo.file) }
     }
 
     @Test func anEditedUndoLogCannotRedirectAnOldCategory() async throws {
