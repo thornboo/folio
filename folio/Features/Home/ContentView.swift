@@ -9,6 +9,7 @@ enum LedgerDestination: Hashable {
     case agent
     case agentDemo
     case models
+    case rules
     case backup
     case settings
     case smallSpending(String?)
@@ -236,6 +237,8 @@ struct ContentView: View {
             AmountVisibilityGate { AgentDemoView() }
         case .models:
             ModelSettingsView()
+        case .rules:
+            AmountVisibilityGate { ClassificationRulesView() }
         case .backup:
             BackupCenter(snapshot: snapshot)
         case .settings:

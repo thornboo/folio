@@ -136,6 +136,7 @@ struct BackupRestoreView: View {
                 current == nil
                     ? "将在新位置恢复，原账本保留在本机。"
                     : "恢复会替换整个账本。folio 会先用本次密码加密保存当前账本，可在「备份与恢复」里撤回。")
+            Text("自动分类规则会保留，重新授权后才会运行。")
         }
         Section {
             Button(role: .destructive) {

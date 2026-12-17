@@ -254,6 +254,11 @@ struct EntryDetail: View {
 
     @State private var confirming = false
     @State private var unlinking = false
+    private struct RuleRecord: Identifiable {
+        let id: String
+    }
+
+    @State private var ruleRecord: RuleRecord?
     @State private var issue: String?
     @State private var request = UUID()
 
@@ -316,6 +321,22 @@ struct EntryDetail: View {
                             if entry.kind == .expense || entry.kind == .income {
                                 FolioDivider(inset: 0)
                                 detailRow("分类", value: entry.category ?? "未分类")
+                                if !hidden, let detail = entry.classification, detail.agentAssigned,
+                                    !detail.locked, let operationID = detail.operationID
+                                {
+                                    Button {
+                                        ruleRecord = RuleRecord(id: operationID)
+                                    } label: {
+                                        HStack {
+                                            Label("按规则自动分类", systemImage: "tag")
+                                            Spacer()
+                                            Text("查看记录")
+                                            Image(systemName: "chevron.right").font(.caption.bold())
+                                        }
+                                        .font(.subheadline)
+                                    }
+                                    .accessibilityIdentifier("detail.rule")
+                                }
                             }
                             FolioDivider(inset: 0)
                             detailRow("交易时间", value: displayTime(entry.occurredAt))
@@ -436,6 +457,13 @@ struct EntryDetail: View {
             .folioCanvasBackground()
             .navigationTitle("账单详情")
             .navigationBarTitleDisplayMode(.inline)
+            .sheet(item: $ruleRecord) { record in
+                AmountVisibilityGate {
+                    AgentActionSheet(
+                        personal: session, preferences: session.preferences,
+                        importClassifications: [record.id], classificationTitle: "自动分类记录")
+                }
+            }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     if let onEdit, canEditAny {

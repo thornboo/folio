@@ -46,7 +46,7 @@ struct BackupCenter: View {
                             } label: {
                                 actionRow(
                                     "导出加密备份",
-                                    detail: "保存完整账本到「文件」或 iCloud 云盘",
+                                    detail: "包含账本、分类规则和操作记录，可保存到「文件」或 iCloud 云盘",
                                     symbol: "square.and.arrow.up.fill",
                                     color: FolioTheme.accent
                                 )

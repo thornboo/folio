@@ -95,6 +95,24 @@ struct AgentReviewView: View {
                         default:
                             waiting
                         }
+                        if live != nil {
+                            NavigationLink(value: LedgerDestination.rules) {
+                                FolioCard(padding: 16) {
+                                    HStack(spacing: 12) {
+                                        FolioIconBadge(symbol: "tag", color: FolioTheme.accent, size: 38)
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text("自动分类").font(.subheadline.weight(.semibold))
+                                            Text("按你确认的规则整理新导入的支出")
+                                                .font(.caption).foregroundStyle(.secondary)
+                                        }
+                                        Spacer(minLength: 0)
+                                        Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(
+                                            .tertiary)
+                                    }
+                                }
+                            }
+                            .buttonStyle(.plain).accessibilityIdentifier("agent.rules")
+                        }
                         if let demo { AgentReviewEntry(demo: true, open: demo) }
                     }
                     .frame(maxWidth: 640)

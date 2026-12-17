@@ -2,10 +2,11 @@
 
 从这些场景开始读。
 
-**[财务 Agent 第三阶段](agent-providers.md)** 支持自配模型、按次预览和受限排序。初始只在本机整理。可先用[四份虚构账单](agent.md)了解自动核对，再进入独立[练习账本](agent-actions.md)试用分类、来源关联、退款和撤销。联网与修改账本分别授权。
+**[财务 Agent 第四阶段](agent-rules.md)** 支持在本机按已授权规则补充新支出的分类。[第三阶段](agent-providers.md) 支持自配模型、按次预览和受限排序。初始只在本机整理。可先用[四份虚构账单](agent.md)了解自动核对，再进入独立[练习账本](agent-actions.md)试用分类、来源关联、退款和撤销。联网与修改账本分别授权。
 
 | 想了解什么 | 对应设计 | 可运行的依据 |
 | --- | --- | --- |
+| 如何限定商户、付款账户和月额度，撤销一次自动分类 | [自动分类](agent-rules.md) | [导入和撤销测试](../../folioTests/Agent/RuleSessionTests.swift) |
 | 怎样试用外部模型、限制账单分享和撤销许可 | [模型与隐私](agent-providers.md) | [四协议验证](../../folioTests/Agent/ModelIntegrationTests.swift) · [授权与恢复](../../folioTests/Agent/ModelSessionTests.swift) |
 | 如何先看改动、确认记账、重启后再撤销 | [练习账本](agent-actions.md) | [受控操作](../../folioTests/Agent/AgentDecisionTests.swift) · [失败恢复](../../folioTests/Agent/AgentReplayTests.swift) · [界面测试](../../folioUITests/AgentActionUITests.swift) |
 | 模拟模型如何解释重复记录、查找退款和恢复进度 | [在手机上试一次](agent.md#在手机上试一次) | [只读工具](../../folioTests/Agent/AgentReadToolsTests.swift) · [中断恢复](../../folioTests/Agent/AgentCoordinatorTests.swift) · [界面测试](../../folioUITests/AgentUITests.swift) |

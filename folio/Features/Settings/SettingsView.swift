@@ -143,6 +143,11 @@ struct SettingsView: View {
                     Label("AI 与隐私", systemImage: "lock.shield")
                 }
                 .accessibilityIdentifier("settings.models")
+
+                NavigationLink(value: LedgerDestination.rules) {
+                    Label("自动分类", systemImage: "tag")
+                }
+                .accessibilityIdentifier("settings.rules")
             }
             .listRowBackground(FolioTheme.card)
 

@@ -2,9 +2,13 @@
 
 [产品范围](agent.md) · [调用与恢复](agent-tools.md) · [原生边界与验收](agent-swift.md)
 
-## 现行账本 v7 与设备库 v2
+## 现行账本 v8 与设备库 v2
 
 [第七份账本迁移](../../folio/Infrastructure/Persistence/Migrations/007_agent_receipts.sql)在 v6 上增加 `agent_receipts`。每一行对应一个用户确认的分类、关联或退款请求。组 ID、组内次序、数量、摘要及来源证据与账本事实一起提交。`v_agent_receipt_provenance` 和 `v_agent_receipt_audit` 用于核验实际操作、分录、来源和操作日志。撤销追加新操作和日志，原回执保留。账本备份包含这些记录，恢复时[验证](../../folio/Infrastructure/Backup/BackupValidation.swift)它们之间的关系。
+
+[第八份迁移](../../folio/Infrastructure/Persistence/Migrations/008_agent_rules.sql)增加 `source_events.identified_merchant`，旧来源默认不具备商户证明。`grants` 保存单笔和每月限额，`agent_rule_versions` 固定实际付款账户、平台、导入范围、完整商户、目标分类、设备绑定及有效期。修订时停用旧授权，在同一规则下追加版本。`agent_rule_receipts` 将每次新支出的分类结果与来源、分录、授权、执行月和金额绑定。撤销追加操作，不删除原回执。恢复备份后只保留历史，设备绑定更新，必须重新授权。
+
+[写入器](../../folio/Infrastructure/Persistence/RuleImport.swift)只在原始导入事务中应用分类。`v_agent_rule_lineage`、`v_agent_rule_provenance` 和 `v_agent_rule_audit` 分别校验授权版本、交易来源与变更日志。月累计按同一 `rule_id` 的所有版本计算，包括已停用和已撤销的操作。详见[自动分类流程](agent-rules.md)。
 
 [AgentWorkspace](../../folio/Infrastructure/Agent/AgentWorkspace.swift) 在账本旁建立有文件保护的 `ledger.sqlite.agent/`，排除系统备份。`Binding` 保存本机绑定和首次打开时已有的批次 ID。按需创建 `tasks.sqlite`。只读演示使用内存任务库。练习账本拥有独立临时目录。导出和恢复的内容不包含设备库。
 
@@ -27,7 +31,7 @@
 
 ## 后续目标结构
 
-下面两套 DDL 仅用于在内存中讨论后续规则和服务。第一段以[前六份迁移](../../folio/Infrastructure/Persistence/Migrations)为起点，第二段以空库为起点。草案中的回执和设备表与现行表有同名对象。请勿在实际账本或设备库上执行。后续功能应分别从账本 v7 和设备 v2 增量升级。
+下面两套 DDL 仅用于在内存中记录早期设计和后续服务。第一段以[前六份迁移](../../folio/Infrastructure/Persistence/Migrations)为起点，第二段以空库为起点。草案中的回执和设备表与现行表有同名对象。请勿在实际账本或设备库上执行。后续功能应分别从账本 v8 和设备 v2 增量升级。
 
 ## 数据归属
 

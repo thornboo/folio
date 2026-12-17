@@ -16,11 +16,15 @@
 - [提议](../../folio/App/Agent/AgentProposals.swift)使用模拟模型的一次性调用。[本机确认](../../folio/App/Agent/AgentDecisionSession.swift)持有临时权限。确认页与选择页共用[同一导航栈](../../folio/Features/Agent/AgentActionSheet.swift)。进入后台时撤销挂起的确认。
 - [写入](../../folio/Infrastructure/Persistence/AgentWrites.swift)在同一 GRDB 事务复核事实、调用[分类命令](../../folio/Infrastructure/Persistence/AgentClassification.swift)或原生导入与冲销命令，保存[回执](../../folio/Infrastructure/Persistence/AgentReceipts.swift)。[界面测试](../../folioUITests/AgentActionUITests.swift)覆盖[练习步骤](agent-actions.md)和独立账本。
 
-以下为后续完整接口草图。接入顺序同时标注已落地的能力与后续自动规则要求。当前实现以以上代码、[迁移](agent-storage.md)和[验收流程](agent-actions.md)为准。
+下方完整接口草图保留长期设计。当前实现以现有代码、[迁移](agent-storage.md)与各阶段验收为准。
 
 ## 已落地的第三阶段
 
 [ModelSession](../../folio/App/Agent/ModelSession.swift)把手动联网和自动核对分开。它从限定的[输入结构](../../folio/Domain/Agent/ModelPrompt.swift)生成一次性预览，[ModelVault](../../folio/Infrastructure/Agent/ModelVault.swift)通过[钥匙串](../../folio/Infrastructure/Agent/ModelKeychain.swift)取对应密钥，交给[四种协议](../../folio/Infrastructure/Agent/ModelCodec.swift)和[临时 HTTPS 会话](../../folio/Infrastructure/Agent/ModelTransport.swift)。[使用说明](agent-providers.md)列出按次授权、月次数上限和异常处理。
+
+## 已落地的第四阶段
+
+[本机规则](agent-rules.md)由 [RuleEditor](../../folio/Features/Agent/RuleEditor.swift) 填写范围并发起试算，[RuleConfirmation](../../folio/Features/Agent/RuleConfirmation.swift) 单独确认。[RuleSession](../../folio/App/Agent/RuleSession.swift) 把预览绑定到当前会话与账本。[RuleRegistry](../../folio/Infrastructure/Persistence/RuleRegistry.swift) 读取授权和用量，[RuleImport](../../folio/Infrastructure/Persistence/RuleImport.swift) 在原导入事务中复核并执行。模型接口没有创建、启用或执行规则的入口。
 
 ## 后续完整方案的文件职责
 
@@ -159,9 +163,9 @@ enum PauseReason: Sendable { case locked, stale, budget, unknownUsage, needsRevi
 ## 接入现有账本的顺序
 
 1. [ImportPlanner](../../folio/Domain/Import/ImportPlanner.swift) 和 [ImportCommands](../../folio/Infrastructure/Persistence/ImportCommands.swift) 继续决定哪些记录已入账。只在导入提交后排任务。若入队前中断，前台按有效批次扫描补齐。旧账本首次启用只建立基线，历史整理由用户发起。规则仅消费其生效后的新记录。
-2. [导入建议](../../folio/Domain/Import/ImportPlanner.swift)按类型和商户查找可复用的历史选择。按 `posting_details.operation_id → agent_receipts.request_id` 排除整理页的批量分类，也排除已归档及不能按一级名称复用的二级分类。保留本次显式选择、清空和原文件提示之间的区别。后续自动分类同样不能成为无条件的导入默认值或记忆证据。
+2. [导入建议](../../folio/Domain/Import/ImportPlanner.swift)按类型和商户查找可复用的历史选择。按 `posting_details.operation_id → agent_receipts.request_id` 排除整理页的批量分类，也排除已归档及不能按一级名称复用的二级分类。保留本次显式选择、清空和原文件提示之间的区别。自动分类通过 `agent_rule_receipts` 排除，同样不能成为无条件的导入默认值或记忆证据。
 3. [LedgerQueries](../../folio/Infrastructure/Persistence/LedgerQueries.swift)读取分类 ID、父分类、完整路径、锁和来源。[LedgerCommands](../../folio/Infrastructure/Persistence/LedgerCommands.swift)在整笔重新保存时保留相同分类的实际 ID，并保留用户手动清空的锁。[生活费](../../folio/Infrastructure/Persistence/PlanningQueries.swift)按父分类和退款后净额计算。
-4. [账本内部分类命令](../../folio/Infrastructure/Persistence/AgentClassification.swift)按 ID 操作。限于已过账未冲销的支出对方分录。人工确认用 `user/classify` 并写手工锁。后续授权自动分类将使用 `agent/classify` 和有效 `grant_id`，保留未锁定状态。现有 `LedgerCommand.start` 固定为用户身份，应保留用户默认入口并单独增加受限入口，不能给模型一个可传 `actor` 的参数。记录变更前后的分类、锁、详情行是否存在、原操作 ID 和项目，标签独立保留。
+4. [账本内部分类命令](../../folio/Infrastructure/Persistence/AgentClassification.swift)按 ID 操作。限于已过账未冲销的支出对方分录。人工确认用 `user/classify` 并写手工锁。已授权的自动分类使用 `agent/classify` 和有效 `grant_id`，保留未锁定状态。现有 `LedgerCommand.start` 固定为用户身份，规则另有受限入口，不能给模型一个可传 `actor` 的参数。记录变更前后的分类、锁、详情行是否存在、原操作 ID 和项目，标签独立保留。
 5. [ImportResolution](../../folio/Infrastructure/Persistence/ImportResolution.swift) 保留原生事务入口。内部用例接受调用者的 `db`，供原有界面与 Agent 确认共用。人工授权 `link` 仅关联已有普通支出，复核 [canMatch](../../folio/Domain/Import/EvidenceReview.swift) 并只加来源。`refund` 复核 `canRefund`、`potentialReturn` 和原现金账户，采用用户 `match` 决策加独立 `record` 退款，拒绝信用退款和可疑重复。回执在同一事务最后插入。保留原有摘要和过账触发器。
 6. `LedgerSession.save` 继续协调前台写入，提交后刷新失败不能重写。所有会改变执行资格的本机动作与最终提交通过同一串行入口排序。执行前占用短暂的不可重入区间，确认任务租约、会话、绑定和授权仍有效，再在 `LedgerStore.queue.write` 内同步重查业务约束并写入。禁止在这个区间做模型调用。锁定优先清空 UI 和挂起请求，已进入不可中断的事务以账本回执为准。
 7. [SmallSpending](../../folio/Domain/Ledger/SmallSpending.swift)、[CashPlan.simulate](../../folio/Domain/Planning/CashPlan.swift)、[SpendingPlan](../../folio/Domain/Planning/SpendingPlan.swift) 和 [SavingsBook](../../folio/Domain/Savings/SavingsBook.swift) 提供事实。额度、实际收入、预留转存、固定支出和可支配金额均由原领域计算。存在资金缺口、待核对事项或缺少必要输入时沿用原模块的不可建议状态。
@@ -176,14 +180,14 @@ enum PauseReason: Sendable { case locked, stale, budget, unknownUsage, needsRevi
 
 ## 分阶段验收
 
-第一阶段可运行[工具](../../folioTests/Agent/AgentReadToolsTests.swift)、[协调器](../../folioTests/Agent/AgentCoordinatorTests.swift)、[设备库](../../folioTests/Agent/AgentTaskStoreTests.swift)、[会话](../../folioTests/Agent/AgentSessionTests.swift)和[界面测试](../../folioUITests/AgentUITests.swift)。第二阶段另有[确认与撤销](../../folioTests/Agent/AgentDecisionTests.swift)、[重试](../../folioTests/Agent/AgentReplayTests.swift)、[备份](../../folioTests/Agent/AgentDecisionBackupTests.swift)和[回执约束](../../folioTests/Agent/AgentReceiptSchemaTests.swift)测试。第三阶段新增下表的外部建议。自动分类、长期记忆和硬预算仍待实现。
+第一阶段可运行[工具](../../folioTests/Agent/AgentReadToolsTests.swift)、[协调器](../../folioTests/Agent/AgentCoordinatorTests.swift)、[设备库](../../folioTests/Agent/AgentTaskStoreTests.swift)、[会话](../../folioTests/Agent/AgentSessionTests.swift)和[界面测试](../../folioUITests/AgentUITests.swift)。第二阶段另有[确认与撤销](../../folioTests/Agent/AgentDecisionTests.swift)、[重试](../../folioTests/Agent/AgentReplayTests.swift)、[备份](../../folioTests/Agent/AgentDecisionBackupTests.swift)和[回执约束](../../folioTests/Agent/AgentReceiptSchemaTests.swift)测试。第三阶段新增下表的外部建议。第四阶段可复测[自动分类](agent-rules.md)。长期记忆和硬预算仍待实现。
 
 | 阶段 | 必须通过的场景 | 失败时边界 |
 | --- | --- | --- |
 | 1 · 本地只读 | 用[虚构样例](../../folioTests/Import/ExampleStatementTests.swift)和假模型，从整理卡打开三项待核对，四份文件重复导入新增为 0。咖啡只算一次，分析前后现金 504000 分、净支出 6000 分。隐藏金额时聊天、卡片、通知、朗读及应用切换快照不泄露金额 | 无网络也能核对，分析前后账本业务表相同 |
 | 2 · 人工确认 | 只关联证据不改余额。用户核对后记 850 分退款，余额 504850 分、净支出 5150 分、待办 2。重复确认、提交后杀进程、刷新失败均只出现一次。批量分类改一项后整个旧批失效。精确撤销后可正常撤销原导入 | 缺确认、信用退款、已退款、订单冲突、同价不同订单一律不自动合并或过账 |
 | 3 · 外部建议 | [四种协议](../../folioTests/Agent/ModelIntegrationTests.swift)、[设备密钥](../../folioTests/Agent/ModelVaultTests.swift)、[跨窗口与恢复](../../folioTests/Agent/ModelSessionTests.swift)、[前后台与预览](../../folioUITests/ModelUITests.swift) | 默认零请求，撤权、掩码、后台和旧预览无法继续，模型不能写账 |
-| 后续 · 自动分类 | 单笔限额 3000 分，月累计 3000 分。先归类 1680 分，换版本后再归类 1320 分可行，1321 分不可行。撤权或超过额度后，同商户新导入的无分类记录仍为空。另测并发、跨月、撤销、旧回调、时钟回拨、手工锁、同名子类及同来源重导 | 授权失效产生 0 笔新改动，账户余额、储蓄和债务完全不变 |
+| 4 · 自动分类 | 单笔限额 3000 分，月累计 3000 分。先归类 1680 分，换版本后再归类 1320 分可行，1321 分不可行。撤权或超过额度后，同商户新导入的无分类记录仍为空。另测并发、跨月、撤销、旧回调、时钟回拨、手工锁、同名子类及同来源重导 | 授权失效产生 0 笔新改动，账户余额、储蓄和债务完全不变 |
 | 后续 · 私有记忆与完整计费 | 删除会话不丢已提交回执。敏感记忆缺确认不保存。用捕获请求的假服务验字段及目标切换，输入注入、超额、伪造确认、撤权和计费未知都不能额外发送。试算与原生数字一致 | 无配置走本地路径。日志仅含有限原因码、次数和耗时，禁止正文、密钥、账户和金额 |
 | 每个可写阶段 | 旧版本升级、损坏或篡改文件、全库备份恢复及撤回、替换中断和设备库缺失。用已取消任务及相同 ID 的旧备份验证失活。复跑[现有工程回归](swift.md)以及[储蓄转存](savings.md) | 旧规则、旧请求和旧路由触发次数均为 0，历史回执可读，原有账本可独立使用 |
 

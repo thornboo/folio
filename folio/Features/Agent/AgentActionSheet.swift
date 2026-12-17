@@ -12,6 +12,8 @@ struct AgentActionSheet: View {
     let personal: LedgerSession?
     let preferences: UserDefaults
     var importClassifications: Set<String>? = nil
+    var ruleID: String? = nil
+    var classificationTitle: String = "本批分类"
     @State private var practice: LedgerSession?
     @State private var decisions = AgentDecisionSession()
     @State private var history = false
@@ -23,6 +25,16 @@ struct AgentActionSheet: View {
 
     private var ledger: LedgerSession? { personal ?? practice }
     private var demo: Bool { personal == nil }
+    private var scope: Set<String>? {
+        guard let ruleID else { return importClassifications }
+        return Set((decisions.book?.history ?? []).compactMap { $0.rule?.ruleID == ruleID ? $0.id : nil })
+    }
+
+    private var title: String {
+        if ruleID != nil { return "规则操作记录" }
+        if importClassifications != nil { return classificationTitle }
+        return demo ? "练习账本" : "账单操作"
+    }
     private var revision: UUID? {
         if let ledger, case .ready(let data) = ledger.state { return data.revision }
         return nil
@@ -43,7 +55,7 @@ struct AgentActionSheet: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .folioCanvasBackground()
-            .navigationTitle(importClassifications == nil ? (demo ? "练习账本" : "账单操作") : "本批分类")
+            .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -56,7 +68,7 @@ struct AgentActionSheet: View {
                     case .classify:
                         AgentCategorySelection(book: book, present: propose)
                     case .undo(let group):
-                        AgentUndoSelection(book: book, group: group, scope: importClassifications, present: undo)
+                        AgentUndoSelection(book: book, group: group, scope: scope, present: undo)
                     case .confirm(let id):
                         if let plan = decisions.preview, plan.id == id {
                             AgentConfirmation(
@@ -104,7 +116,7 @@ struct AgentActionSheet: View {
     private func content(_ book: AgentActionBook) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                if importClassifications == nil {
+                if scope == nil {
                     Picker("当前页面", selection: $history) {
                         Text("整理建议").tag(false)
                         Text("操作记录").tag(true)
@@ -118,8 +130,8 @@ struct AgentActionSheet: View {
                         .accessibilityIdentifier("actions.result")
                 }
                 totals(book)
-                if history || importClassifications != nil {
-                    AgentDecisionHistory(book: book, scope: importClassifications, reverse: undo)
+                if history || scope != nil {
+                    AgentDecisionHistory(book: book, scope: scope, reverse: undo)
                 } else {
                     AgentSuggestions(book: book, propose: propose)
                 }
