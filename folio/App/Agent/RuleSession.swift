@@ -77,6 +77,7 @@ final class RulePermit: @unchecked Sendable {
 
 extension LedgerSession {
     func invalidateRules() {
+        habits.clear()
         ruleSessionID = UUID()
         rulePermit?.invalidate()
         rulePermit = nil
@@ -109,6 +110,7 @@ extension LedgerSession {
 
     /// Called only after native confirmation of all fields in this particular preview.
     func enableRule(_ plan: RulePreview) async throws {
+        if let suggestion = plan.suggestion { try habits.validate(suggestion, in: self) }
         try await withRulePermission(plan.scope) { store, permit in
             try await store.queue.write { db in
                 let now = try permit.consume(on: store.queue)

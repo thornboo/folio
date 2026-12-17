@@ -89,7 +89,11 @@ struct AgentCategorySelection: View {
     let book: AgentActionBook
     var entryIDs: Set<String>?
     let present: ([AgentChange]) -> Void
-    @State private var selected: [String: String] = [:]
+    private struct Choice {
+        let id: String
+        let picked: Bool
+    }
+    @State private var selected: [String: Choice] = [:]
     @State private var filter = ""
 
     private var ordered: [LedgerEntry] {
@@ -144,7 +148,9 @@ struct AgentCategorySelection: View {
                             selected.removeAll()
                         } else {
                             for entry in visible where selected.count < 20 {
-                                if let category = book.suggestion(for: entry) { selected[entry.id] = category.id }
+                                if let category = book.suggestion(for: entry) {
+                                    selected[entry.id] = Choice(id: category.id, picked: false)
+                                }
                             }
                         }
                     }
@@ -170,7 +176,9 @@ struct AgentCategorySelection: View {
         .safeAreaInset(edge: .bottom) {
             AgentActionButton(title: "预览 \(selected.count) 笔改动", id: "actions.previewCategories") {
                 let changes = ordered.compactMap { entry in
-                    selected[entry.id].map { AgentChange.classify(transaction: entry.id, category: $0) }
+                    selected[entry.id].map {
+                        AgentChange.classify(transaction: entry.id, category: $0.id, picked: $0.picked)
+                    }
                 }
                 present(changes)
             }
@@ -180,7 +188,7 @@ struct AgentCategorySelection: View {
 
     private func categoryRow(_ entry: LedgerEntry) -> some View {
         let choices = book.snapshot.expenseCategories.filter { $0.id != entry.classification?.categoryID }
-        let choice = selected[entry.id]
+        let choice = selected[entry.id]?.id
         let suggestion = book.suggestion(for: entry)
         let label = choices.first { $0.id == choice }?.path ?? suggestion?.path
         let full = selected.count == 20 && choice == nil
@@ -189,7 +197,7 @@ struct AgentCategorySelection: View {
                 if choice != nil {
                     selected[entry.id] = nil
                 } else if let suggestion {
-                    selected[entry.id] = suggestion.id
+                    selected[entry.id] = Choice(id: suggestion.id, picked: false)
                 }
             } label: {
                 Image(systemName: choice == nil ? "circle" : "checkmark.circle.fill")
@@ -209,7 +217,7 @@ struct AgentCategorySelection: View {
                 Menu {
                     ForEach(choices) { category in
                         Button {
-                            selected[entry.id] = category.id
+                            selected[entry.id] = Choice(id: category.id, picked: true)
                         } label: {
                             if category.id == choice {
                                 Label(category.path, systemImage: "checkmark")

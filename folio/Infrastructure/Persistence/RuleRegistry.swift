@@ -74,7 +74,13 @@ struct RuleRegistry {
             ContinuousClock.now < plan.deadline, RuleVersion.cycle(at: now) == RuleVersion.cycle(at: plan.preparedAt)
         else { throw AgentFailure.stale }
         let snapshot = try LedgerStore.snapshot(db, on: Date(timeIntervalSince1970: TimeInterval(now)))
-        let fresh = try book(snapshot, scope: plan.scope, clockValid: true).preview(plan.draft)
+        let current = book(snapshot, scope: plan.scope, clockValid: true)
+        if let suggestion = plan.suggestion {
+            let choices = try CategoryChoice.current(in: db, now: now)
+            guard current.suggestions(from: choices, preferencesID: suggestion.preferencesID).contains(suggestion)
+            else { throw AgentFailure.stale }
+        }
+        let fresh = try current.preview(plan.draft, suggestion: plan.suggestion)
         guard fresh.previous == plan.previous, (plan.previous?.revision ?? 0) < Int.max,
             fresh.samples.count == plan.samples.count,
             zip(fresh.samples, plan.samples).allSatisfy({ a, b in

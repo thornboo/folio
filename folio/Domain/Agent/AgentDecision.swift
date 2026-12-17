@@ -17,10 +17,17 @@ enum AgentEffect: String, Sendable {
 
 /// Commands are resolved locally. Undo is only constructed by the native history view.
 enum AgentChange: Equatable, Sendable {
-    case classify(transaction: String, category: String)
+    case classify(transaction: String, category: String, picked: Bool = false)
     case link(event: String, transaction: String)
     case refund(event: String, transaction: String)
     case undo(request: String)
+
+    /// True only for a deliberate choice in the native category picker.
+    /// Accepting one or all proposed labels is not a training example.
+    var pickedCategory: Bool {
+        if case .classify(_, _, let picked) = self { return picked }
+        return false
+    }
 }
 
 struct AgentReceipt: Identifiable, Sendable {

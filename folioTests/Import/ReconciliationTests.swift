@@ -155,6 +155,27 @@ struct ReconciliationTests {
         }
     }
 
+    @Test func summaryTextCannotSupplyOrInheritAMerchantDecision() async throws {
+        try await ledger { store, _, _ in
+            let named = try document("2025-01-02 08:00:00,云朵小铺,支出,8.50,工资卡,成功,NAMED-1")
+            let option = ImportOptions(categories: [2: "出差"])
+            _ = try await store.commitImport(store.previewImport(named, options: option))
+            let csv = """
+                交易时间,交易场所,收支,金额,支付方式,交易状态,流水号
+                2025-01-03 08:30:00,云朵小铺,支出,6.90,工资卡,成功,SUMMARY-1
+                2025-01-04 08:30:00,青禾小铺,支出,9.90,工资卡,成功,SUMMARY-2
+                """
+            let summary = try StatementReader.decode(Data(csv.utf8), format: "csv", preferredSource: .alipay)
+            let preview = try await store.previewImport(summary, options: .init(categories: [3: "会议"]))
+            #expect(preview.items.first?.line.identifiedMerchant == false)
+            #expect(preview.items.first?.category == nil)
+            _ = try await store.commitImport(preview)
+            let next = try document("2025-01-05 08:00:00,青禾小铺,支出,1.50,工资卡,成功,NAMED-2")
+            let proposed = try await store.previewImport(next)
+            #expect(proposed.items.first?.category == nil)
+        }
+    }
+
     @Test func settlingAnExistingBillAndReversingReopensBothBillAndReview() async throws {
         try await ledger { store, bank, _ in
             let id = try await store.addBill(name: "已订餐费", amountFen: 1680, dueOn: "2025-01-02", accountID: bank)

@@ -55,13 +55,14 @@ enum AgentDigest {
                 .string(entry.statementID), .string(detail?.postingID), .string(detail?.categoryID),
                 .string(detail?.operationID), .string(detail?.projectID), .flag(detail?.locked == true),
                 .flag(detail?.exists == true), .string(item.category?.id), .string(item.category?.path),
+                .flag(item.action.pickedCategory),
                 .string(item.reversing?.id), .string(item.reversing?.refundID),
                 .string(item.reversing?.oldCategoryID), .string(item.reversing?.priorPath),
                 .integer(item.amountFen), .list(item.event.map { [source($0)] } ?? []),
             ])
         }
         return hash([
-            .string("folio-confirm-1"), .string(binding.uuidString), .string(task.uuidString),
+            .string("folio-confirm-2"), .string(binding.uuidString), .string(task.uuidString),
             .string(group.uuidString), .string(revision.uuidString), .string(undo ? "undo" : "apply"),
             .string("user"), .integer(expiry), .list(items),
         ])

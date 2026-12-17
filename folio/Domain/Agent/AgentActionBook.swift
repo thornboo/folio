@@ -66,7 +66,7 @@ struct AgentActionBook: Sendable {
 
     func difference(for action: AgentChange) throws -> AgentDifference {
         switch action {
-        case .classify(let id, let target):
+        case .classify(let id, let target, _):
             guard let entry = entries[id], Self.canClassify(entry), let category = categories[target],
                 entry.classification?.categoryID != category.id
             else { throw AgentFailure.stale }

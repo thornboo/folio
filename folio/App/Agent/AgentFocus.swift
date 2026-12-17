@@ -32,7 +32,7 @@ struct AgentFocus: Identifiable, Sendable {
             return changes.count == 1 && findings.contains { $0.proposal == changes[0] }
         case .spending(_, let entries, _):
             return changes.allSatisfy {
-                guard case .classify(let id, _) = $0 else { return false }
+                guard case .classify(let id, _, _) = $0 else { return false }
                 return entries.contains(id)
             }
         }

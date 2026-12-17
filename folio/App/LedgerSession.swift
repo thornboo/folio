@@ -28,6 +28,7 @@ final class LedgerSession {
     private let practice: AgentDemo?
     let preferences: UserDefaults
     let agent = AgentSession()
+    let habits = HabitSession()
     @ObservationIgnored private(set) lazy var models = ModelSession(vault: ModelVault(ledger: file))
 
     var modelBinding: UUID? {
@@ -130,6 +131,22 @@ final class LedgerSession {
         return book
     }
 
+    func ruleSuggestions(scope: RuleScope, preferences: HabitPreferences) async throws -> [RuleSuggestion] {
+        guard preferences.enabled, let store, case .ready(let snapshot) = state,
+            try currentRuleScope() == scope, preferences.binding == scope.binding
+        else { throw AgentFailure.stale }
+        let time = ruleClock.read()
+        return try await store.queue.read { db in
+            try Task.checkCancellation()
+            let registry = try RuleRegistry(db, now: time.seconds)
+            let book = registry.book(snapshot, scope: scope, clockValid: time.reliable)
+            guard book.trusted else { throw AgentFailure.stale }
+            let choices = try CategoryChoice.current(in: db, now: time.seconds)
+            try Task.checkCancellation()
+            return book.suggestions(from: choices, preferencesID: preferences.version).filter(preferences.permits)
+        }
+    }
+
     func retainedImportEntries(_ batchID: String, revision: UUID) async throws -> Set<String> {
         guard let store, !saving, case .ready(let snapshot) = state, snapshot.revision == revision else {
             throw ImportError.stale
@@ -159,6 +176,7 @@ final class LedgerSession {
     }
 
     private func publish(_ data: LedgerSnapshot) {
+        habits.clear()
         models.clear()
         agent.clear()
         // Establish the baseline before the first import. An unavailable device

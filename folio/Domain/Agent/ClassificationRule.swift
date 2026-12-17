@@ -143,11 +143,20 @@ struct RuleBook: Sendable {
         rule.status(at: now, binding: scope.binding, trusted: trusted)
     }
 
-    func preview(_ draft: RuleDraft) throws -> RulePreview {
+    func examples(for source: RuleSource) -> [LedgerEntry] {
+        examples[source.id] ?? []
+    }
+
+    func preview(_ draft: RuleDraft, suggestion: RuleSuggestion? = nil) throws -> RulePreview {
         guard trusted, draft.valid, sources.contains(where: { $0.id == draft.source.id && $0 == draft.source }),
             categories.contains(draft.category)
         else { throw AgentFailure.invalidRequest }
         let prior = versions.first { $0.source.id == draft.source.id }
+        if let suggestion {
+            guard suggestion.scope == scope, suggestion.source == draft.source, prior == nil else {
+                throw AgentFailure.stale
+            }
+        }
         let items = examples[draft.source.id] ?? []
         var remaining = max(0, draft.monthlyFen - (prior?.usedFen ?? 0))
         // A counterfactual, oldest first. Never enqueue or change a historical transaction.
@@ -169,7 +178,7 @@ struct RuleBook: Sendable {
         }
         return RulePreview(
             scope: scope, draft: draft, previous: prior, preparedAt: now,
-            samples: samples.reversed())
+            samples: samples.reversed(), suggestion: suggestion)
     }
 }
 
@@ -186,6 +195,7 @@ struct RulePreview: Identifiable, Sendable {
     let previous: RuleVersion?
     let preparedAt: Int64
     let samples: [Sample]
+    let suggestion: RuleSuggestion?
     let deadline = ContinuousClock.now.advanced(by: .seconds(300))
     var expires: Int64 { preparedAt + Int64(draft.days) * 86_400 }
     var usedFen: Int64 { previous?.usedFen ?? 0 }
@@ -193,12 +203,14 @@ struct RulePreview: Identifiable, Sendable {
     var hits: Int { samples.count { $0.exclusion == nil } }
 
     fileprivate init(
-        scope: RuleScope, draft: RuleDraft, previous: RuleVersion?, preparedAt: Int64, samples: [Sample]
+        scope: RuleScope, draft: RuleDraft, previous: RuleVersion?, preparedAt: Int64, samples: [Sample],
+        suggestion: RuleSuggestion?
     ) {
         self.scope = scope
         self.draft = draft
         self.previous = previous
         self.preparedAt = preparedAt
         self.samples = samples
+        self.suggestion = suggestion
     }
 }

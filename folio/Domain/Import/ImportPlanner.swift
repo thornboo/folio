@@ -55,7 +55,9 @@ struct ImportPlanner {
             let category: String?
             if let explicit = options.categories[line.row] {
                 category = cleaned(explicit)
-            } else if let account, line.kind.ordinary == .expense, line.identifiedMerchant, !ruleSources.isEmpty,
+            } else if !line.identifiedMerchant || !RuleSource.identified(line.merchant, provider: document.source) {
+                category = line.category
+            } else if let account, line.kind.ordinary == .expense, !ruleSources.isEmpty,
                 ruleSources.contains(RuleSource.key(account.id, document.source, document.scope, line.merchant))
             {
                 // RuleImport applies only after a separate grant and quota check.
@@ -146,7 +148,8 @@ struct ImportPlanner {
             }
             // A linked bank receipt is not a second choice of category. Batch confirmations
             // only apply to selected rows, and a root label cannot round-trip a child ID.
-            if item.createdEntry, let category = entry.category, item.line.merchant != document.source.name,
+            if item.createdEntry, item.line.identifiedMerchant, let category = entry.category,
+                RuleSource.identified(item.line.merchant, provider: document.source),
                 let detail = entry.classification, detail.locked, !detail.agentAssigned,
                 !detail.isSubcategory, !detail.archived
             {

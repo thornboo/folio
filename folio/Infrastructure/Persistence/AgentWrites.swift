@@ -38,6 +38,10 @@ extension LedgerStore {
         case .classify:
             guard let category = change.category else { throw AgentFailure.invalidRequest }
             try AgentClassification.apply(db, command: command, entry: entry, category: category)
+            if change.action.pickedCategory {
+                try command.log(
+                    db, entity: "agent_receipts", key: command.id, field: "chosen_category_id", new: category.id)
+            }
         case .link, .refund:
             guard let event = change.event else { throw AgentFailure.invalidRequest }
             let resolution: ImportResolution = change.kind == .link ? .match(entry.id) : .refund(expense: entry.id)

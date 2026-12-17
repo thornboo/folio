@@ -7,7 +7,7 @@ import Testing
 /// The dates are historical fixtures. Device time is injected into the rule
 /// gate only, never into the parser, the ledger amounts, or the provider code.
 @MainActor
-private struct RulesFixture {
+struct RulesFixture {
     let ledger: LedgerSession
     let file: URL
 
