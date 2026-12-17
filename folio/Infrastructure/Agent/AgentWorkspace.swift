@@ -12,7 +12,7 @@ struct AgentWorkspace: Sendable, Equatable {
         let historical: Set<String>
     }
 
-    private static func directory(for ledger: URL) -> URL {
+    static func directory(for ledger: URL) -> URL {
         ledger.deletingLastPathComponent().appending(
             path: ledger.lastPathComponent + ".agent", directoryHint: .isDirectory)
     }
