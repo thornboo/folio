@@ -274,6 +274,7 @@
 		48EBD91E38A45A35A6032AC2 /* AgentDecisionHistory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentDecisionHistory.swift; sourceTree = "<group>"; };
 		4AB5B8E797B9F6B2797F067E /* BillEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BillEditor.swift; sourceTree = "<group>"; };
 		4BFFC106DDE70A6B04D8D74A /* AgentTaskStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentTaskStoreTests.swift; sourceTree = "<group>"; };
+		4DD4E7FD01EF2987BF07F175 /* agent-actions.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "agent-actions.md"; sourceTree = "<group>"; };
 		4EA19A49FBA17F0BDCC616C6 /* LedgerLocation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LedgerLocation.swift; sourceTree = "<group>"; };
 		4FEAA5585812FF52FF1D2105 /* 01-alipay.csv */ = {isa = PBXFileReference; path = "01-alipay.csv"; sourceTree = "<group>"; };
 		5099E0BDED244231992BA4D9 /* folioUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = folioUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -584,6 +585,7 @@
 		54A79E9097ADE78FE3303094 /* architecture */ = {
 			isa = PBXGroup;
 			children = (
+				4DD4E7FD01EF2987BF07F175 /* agent-actions.md */,
 				1F41374FBA69B892CE55AA7F /* agent-storage.md */,
 				FF0CC1E16B83AA9B2FDB3E1C /* agent-swift.md */,
 				24A499C197570FBB877DDF29 /* agent-tools.md */,
