@@ -365,6 +365,86 @@ struct RuleSessionTests {
         #expect(try await f.ledger.actionBook().history.isEmpty)
     }
 
+    @Test func merchantRuleNeverOverridesAnImportSuggestion() async throws {
+        let f = try await RulesFixture()
+        defer { f.finish() }
+        try await f.activate()
+        let csv = """
+            交易时间,商户,商品说明,收支,金额,支付方式,交易状态,流水号
+            2025-01-07 10:00:00,云朵小铺,早餐,支出,3.20,工资卡,成功,HINT-1
+            2025-01-07 10:00:30,云朵小铺,日常,支出,5.50,工资卡,成功,HINT-2
+            """
+        let doc = try StatementReader.decode(Data(csv.utf8), format: "csv", preferredSource: .wechat)
+        let preview = try await f.ledger.previewImport(doc, options: .init())
+        #expect(preview.newCount == 2 && preview.automaticCount == 1)
+        let row = try #require(preview.items.first)
+        #expect(row.category == "餐饮" && preview.ruleNotices[row.id]?.exclusion == "已有分类")
+        try await f.ledger.commitImport(preview)
+        let data = try f.data
+        #expect(data.entries.first { $0.amountFen == 320 }?.category == "餐饮")
+        #expect(data.entries.first { $0.amountFen == 550 }?.category == "餐饮 / 饮品")
+        #expect(try await f.ledger.ruleBook().versions.first?.usedFen == 550)
+    }
+
+    @Test func twoApprovalsCompeteForOneRemainingAllowance() async throws {
+        let f = try await RulesFixture()
+        defer { f.finish() }
+        try await f.activate()
+        let ledger = f.ledger
+        let first = try await f.preview([f.bill("RACE-1", "16.80")])
+        let second = try await f.preview([f.bill("RACE-2", "18.10")])
+        #expect(first.automaticCount == 1 && second.automaticCount == 1)
+        let tasks = [first, second].map { shown in
+            Task { @MainActor in
+                do {
+                    try await ledger.commitImport(shown)
+                    return true
+                } catch ImportError.stale { return false }
+            }
+        }
+        let results = try await [tasks[0].value, tasks[1].value]
+        #expect(results.filter { $0 }.count == 1)
+        let cost: Int64 = results[0] ? 1680 : 1810
+        #expect(try await ledger.ruleBook().versions.first?.usedFen == cost)
+        #expect(try f.data.cashFen == 498_750 - cost)
+        #expect(try await ledger.actionBook().history.count == 1)
+        let retry = results[0] ? second : first
+        let updated = try await ledger.previewImport(retry.document, options: retry.options)
+        #expect(updated.newCount == 1 && updated.automaticCount == 0)
+    }
+
+    @Test func classifyingAPayLaterPurchaseAndUndoingItPreservesTheDebt() async throws {
+        let f = try await RulesFixture()
+        defer { f.finish() }
+        let ledger = f.ledger
+        let bank = try #require(try f.data.accounts.first { $0.name == "工资卡" })
+        try await ledger.save { store in
+            let start = try #require(CreditCycle.date("2025-01-01"))
+            _ = try await store.addCreditAccount(
+                name: "花呗", kind: .payLater, statementDay: 1, paymentDay: 10, payFromID: bank.id,
+                date: start)
+        }
+        try await f.post([f.bill("CREDIT-1", "12.00", at: "2025-01-02 14:30:00", account: "花呗")])
+        let book = try await ledger.ruleBook()
+        let source = try #require(book.sources.first { $0.accountName == "花呗" })
+        let meal = try #require(book.categories.first { $0.id == "meal" })
+        let plan = try book.preview(
+            RuleDraft(source: source, category: meal, singleFen: 3000, monthlyFen: 3000, days: 30))
+        try await ledger.enableRule(plan)
+        try f.setTime("2025-01-08 12:00:00")
+        #expect(try await f.preview([f.bill("DEBIT-1", "16.80")]).automaticCount == 0)
+        try await f.post([f.bill("CREDIT-2", "16.80", account: "花呗")])
+        let receipt = try #require(try await ledger.actionBook().history.first)
+        let data = try f.data
+        #expect(data.creditDebtFen == 2880 && data.cashFen == 498_750)
+        #expect(data.entries.first { $0.id == receipt.transactionID }?.category == "餐饮")
+        try await f.undo(receipt)
+        let undone = try f.data
+        #expect(undone.creditDebtFen == 2880 && undone.cashFen == data.cashFen)
+        #expect(undone.entries.first { $0.id == receipt.transactionID }?.category == nil)
+        #expect(try BackupValidation.inspect(f.file) == 8)
+    }
+
     @Test func duplicateRequestMustDescribeTheSameAutomaticEffects() async throws {
         let f = try await RulesFixture()
         defer { f.finish() }
