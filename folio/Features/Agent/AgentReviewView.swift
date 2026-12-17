@@ -52,14 +52,17 @@ struct AgentDemoView: View {
 
 struct AgentReviewView: View {
     @Environment(\.scenePhase) private var phase
+    @Environment(LedgerSession.self) private var ledger
     @State private var selected: AgentReviewItem?
+    @State private var showsActions = false
     let agent: AgentSession
     let live: LedgerSnapshot?
     let retry: () -> Void
     var demo: (() -> Void)?
 
     var body: some View {
-        Group {
+        // Keep a single sheet presenter when scene privacy replaces the scroll view.
+        ZStack {
             if phase != .active {
                 Image(systemName: "lock.fill").accessibilityHidden(true)
             } else {
@@ -68,8 +71,11 @@ struct AgentReviewView: View {
                         switch agent.state {
                         case .ready(let snapshot, let report)
                         where live == nil || live?.revision == snapshot.revision:
-                            AgentReviewCards(snapshot: snapshot, report: report, demo: live == nil, selected: $selected)
-                                .id(snapshot.revision)
+                            AgentReviewCards(
+                                snapshot: snapshot, report: report, demo: live == nil, selected: $selected,
+                                showsActions: $showsActions
+                            )
+                            .id(snapshot.revision)
                         case .failed(let reason):
                             ContentUnavailableView {
                                 Label("整理已暂停", systemImage: "exclamationmark.circle")
@@ -105,6 +111,14 @@ struct AgentReviewView: View {
         .folioCanvasBackground()
         .navigationTitle(live == nil ? "示例账单" : "账单整理")
         .navigationBarTitleDisplayMode(.inline)
+        .onChange(of: phase) {
+            if phase == .background { showsActions = false }
+        }
+        .sheet(isPresented: $showsActions) {
+            AmountVisibilityGate {
+                AgentActionSheet(personal: live == nil ? nil : ledger, preferences: ledger.preferences)
+            }
+        }
         // Keep the native editor mounted while the ledger is saving. If a
         // transaction fails its inline error and the user's edits must survive.
         .sheet(item: $selected) { item in
@@ -131,6 +145,7 @@ private struct AgentReviewCards: View {
     let report: AgentReport
     let demo: Bool
     @Binding var selected: AgentReviewItem?
+    @Binding var showsActions: Bool
     @State private var expanded = false
     @State private var showAllSources = false
 
@@ -145,6 +160,26 @@ private struct AgentReviewCards: View {
                 }
             } else {
                 summary
+            }
+            Button {
+                showsActions = true
+            } label: {
+                FolioCard(padding: 14) {
+                    HStack(spacing: 12) {
+                        FolioIconBadge(symbol: "checklist", color: FolioTheme.accent, size: 36)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(demo ? "试用账本操作" : "整理建议与操作记录").font(.headline)
+                            Text(demo ? "在练习账本中分类、关联、确认退款和撤销" : "查看改动，确认后才写入账本")
+                                .font(.footnote).foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(.tertiary)
+                    }
+                }
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("agent.actions")
+            if !report.batches.isEmpty {
                 if !report.findings.isEmpty {
                     VStack(alignment: .leading, spacing: 10) {
                         FolioSectionHeader("核对清单", subtitle: demo ? "点开查看依据" : "点开查看原流水")
@@ -173,7 +208,7 @@ private struct AgentReviewCards: View {
     private var summary: some View {
         LedgerBanner {
             HStack {
-                Label(demo ? "本机模拟 · 虚构数据" : "本机模拟 · 只读", systemImage: "sparkles")
+                Label(demo ? "本机模拟 · 虚构数据" : "本机模拟 · 待确认", systemImage: "sparkles")
                     .font(.subheadline.weight(.semibold)).foregroundStyle(FolioTheme.accent)
                 Spacer()
                 if demo {
