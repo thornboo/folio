@@ -1,24 +1,27 @@
-# Agent 数据库草案
+# Agent 数据库与后续草案
 
 [产品范围](agent.md) · [调用与恢复](agent-tools.md) · [原生边界与验收](agent-swift.md)
 
-## 第一阶段的实际存储
+## 现行账本 v7 与设备库 v2
 
-[AgentWorkspace](../../folio/Infrastructure/Agent/AgentWorkspace.swift) 在账本旁建立有文件保护的 `ledger.sqlite.agent/`，排除系统备份。`Binding` 保存本机绑定和首次打开时已有的批次 ID。仅在需要分析时创建 `tasks.sqlite`。演示改用内存任务库。个人账本沿用 v6，导出和恢复的内容不包含任务库。
+[第七份账本迁移](../../folio/Infrastructure/Persistence/Migrations/007_agent_receipts.sql)在 v6 上增加 `agent_receipts`。每一行对应一个用户确认的分类、关联或退款请求。组 ID、组内次序、数量、摘要及来源证据与账本事实一起提交。`v_agent_receipt_provenance` 和 `v_agent_receipt_audit` 用于核验实际操作、分录、来源和操作日志。撤销追加新操作和日志，原回执保留。账本备份包含这些记录，恢复时[验证](../../folio/Infrastructure/Backup/BackupValidation.swift)它们之间的关系。
 
-[AgentTaskStore](../../folio/Infrastructure/Agent/AgentTaskStore.swift) 注册独立设备迁移 `agent_001_reviews`，设置 `user_version=1`。下表是当前结构。
+[AgentWorkspace](../../folio/Infrastructure/Agent/AgentWorkspace.swift) 在账本旁建立有文件保护的 `ledger.sqlite.agent/`，排除系统备份。`Binding` 保存本机绑定和首次打开时已有的批次 ID。按需创建 `tasks.sqlite`。只读演示使用内存任务库。练习账本拥有独立临时目录。导出和恢复的内容不包含设备库。
+
+[AgentTaskStore](../../folio/Infrastructure/Agent/AgentTaskStore.swift) 依次注册设备迁移 `agent_001_reviews` 和 `agent_002_pending_steps`，设置 `user_version=2`。下表是当前结构。
 
 | 表 | 存放内容 | 约束 |
 | --- | --- | --- |
 | `agent_tasks` | 绑定、批次、摘要、总数、状态、代次、持有进程和租约 | 同一绑定、同一批次只有一项任务。运行时续租 60 秒 |
 | `agent_findings` | 已完成顺序、来源事件 ID、原因码与可选目标交易 ID | 同一任务的序号和事件分别唯一。只允许关联或退款保存目标 |
 | `agent_events` | 领取、暂停、失败、取消、完成的代次和时间 | 与相应状态在同一事务写入 |
+| `agent_steps` | 等待核实的请求和组编号、绑定、任务、摘要、顺序、总数与撤销标志 | 无金额、模型响应或确认票。重启只核实结果，无法从这里发起写入 |
 
 每页一起提交，进度来自已落库的连续结果。过期或被接管的请求不能再写。恢复时按当前证据重新计算建议，任何错配使该批次重新开始。锁屏和进入后台会中断运行，进程重启后可重新领取。恢复账本前作废原绑定，旧记录即使仍在设备库里，也不能作为新账本的结果。任务表不保存商户、账户名、金额、账单原文或模型对话。
 
 ## 后续目标结构
 
-下面两套 DDL 是分别在内存中执行的设计草案。第一段接在[现有六份迁移](../../folio/Infrastructure/Persistence/Migrations)之后，第二段在空库执行。草案不写 `user_version`，也不注册迁移。后续引入完整设备表时需从上面的设备 v1 增量迁移，不能把空库草案直接覆盖到已有设备库。
+下面两套 DDL 仅用于在内存中讨论后续规则和服务。第一段以[前六份迁移](../../folio/Infrastructure/Persistence/Migrations)为起点，第二段以空库为起点。草案中的回执和设备表与现行表有同名对象。请勿在实际账本或设备库上执行。后续功能应分别从账本 v7 和设备 v2 增量升级。
 
 ## 数据归属
 

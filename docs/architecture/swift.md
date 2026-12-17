@@ -4,7 +4,7 @@
 
 继续使用一个 SwiftUI App、一个单元测试目标和一个 UI 测试目标。Swift 6 语言模式，最低 iOS 18。先按职责分目录，日常开发只需打开 `folio.xcodeproj` 的 `folio` scheme。根目录的 `project.yml` 是工程配置来源。
 
-[Agent 的 Swift 模块和验收](agent-swift.md)区分已落地的离线只读引擎和后续接口。四份虚构的导入样例由 XcodeGen 加入 App 资源，测试代码仍只属于测试目标。
+[Agent 的 Swift 模块和验收](agent-swift.md)区分已落地的离线整理、[逐次确认和撤销](agent-actions.md)以及后续接口。四份虚构的导入样例由 XcodeGen 加入 App 资源，测试代码仍只属于测试目标。
 
 ## 已落地的目录
 
@@ -18,6 +18,7 @@ folio/
 ├── docs/architecture/
 │   ├── README.md
 │   ├── agent.md
+│   ├── agent-actions.md
 │   ├── agent-storage.md
 │   ├── agent-swift.md
 │   ├── agent-tools.md
@@ -31,11 +32,16 @@ folio/
 │   ├── App/
 │   │   ├── Agent/
 │   │   │   ├── AgentCoordinator.swift
+│   │   │   ├── AgentDecisionSession.swift
+│   │   │   ├── AgentProposals.swift
 │   │   │   └── AgentSession.swift
 │   │   ├── LedgerSession.swift
 │   │   └── FolioApp.swift
 │   ├── Domain/
 │   │   ├── Agent/
+│   │   │   ├── AgentActionBook.swift
+│   │   │   ├── AgentDecision.swift
+│   │   │   ├── AgentDigest.swift
 │   │   │   ├── AgentModel.swift
 │   │   │   └── AgentReadTools.swift
 │   │   ├── Import/
@@ -81,6 +87,9 @@ folio/
 │   │   │   └── XLSXReader.swift
 │   │   └── Persistence/
 │   │       ├── AccountSettings.swift
+│   │       ├── AgentClassification.swift
+│   │       ├── AgentReceipts.swift
+│   │       ├── AgentWrites.swift
 │   │       ├── BillCommands.swift
 │   │       ├── BillSchedule.swift
 │   │       ├── CreditAccounts.swift
@@ -108,11 +117,16 @@ folio/
 │   │           ├── 003_imports.sql
 │   │           ├── 004_order_revisions.sql
 │   │           ├── 005_wishlist.sql
-│   │           └── 006_savings.sql
+│   │           ├── 006_savings.sql
+│   │           └── 007_agent_receipts.sql
 │   ├── Features/
 │   │   ├── Agent/
+│   │   │   ├── AgentActionSheet.swift
+│   │   │   ├── AgentConfirmation.swift
+│   │   │   ├── AgentDecisionHistory.swift
 │   │   │   ├── AgentFindingRow.swift
 │   │   │   ├── AgentReviewView.swift
+│   │   │   ├── AgentSuggestions.swift
 │   │   │   └── AgentSpendingCard.swift
 │   │   ├── Backup/
 │   │   │   ├── BackupCenter.swift
@@ -168,8 +182,13 @@ folio/
 │   └── Assets.xcassets/
 ├── folioTests/
 │   ├── Agent/
+│   │   ├── AgentClassificationTests.swift
 │   │   ├── AgentCoordinatorTests.swift
+│   │   ├── AgentDecisionBackupTests.swift
+│   │   ├── AgentDecisionTests.swift
 │   │   ├── AgentReadToolsTests.swift
+│   │   ├── AgentReceiptSchemaTests.swift
+│   │   ├── AgentReplayTests.swift
 │   │   ├── AgentSessionTests.swift
 │   │   ├── AgentTaskStoreTests.swift
 │   │   └── AgentTestLedger.swift
@@ -218,6 +237,7 @@ folio/
 │       ├── LoanTests.swift
 │       └── ImportAndReserveTests.swift
 └── folioUITests/
+    ├── AgentActionUITests.swift
     ├── AgentUITests.swift
     ├── BackupUITests.swift
     ├── FolioUITests.swift
@@ -321,14 +341,14 @@ folio/
 5. **总览读取**　在同一快照读取可用现金、非债务待付、剩余期次和预留。检查本金覆盖、来源缺口、扣款账户和无日期应付，再调用 `SpendingPlan.project()`。界面展示结果和可追溯明细。
 6. **撤销**　对关联期次做精确冲销，恢复已使用的预留和可恢复的关联。不能删除原始凭证。
 
-外部通知将复用来源匹配、异常确认、过账和撤销规则。开放 Agent 操作前先实现权限和额度校验。
+外部通知将复用来源匹配、异常确认、过账和撤销规则。当前 Agent 每次写入都需要用户确认。开放自动分类前还需实现规则授权和额度校验。
 
 ## 在工程根目录验证
 
-只检查空库时运行下面的命令，预期依次为版本 `6`、完整性 `ok`，外键检查没有返回行。
+只检查空库时运行下面的命令，预期依次为版本 `7`、完整性 `ok`，外键检查没有返回行。
 
 ```sh
-sqlite3 -bail :memory: "PRAGMA foreign_keys=ON; PRAGMA recursive_triggers=ON; BEGIN IMMEDIATE;" ".read folio/Infrastructure/Persistence/Migrations/001_initial.sql" ".read folio/Infrastructure/Persistence/Migrations/002_planning.sql" ".read folio/Infrastructure/Persistence/Migrations/003_imports.sql" ".read folio/Infrastructure/Persistence/Migrations/004_order_revisions.sql" ".read folio/Infrastructure/Persistence/Migrations/005_wishlist.sql" ".read folio/Infrastructure/Persistence/Migrations/006_savings.sql" "COMMIT; PRAGMA user_version; PRAGMA integrity_check; PRAGMA foreign_key_check;"
+sqlite3 -bail :memory: "PRAGMA foreign_keys=ON; PRAGMA recursive_triggers=ON; BEGIN IMMEDIATE;" ".read folio/Infrastructure/Persistence/Migrations/001_initial.sql" ".read folio/Infrastructure/Persistence/Migrations/002_planning.sql" ".read folio/Infrastructure/Persistence/Migrations/003_imports.sql" ".read folio/Infrastructure/Persistence/Migrations/004_order_revisions.sql" ".read folio/Infrastructure/Persistence/Migrations/005_wishlist.sql" ".read folio/Infrastructure/Persistence/Migrations/006_savings.sql" ".read folio/Infrastructure/Persistence/Migrations/007_agent_receipts.sql" "COMMIT; PRAGMA user_version; PRAGMA integrity_check; PRAGMA foreign_key_check;"
 ```
 
 调整文件目录或 `project.yml` 后重新生成工程。只改已有 Swift 内容可直接使用 Xcode 构建。

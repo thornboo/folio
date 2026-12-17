@@ -4,7 +4,7 @@
 
 核心原则是**相同的钱只算一次**。一笔花呗消费可以有多条支付提醒、一个账单归属和多次还款。用户看到一笔消费，账本保留完整过程，计划只计算还没有结清的部分。
 
-本文描述现有 v6 账本。[Agent 存储草案](agent-storage.md)另列拟增加的规则版本、操作回执和独立设备库，这些表尚未注册为迁移。
+本文描述现有 v7 账本。[Agent 存储设计](agent-storage.md)区分已迁移的操作回执、设备任务库和后续规则草案。设备库有独立的迁移版本。
 
 ## 六类资产与负债
 
@@ -31,6 +31,7 @@
 ```mermaid
 erDiagram
     operations ||--o{ transactions : "发起"
+    operations ||--o| agent_receipts : "保留确认回执"
     transactions ||--o{ postings : "草稿可空，过账时借贷平衡"
     accounts ||--o{ postings : "计入"
     parties |o--o{ transactions : "交易对象"
@@ -55,7 +56,7 @@ erDiagram
 | 来源与核对 · 6 | `source_events`、`source_links`、`import_batches`、`batch_events`、`balance_checks`、`holds` | 原始证据、匹配历史、批次结果、对账差额和冻结 |
 | 分类与预算 · 6 | `posting_details`、`categories`、`projects`、`posting_tags`、`tags`、`budgets` | 两级同向分类、场景归集、标签和限额。预算本身不占现金 |
 | 资金规划 · 7 | `goals`、`goal_purchases`、`reserve_events`、`savings_goals`、`savings_events`、`cash_commitments`、`planning_preferences` | 心愿、购买关联、专项预留、储蓄目标及存取和转存、非借贷收支和发薪日或生活费偏好 |
-| 授权与历史 · 3 | `operations`、`grants`、`change_log` | 谁在什么权限下做了什么，可撤销的字段前后值 |
+| 授权与历史 · 4 | `operations`、`grants`、`change_log`、`agent_receipts` | 操作身份、授权、可撤销字段的前后值及用户确认的改动 |
 
 ## 记账约定
 
@@ -153,12 +154,14 @@ erDiagram
 | `v_reserves` | 按应急、心愿或还款计划汇总显式预留余额 |
 | `v_savings_positions` | 按目标和账户汇总储蓄。转入账户增加本次关联金额，转出账户仅减少已有预留转存部分 |
 | `v_savings_transfers` | 可关联的未冲销、已过账、双方均在开账日期内的现金账户之间的转账。返回整笔金额，分配时再减去所有有效关联 |
+| `v_agent_receipt_provenance` | 核对用户操作、原交易、分类分录或来源关联和退款凭证 |
+| `v_agent_receipt_audit` | 生成回执及原始变更的校验值，在备份校验时与操作日志比较 |
 
 [本地导入流程](imports.md#只有确定的交易才影响余额)说明自动关联的条件、待确认原因和撤销结果。数据库保证分录平衡、已过账金额不可改、分项超还拦截、同一来源最多一个有效关联、授权上限与预留不能为负等。应用还需根据实际场景做以下检查。
 
 - 接入外部来源后识别来源中断和不确定的冻结状态。金额不可靠时暂停自动分配，给出可核对的原因。
 - [导入预览](../../folio/Domain/Import/ImportPlanner.swift)核对跨平台候选、同额待付和可用额度。[提交批次](../../folio/Infrastructure/Persistence/ImportCommands.swift)在写事务内重新计算预览结果。已变化的预览必须重新核对。重试同一操作时校验内容摘要。
-- 用户确认后才能改变资金账户和金额。Agent 的分类、匹配、心愿攒钱及释放权限独立。释放默认需确认，开启自动释放还须满足低优先级、目标范围、单次及周期上限。服务用可信时钟计算周期，复核实际缺口、顺序和触发条件，操作后通知。模型无权自行传入用户身份、修改授权或执行 SQL。
+- 目前只开放[逐次确认](agent-actions.md)。模型无权自行传入用户身份、修改授权或执行 SQL。未来自动分类、匹配、心愿攒钱及释放权限独立。释放默认需确认，开启自动释放还须满足低优先级、目标范围、单次及周期上限，并复核实际缺口、顺序和触发条件。
 - 仅保留脱敏来源标识和匹配所需字段。账号密钥、完整卡号、原始通知和截图不进入默认表结构。接入外部来源前还要验证密钥存储和备份恢复。
 
 ## 本地文件与手记
@@ -211,5 +214,7 @@ erDiagram
 [心愿迁移](../../folio/Infrastructure/Persistence/Migrations/005_wishlist.sql)从 4 升到 5。保留已有目标和预留，给 `goals` 添加备注和修订号。`goal_purchases` 记录购买前状态、释放金额、转为还款预留的金额和解除操作。一笔支出只能同时关联一个心愿或一项待付。撤销写入补偿流水，关联记录继续保留。信用消费撤销后，已有预留历史的还款计划保留空记录，未出账的期次取消，不再参与预测。详见[心愿单](wishlist.md)。
 
 [储蓄迁移](../../folio/Infrastructure/Persistence/Migrations/006_savings.sql)从 5 升到 6。已有余额、流水和心愿不变。`savings_goals` 保存计划和修订号，`savings_events` 用业务日、操作 ID 和可选的交易 ID 记录存取。关联金额为 `amount_minor`，其中已有预留转存额为 `moved_minor`。同一笔转账可分给多个目标，每个目标只能有一条生效关联。撤销操作指向储蓄事件，保留真实交易独立的冲销能力。[储蓄实测](savings.md)列出了金额变化和保护条件。
+
+[操作回执迁移](../../folio/Infrastructure/Persistence/Migrations/007_agent_receipts.sql)从 6 升到 7，增加一张回执表和两个校验视图。旧操作不补造回执。[受控写入](../../folio/Infrastructure/Persistence/AgentWrites.swift)继续复用分类、关联与原生退款分录，所有资金变化均按原账本计算。
 
 升级前核对已执行脚本和关键账本保护规则。迁移进度由 `grdb_migrations` 记录，`user_version` 作为文件格式兼容检查。遇到更高版本、无法识别或损坏的库，保留原文件并停止打开。首个发布版本以后，结构变化通过新迁移升级，已发布脚本冻结。若失败则整笔回滚，保留原库和可诊断的错误。发布前用旧库副本复核金额、来源关系、外键和余额，避免自动覆盖用户数据。

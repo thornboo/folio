@@ -38,6 +38,8 @@
 
 原库损坏时，[LedgerLocation](../../folio/Infrastructure/Backup/LedgerLocation.swift) 将恢复结果写到独立的 `Recovered/<UUID>/ledger.sqlite`，关闭并校验后才原子写入 `ActiveLedger` 标记。标记只能选择本应用创建的 UUID 目录。标记无效或目标丢失会停止打开，防止误建空库。
 
+从账本 v7 起，[用户确认的账单操作](agent-actions.md)随账本备份。恢复前核对回执分组、来源、分类详情、退款凭证与原始变更日志。带有撤销标记的操作必须指向实际纠正的那张回执。原生界面直接纠正的交易无需额外标记。恢复后可在「账单整理 → 整理建议与操作记录 → 操作记录」查看历史，仍符合条件的改动可以撤销。本机进度和一次性确认不会进入备份。可运行[回执备份与撤回测试](../../folioTests/Agent/AgentDecisionBackupTests.swift)。
+
 ## 验证入口
 
 - [密码、异构样本和密文篡改](../../folioTests/Backup/BackupCipherTests.swift)
