@@ -3,22 +3,33 @@ import GRDB
 
 extension LedgerStore {
     @discardableResult
-    func commitImport(_ preview: ImportPreview, requestID: UUID = UUID()) async throws -> String {
-        let batch = try LedgerCommand(requestID, date: Date())
+    func commitImport(_ preview: ImportPreview, requestID: UUID = UUID(), permit: RulePermit? = nil) async throws
+        -> String
+    {
         let payload = preview.fingerprint
         return try await queue.write { db in
-            if try batch.alreadyApplied(db) {
+            if try Bool.fetchOne(
+                db, sql: "SELECT EXISTS(SELECT 1 FROM operations WHERE id=?)",
+                arguments: [requestID.uuidString]) == true
+            {
                 let previous = try String.fetchOne(
-                    db, sql: "SELECT payload_hash FROM import_batches WHERE id=?", arguments: [batch.id])
-                guard previous == payload || previous == preview.legacyFingerprint else {
+                    db, sql: "SELECT payload_hash FROM import_batches WHERE id=?", arguments: [requestID.uuidString])
+                guard previous == payload || (preview.automaticCount == 0 && previous == preview.legacyFingerprint)
+                else {
                     throw LedgerError.mismatchedRetry
                 }
-                return batch.id
+                return requestID.uuidString
             }
             let current = try ImportQueries.preview(db, document: preview.document, options: preview.options)
             guard current.items == preview.items, current.accounts == preview.accounts else { throw ImportError.stale }
             guard current.importCount > 0 else { throw ImportError.noChanges }
-            try batch.start(db, action: "import")
+            let rules = try ImportRulePlan(
+                db, queue: queue, requestID: requestID, current: current, shown: preview, permit: permit)
+            let batch = rules.batch
+            // One timestamp for the batch, its evidence and any rule receipts, even when queued.
+            try db.execute(
+                sql: "INSERT INTO operations(id,actor,action,created_at) VALUES (?,'user','import',?)",
+                arguments: [batch.id, batch.seconds])
             try db.execute(
                 sql: """
                     INSERT INTO import_batches(id,operation_id,provider,payload_hash,duplicate_count,skipped_count)
@@ -33,6 +44,7 @@ extension LedgerStore {
                     let line = item.line
                     guard seen.insert(line.id).inserted else { continue }
                     let disposition: String
+                    var posted: String?
                     switch item.decision {
                     case .excluded: continue
                     case .duplicate: disposition = "duplicate"
@@ -65,13 +77,16 @@ extension LedgerStore {
                         try batch.storeEvidence(db, item: item, document: current.document, reason: nil)
                         try command.linkSource(
                             db, eventID: line.id, transactionID: command.id, batch: batch.id, created: true)
+                        posted = command.id
                         disposition = "added"
                     }
                     try db.execute(
                         sql: "INSERT INTO batch_events(batch_id,event_id,disposition) VALUES (?,?,?)",
                         arguments: [batch.id, line.id, disposition])
+                    if let posted { try rules.classify(db, item: item, transaction: posted) }
                 }
             }
+            try permit?.finish(started: batch.seconds, expires: rules.expires)
             return batch.id
         }
     }
@@ -89,8 +104,8 @@ extension LedgerCommand {
             sql: """
                 INSERT INTO source_events(id,provider,source_scope,event_type,external_id,received_at,occurred_at,
                     amount_minor,direction,account_id,merchant_hint,state,revision_of,import_id,method_hint,category_hint,
-                    review_reason,date_only)
-                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                    review_reason,date_only,identified_merchant)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                 ON CONFLICT(id) DO UPDATE SET
                     import_id=excluded.import_id, account_id=excluded.account_id, category_hint=excluded.category_hint,
                     review_reason=excluded.review_reason, state=excluded.state
@@ -100,6 +115,7 @@ extension LedgerCommand {
                 line.id, document.source.rawValue, document.scope, line.kind.rawValue, line.externalID,
                 seconds, line.seconds, line.amountFen, line.direction?.rawValue, item.accountID, line.merchant, state,
                 item.conflictsWith, id, line.method, item.category, reason?.rawValue, line.dateOnly,
+                line.identifiedMerchant,
             ])
         guard db.changesCount == 1 else { throw ImportError.stale }
     }
@@ -117,7 +133,14 @@ extension ImportPreview {
     fileprivate var fingerprint: String {
         // An explicit choice can confirm the same label as the file or deliberately clear it.
         let explicit = items.filter { $0.decision == .post && options.categories[$0.line.row] != nil }
-        return StatementValues.digest(["import-v7", legacyFingerprint] + explicit.map(\.line.id))
+        let prior = StatementValues.digest(["import-v7", legacyFingerprint] + explicit.map(\.line.id))
+        guard automaticCount > 0 else { return prior }
+        var fields = ["import-v8", prior]
+        for item in items {
+            guard let notice = ruleNotices[item.line.row], notice.applies else { continue }
+            fields += [item.line.id, notice.grantID, notice.category.id, notice.cycle]
+        }
+        return StatementValues.digest(fields)
     }
 
     fileprivate var legacyFingerprint: String {

@@ -61,26 +61,45 @@ enum ImportQueries {
             arguments = [transaction]
         }
         sql += " ORDER BY e.received_at DESC, e.rowid DESC"
-        return try Row.fetchAll(db, sql: sql, arguments: arguments).map { row in
-            guard let provider = StatementSource(rawValue: row["provider"]),
-                let kind = EvidenceKind(rawValue: row["event_type"]),
-                let time: Int64 = row["occurred_at"], let amount: Int64 = row["amount_minor"]
-            else { throw LedgerError.inconsistentData }
-            let reason = (row["review_reason"] as String?).flatMap(ImportReason.init(rawValue:))
-            let line = StatementLine(
-                id: row["id"], row: 0, kind: kind,
-                direction: (row["direction"] as String?).flatMap(StatementLine.Direction.init(rawValue:)),
-                amountFen: amount, date: Date(timeIntervalSince1970: TimeInterval(time)), dateOnly: row["date_only"],
-                merchant: row["merchant_hint"] ?? provider.name, method: row["method_hint"] ?? "未注明方式",
-                category: row["category_hint"], externalID: row["external_id"], reason: reason)
-            return ImportEvidence(
-                batchID: row["import_id"], source: provider, scope: row["source_scope"], line: line,
-                accountID: row["account_id"], reason: reason, conflictsWith: row["revision_of"],
-                acceptedVersionFen: row["accepted_amount"],
-                linkID: row["link_id"], transactionID: row["transaction_id"],
-                createdEntry: row["created_entry"], hasActiveEntry: row["has_active_entry"], state: row["state"],
-                undone: row["undone"])
-        }
+        return try Row.fetchAll(db, sql: sql, arguments: arguments).map(evidence(from:))
+    }
+
+    /// Called in the same transaction that inserted this entry and its owner.
+    /// No need to rebuild the ledger-wide set of active orders for each new row.
+    static func newEvidence(_ db: Database, transaction: String, batch: String) throws -> ImportEvidence {
+        guard
+            let row = try Row.fetchOne(
+                db,
+                sql: """
+                    SELECT e.*, 0 AS undone, l.id AS link_id, l.transaction_id, 1 AS created_entry,
+                           1 AS has_active_entry, NULL AS accepted_amount
+                    FROM source_links l JOIN source_events e ON e.id=l.event_id AND e.import_id=l.import_id
+                    WHERE l.transaction_id=? AND l.import_id=? AND l.created_entry=1 AND l.unlinked_by IS NULL
+                    """, arguments: [transaction, batch])
+        else { throw ImportError.stale }
+        return try evidence(from: row)
+    }
+
+    private static func evidence(from row: Row) throws -> ImportEvidence {
+        guard let provider = StatementSource(rawValue: row["provider"]),
+            let kind = EvidenceKind(rawValue: row["event_type"]),
+            let time: Int64 = row["occurred_at"], let amount: Int64 = row["amount_minor"]
+        else { throw LedgerError.inconsistentData }
+        let reason = (row["review_reason"] as String?).flatMap(ImportReason.init(rawValue:))
+        let line = StatementLine(
+            id: row["id"], row: 0, kind: kind,
+            direction: (row["direction"] as String?).flatMap(StatementLine.Direction.init(rawValue:)),
+            amountFen: amount, date: Date(timeIntervalSince1970: TimeInterval(time)), dateOnly: row["date_only"],
+            merchant: row["merchant_hint"] ?? provider.name, method: row["method_hint"] ?? "未注明方式",
+            category: row["category_hint"], externalID: row["external_id"], reason: reason,
+            identifiedMerchant: row["identified_merchant"] ?? false)
+        return ImportEvidence(
+            batchID: row["import_id"], source: provider, scope: row["source_scope"], line: line,
+            accountID: row["account_id"], reason: reason, conflictsWith: row["revision_of"],
+            acceptedVersionFen: row["accepted_amount"],
+            linkID: row["link_id"], transactionID: row["transaction_id"],
+            createdEntry: row["created_entry"], hasActiveEntry: row["has_active_entry"], state: row["state"],
+            undone: row["undone"])
     }
 
     static func inbox(_ db: Database) throws -> ImportInbox {

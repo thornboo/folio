@@ -79,7 +79,7 @@ struct LedgerStore: Sendable {
                     required.formUnion([
                         "grants", "operation_grant_guard", "grant_only_revoke", "grant_no_delete",
                         "operations_no_update", "operations_no_delete", "change_log_no_update", "change_log_no_delete",
-                        "agent_rule_versions", "agent_rule_receipts", "agent_rule_quota",
+                        "agent_rule_versions", "agent_rule_receipts", "agent_rule_quota", "retain_merchant_identity",
                         "v_agent_rule_lineage", "v_agent_rule_provenance", "v_agent_rule_audit",
                         "agent_rule_guard", "agent_rule_revoke_guard", "agent_rule_no_update", "agent_rule_no_delete",
                         "agent_rule_preserve_insert", "agent_rule_preserve_update",

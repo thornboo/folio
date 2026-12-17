@@ -82,7 +82,7 @@ struct ImportPreviewView: View {
             .sheet(item: $selected) { proposal in
                 ImportLineEditor(
                     proposal: proposal, account: accounts.first { $0.id == proposal.accountID }?.name,
-                    existing: matchedEntry(proposal), options: $options)
+                    existing: matchedEntry(proposal), rule: preview.ruleNotices[proposal.id], options: $options)
             }
             .alert("请重新核对", isPresented: Binding(get: { issue != nil }, set: { if !$0 { issue = nil } })) {
                 Button("好", role: .cancel) {}
@@ -123,6 +123,11 @@ struct ImportPreviewView: View {
                 if preview.historyCount > 0 {
                     Text("含 \(preview.historyCount) 笔开账日前的收支，不影响余额。")
                         .font(.footnote).foregroundStyle(.secondary)
+                }
+                if preview.automaticCount > 0 {
+                    Label("本机规则将分类 \(preview.automaticCount) 笔，可点开明细调整。", systemImage: "tag")
+                        .font(.footnote).foregroundStyle(FolioTheme.accent)
+                        .accessibilityIdentifier("preview.ruleCount")
                 }
             }.padding(.vertical, 6).monospacedDigit()
         } footer: {
@@ -203,6 +208,11 @@ struct ImportPreviewView: View {
                         : proposal.line.method + " · " + (proposal.category ?? proposal.line.flowTitle)
                 )
                 .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                if let notice = preview.ruleNotices[proposal.id] {
+                    Text(notice.exclusion.map { "未套用规则 · \($0)" } ?? "自动分类 · \(notice.category.path)")
+                        .font(.caption).foregroundStyle(notice.applies ? FolioTheme.accent : .secondary)
+                        .accessibilityIdentifier("preview.rule.\(proposal.id)")
+                }
             }
             Spacer(minLength: 3)
             VStack(alignment: .trailing, spacing: 5) {
@@ -240,7 +250,7 @@ struct ImportPreviewView: View {
         let current = preview
         Task {
             do {
-                try await session.save { try await $0.commitImport(current, requestID: request) }
+                try await session.commitImport(current, requestID: request)
                 dismiss()
             } catch {
                 issue = messageForLedgerError(error)
@@ -255,6 +265,7 @@ private struct ImportLineEditor: View {
     let proposal: ImportProposal
     let account: String?
     let existing: LedgerEntry?
+    let rule: ImportRuleNotice?
     @Binding var options: ImportOptions
 
     var body: some View {
@@ -288,6 +299,13 @@ private struct ImportLineEditor: View {
                                 Text("未分类").tag("")
                                 ForEach(kind.categories, id: \.self) { Text($0).tag($0) }
                             }.accessibilityIdentifier("preview.category")
+                        }
+                        if let rule, rule.applies, options.categories[line.row] == nil,
+                            !options.excluded.contains(line.row), !options.deferred.contains(line.row)
+                        {
+                            LabeledContent("本机规则", value: rule.category.path)
+                            Button("本笔保持未分类") { options.categories[line.row] = "" }
+                                .accessibilityIdentifier("preview.skipRule")
                         }
                         if !options.reviewAll && !options.excluded.contains(line.row)
                             && (!proposal.needsReview || options.deferred.contains(line.row))

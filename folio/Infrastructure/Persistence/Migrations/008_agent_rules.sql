@@ -1,3 +1,13 @@
+-- Previous statements did not distinguish counterparties from item labels.
+-- Preserve them for reconciliation without guessing a rule's merchant.
+ALTER TABLE source_events ADD COLUMN identified_merchant INTEGER NOT NULL DEFAULT 0
+    CHECK (identified_merchant IN (0,1));
+CREATE TRIGGER retain_merchant_identity BEFORE UPDATE OF identified_merchant ON source_events
+WHEN NEW.identified_merchant<>OLD.identified_merchant
+BEGIN
+    SELECT RAISE(ABORT,'immutable merchant identity');
+END;
+
 -- Permanent ledger facts only. The current device binding is checked by the
 -- native writer. A version found in a backup cannot authorize this device.
 CREATE TABLE agent_rule_versions (
@@ -120,7 +130,7 @@ WHERE o.actor='agent' AND o.action='classify' AND o.grant_id=v.grant_id
   AND i.created_at>g.granted_at AND i.created_at<=o.created_at AND i.created_at=s.received_at
   AND NOT EXISTS (SELECT 1 FROM batch_events prior WHERE prior.event_id=e.event_id
                   AND prior.rowid<e.rowid AND prior.disposition IN ('added','matched','conflict'))
-  AND s.provider=v.provider AND s.source_scope=v.scope AND s.merchant_hint=v.merchant
+  AND s.provider=v.provider AND s.source_scope=v.scope AND s.merchant_hint=v.merchant AND s.identified_merchant=1
   AND s.event_type IN ('payment','debit') AND s.direction='out' AND s.amount_minor=r.amount_minor
   AND s.external_id IS NOT NULL AND s.revision_of IS NULL AND s.conflicts_with IS NULL AND s.date_only=0
   AND s.occurred_at=t.occurred_at AND s.occurred_at>g.granted_at AND s.occurred_at<=o.created_at

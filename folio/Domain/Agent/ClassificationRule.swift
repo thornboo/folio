@@ -20,7 +20,8 @@ struct RuleSource: Sendable, Equatable, Identifiable {
     }
 
     static func identified(_ merchant: String, provider: StatementSource) -> Bool {
-        !merchant.isEmpty && merchant != provider.name && !merchant.contains("••••") && merchant.count < 80
+        !merchant.isEmpty && merchant != provider.name && !merchant.contains(where: { "*＊•●…".contains($0) })
+            && merchant.count < 80
             && merchant == StatementValues.display(merchant)
     }
 
@@ -31,7 +32,7 @@ struct RuleSource: Sendable, Equatable, Identifiable {
             event.state == "accepted", event.accountID == entry.draft.accountID, event.conflictsWith == nil,
             event.reason == nil, event.line.kind.ordinary == .expense, event.line.direction == .outgoing,
             event.line.externalID != nil, !event.line.dateOnly, event.line.amountFen == entry.amountFen,
-            identified(event.line.merchant, provider: event.source)
+            event.line.identifiedMerchant, identified(event.line.merchant, provider: event.source)
         else { return nil }
         return RuleSource(
             accountID: entry.draft.accountID, accountName: entry.accountName, provider: event.source,

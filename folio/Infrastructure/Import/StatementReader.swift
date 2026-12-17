@@ -86,6 +86,9 @@ private struct StatementHeader {
     static let amounts = ["金额", "金额(元)", "交易金额", "交易金额(元)", "发生额", "交易金额(人民币)"]
     static let deposits = ["交易金额(收入)", "收入金额", "收入", "贷方发生额", "贷方金额", "收入金额(元)"]
     static let withdrawals = ["交易金额(支出)", "支出金额", "支出", "借方发生额", "借方金额", "支出金额(元)"]
+    static let parties = ["交易对方", "商户名称", "商户", "对方户名", "对方名称"]
+    // Keep the original fallback order for display and import identity. A
+    // description, product or location alone cannot identify the counterparty.
     static let merchants = ["交易对方", "商户名称", "商户", "对方户名", "交易场所", "对方名称", "交易摘要", "摘要", "交易描述", "商品名称"]
 
     init(_ rows: [[String]], preferredSource: StatementSource?) throws {
@@ -180,7 +183,8 @@ private struct StatementRow {
         return StatementLine(
             id: StatementValues.digest(fields), row: number, kind: kind, direction: direction, amountFen: fen,
             date: stamp.time, dateOnly: stamp.dayOnly, merchant: merchant.isEmpty ? header.source.name : merchant,
-            method: method.isEmpty ? "未注明方式" : method, category: category, externalID: external, reason: reason)
+            method: method.isEmpty ? "未注明方式" : method, category: category, externalID: external, reason: reason,
+            identifiedMerchant: !party.isEmpty && merchant.utf8.elementsEqual(value(StatementHeader.parties).utf8))
     }
 
     private func money() throws -> (Int64, StatementLine.Direction?) {

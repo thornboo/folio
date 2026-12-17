@@ -115,7 +115,10 @@ struct ContentView: View {
             }
         }
         .onChange(of: hidden) {
-            if hidden { session.models.clear() }
+            if hidden {
+                session.invalidateRules()
+                session.models.clear()
+            }
         }
         .task(id: reviewRequest) {
             guard !Task.isCancelled else { return }

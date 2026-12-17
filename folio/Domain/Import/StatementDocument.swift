@@ -71,6 +71,8 @@ struct StatementLine: Identifiable, Equatable, Sendable {
     /// Hash of a platform transaction number. Merchant order numbers do not establish identity.
     let externalID: String?
     let reason: ImportReason?
+    // Item descriptions and masked or truncated names cannot establish an exact merchant.
+    var identifiedMerchant = false
 
     var day: String { BusinessDay.local(date) }
     var seconds: Int64 { Int64(date.timeIntervalSince1970) }

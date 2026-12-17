@@ -51,6 +51,7 @@ struct FolioApp: App {
                 if phase == .active {
                     Task { await session.load() }
                 } else {
+                    session.invalidateRules()
                     session.models.clear()
                 }
             }

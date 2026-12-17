@@ -21,6 +21,9 @@ final class LedgerSession {
     private var generation = UUID()
     @ObservationIgnored private var workspace: AgentWorkspace?
     @ObservationIgnored var agentApproval: AgentApproval?
+    @ObservationIgnored var ruleSessionID = UUID()
+    @ObservationIgnored var rulePermit: RulePermit?
+    @ObservationIgnored var ruleClock = RuleClock()
     private let file: URL
     private let practice: AgentDemo?
     let preferences: UserDefaults
@@ -100,9 +103,31 @@ final class LedgerSession {
     func previewImport(_ document: StatementDocument, options: ImportOptions) async throws -> ImportPreview {
         guard let store, !saving else { throw ImportError.stale }
         let token = generation
-        let preview = try await store.previewImport(document, options: options)
+        let scope = try? currentRuleScope()
+        let time = ruleClock.read()
+        let preview = try await store.queue.read { db in
+            var value = try ImportQueries.preview(db, document: document, options: options)
+            if let scope, time.reliable, value.newCount > 0 {
+                let rules = try RuleRegistry(db, now: time.seconds)
+                value.ruleNotices = try rules.notices(for: value, binding: scope.binding, in: db)
+                if value.automaticCount > 0 { value.ruleScope = scope }
+            }
+            return value
+        }
         guard token == generation else { throw ImportError.stale }
         return preview
+    }
+
+    func ruleBook() async throws -> RuleBook {
+        guard let store, case .ready(let snapshot) = state else { throw AgentFailure.stale }
+        let scope = try currentRuleScope()
+        let time = ruleClock.read()
+        let book = try await store.queue.read { db in
+            try RuleRegistry(db, now: time.seconds).book(snapshot, scope: scope, clockValid: time.reliable)
+        }
+        try Task.checkCancellation()
+        guard try currentRuleScope() == scope else { throw AgentFailure.stale }
+        return book
     }
 
     func retainedImportEntries(_ batchID: String, revision: UUID) async throws -> Set<String> {
@@ -233,6 +258,7 @@ final class LedgerSession {
     }
 
     private func runRestore(_ work: @Sendable @escaping () async throws -> Void) async throws {
+        invalidateRules()
         models.clear(forgetSettings: true)
         agent.clear()
         try AgentWorkspace.invalidate(beside: file)
@@ -255,6 +281,7 @@ final class LedgerSession {
     /// wait for the old database queue to relinquish its files.
     @discardableResult
     func lock() -> Task<Void, Never> {
+        invalidateRules()
         models.clear(forgetSettings: true)
         agentApproval?.invalidate()
         agentApproval = nil
@@ -272,6 +299,7 @@ final class LedgerSession {
     }
 
     private func showFailure(_ error: Error) {
+        invalidateRules()
         models.clear(forgetSettings: true)
         agent.clear()
         store = nil

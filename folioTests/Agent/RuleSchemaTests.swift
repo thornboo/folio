@@ -24,7 +24,10 @@ struct RuleSchemaTests {
             VALUES ('g','drinks',1,'local','bank','wechat','home','咖啡','c','+08:00',1709424000);
         """
 
-    private static let purchase = """
+    private static let purchase = purchaseSQL(legacy: false)
+
+    private static func purchaseSQL(legacy: Bool) -> String {
+        """
         INSERT INTO operations(id,actor,action,created_at) VALUES
             ('batch','user','import',1704067300),('coffee','user','record',1704067300);
         INSERT INTO import_batches(id,operation_id,provider,payload_hash) VALUES ('batch','batch','wechat','hash');
@@ -34,13 +37,14 @@ struct RuleSchemaTests {
             ('paid','coffee','bank',-1680),('item','coffee','food',1680);
         UPDATE transactions SET status='posted' WHERE id='coffee';
         INSERT INTO source_events(id,provider,source_scope,event_type,external_id,received_at,occurred_at,
-            amount_minor,direction,account_id,merchant_hint,state,import_id)
+            amount_minor,direction,account_id,merchant_hint,state,import_id\(legacy ? "" : ",identified_merchant"))
             VALUES ('source','wechat','home','payment','order',1704067300,1704067250,
-                    1680,'out','bank','咖啡','accepted','batch');
+                    1680,'out','bank','咖啡','accepted','batch'\(legacy ? "" : ",1"));
         INSERT INTO source_links(id,event_id,transaction_id,operation_id,import_id,created_entry)
             VALUES ('origin','source','coffee','coffee','batch',1);
         INSERT INTO batch_events(batch_id,event_id,disposition) VALUES ('batch','source','added');
         """
+    }
 
     private static let effect = """
         INSERT INTO operations(id,actor,action,created_at,grant_id)
@@ -90,12 +94,14 @@ struct RuleSchemaTests {
         defer { try? FileManager.default.removeItem(at: file) }
         let old = try DatabaseQueue(path: file.path)
         try LedgerStore.migrator().migrate(old, upTo: "007_agent_receipts")
-        try await old.write { try $0.execute(sql: Self.accounts + Self.purchase) }
+        try await old.write { try $0.execute(sql: Self.accounts + Self.purchaseSQL(legacy: true)) }
         try old.close()
         #expect(try BackupValidation.inspect(file) == 7)
         let upgraded = try await LedgerStore.open(at: file)
         let snapshot = try await upgraded.snapshot()
         #expect(snapshot.entries.first?.amountFen == 1680)
+        let original = try #require(snapshot.entries.first)
+        #expect(RuleSource.observed(original, in: snapshot.imports) == nil)
         let grants = try await upgraded.queue.read {
             try Int.fetchOne($0, sql: "SELECT count(*) FROM agent_rule_versions")
         }
@@ -134,7 +140,8 @@ struct RuleSchemaTests {
             ("'咖啡'", "'咖啡分店'"), ("'home'", "'work'"), ("'out','bank'", "'out','debit'"),
             ("'paid','coffee','bank'", "'paid','coffee','debit'"), ("'payment'", "'refund'"),
             ("'order'", "NULL"), ("1704067250", "1704067200"), ("1704067300", "1704067200"),
-            ("'batch',1", "'batch',0"), ("'manually_locked',NULL", "'manually_locked','1'"),
+            ("'accepted','batch',1", "'accepted','batch',0"),
+            ("'coffee','batch',1", "'coffee','batch',0"), ("'manually_locked',NULL", "'manually_locked','1'"),
             ("'category_id',NULL", "'category_id','other'"), ("'item','c',0", "'item','c',1"),
             ("1704067310", "1709424000"),
         ] {
@@ -176,7 +183,7 @@ struct RuleSchemaTests {
         for invalid in [
             "UPDATE agent_rule_versions SET scope='work'", "DELETE FROM agent_rule_versions",
             "UPDATE agent_rule_receipts SET amount_minor=1", "DELETE FROM agent_rule_receipts",
-            "UPDATE grants SET revoked_at=1704067309",
+            "UPDATE grants SET revoked_at=1704067309", "UPDATE source_events SET identified_merchant=0",
             Self.receipt.replacingOccurrences(of: "INSERT INTO", with: "INSERT OR REPLACE INTO"),
         ] {
             #expect(throws: TestDatabase.Failure.self) { try db.execute(invalid) }

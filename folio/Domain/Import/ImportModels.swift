@@ -43,6 +43,10 @@ struct ImportPreview: Identifiable, Sendable {
     let items: [ImportProposal]
     let expenseFen: Int64
     let incomeFen: Int64
+    var ruleScope: RuleScope?
+    var ruleNotices: [Int: ImportRuleNotice] = [:]
+
+    var automaticCount: Int { ruleNotices.values.count { $0.applies } }
 
     var newCount: Int { items.count { $0.decision == .post } }
     var historyCount: Int { items.count { $0.historical && $0.decision == .post } }

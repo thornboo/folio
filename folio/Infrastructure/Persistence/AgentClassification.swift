@@ -40,6 +40,7 @@ enum AgentClassification {
                 WHERE v.grant_id=? AND g.action='classify' AND g.revoked_at IS NULL
                   AND g.account_id=v.account_id AND s.account_id=v.account_id AND v.account_id=?
                   AND s.provider=v.provider AND s.source_scope=v.scope AND s.merchant_hint=v.merchant
+                  AND s.identified_merchant=1
                   AND s.date_only=0 AND s.occurred_at>g.granted_at AND s.occurred_at<=? AND v.expires_at>?
                   AND s.amount_minor=? AND s.amount_minor<=g.max_per_action_minor
                   AND c.id=? AND c.kind='expense' AND c.archived_at IS NULL
