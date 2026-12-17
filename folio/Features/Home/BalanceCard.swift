@@ -179,10 +179,10 @@ struct BalanceCard: View {
     }
 }
 
-private extension View {
+extension View {
     // Two interactive glass layers can trap in SwiftUI's SDF renderer when
     // returning to this tab after closing an imported expense on iOS 26.3.
-    func folioGlass() -> some View {
+    fileprivate func folioGlass() -> some View {
         background(.thinMaterial, in: Capsule())
             .overlay(Capsule().strokeBorder(.primary.opacity(0.1)))
     }
