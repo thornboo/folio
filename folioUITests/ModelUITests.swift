@@ -69,6 +69,33 @@ final class ModelUITests: LedgerAppTests {
         XCTAssertFalse(profile(app).exists)
     }
 
+    func testPresetsAndManualProtocolChangesUpdateDestinationAndClearTheDraftKey() {
+        let app = launch()
+        open(app)
+        tap(app.buttons["models.add"])
+        let preset = app.buttons["models.preset"]
+        let model = app.textFields["models.name"]
+        let destination = app.staticTexts["models.destination"]
+        let save = app.buttons["models.save"]
+        for (provider, url) in [
+            ("OpenAI", "https://api.openai.com/v1/responses"),
+            ("Anthropic", "https://api.anthropic.com/v1/messages"),
+            ("Google Gemini", "https://generativelanguage.googleapis.com/v1beta/models/trial:generateContent"),
+        ] {
+            tap(preset)
+            tap(app.buttons[provider].firstMatch)
+            input("trial", in: model)
+            expectText(url, for: destination)
+            XCTAssertFalse(save.isEnabled)
+        }
+        input("test-only", in: app.secureTextFields["models.key"])
+        XCTAssertTrue(save.isEnabled)
+        tap(app.buttons["models.protocol"].firstMatch)
+        tap(app.buttons["OpenAI 兼容 · Chat Completions"].firstMatch)
+        expectText("https://generativelanguage.googleapis.com/v1beta/chat/completions", for: destination)
+        XCTAssertFalse(save.isEnabled)
+    }
+
     func testBackgroundKeepsCustomDestinationButDropsDraftKeyAndRejectsUnsafeReplies() {
         let app = launch()
         open(app)
