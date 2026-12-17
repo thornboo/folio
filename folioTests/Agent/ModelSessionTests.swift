@@ -253,6 +253,35 @@ struct ModelSessionTests {
         #expect(ledger.finances.report == nil && ledger.analysisKey == nil)
     }
 
+    private struct OnFirstFinancialCall: AgentModel {
+        let action: @MainActor @Sendable () async -> Void
+
+        func next(_ turn: AgentTurn) async throws -> AgentReply {
+            if turn.observations.isEmpty { await action() }
+            return try await SimulatedAgentModel().next(turn)
+        }
+    }
+
+    @Test func cancellingASecondWindowKeepsTheFirstWindowsPendingReport() async throws {
+        let fixture = try ModelFixture()
+        let ledger = try await financialLedger(fixture, ModelRecorder())
+        defer { fixture.finish(ledger) }
+        let key = try #require(ledger.analysisKey)
+        ledger.finances.clear()
+        let second = OnFirstFinancialCall { withUnsafeCurrentTask { $0?.cancel() } }
+        let first = OnFirstFinancialCall {
+            let window = Task { await ledger.finances.refresh(key, in: ledger, using: second) }
+            await window.value
+        }
+        await ledger.finances.refresh(key, in: ledger, using: first)
+        #expect(ledger.currentAnalysis?.key == key)
+        #expect(!ledger.finances.unavailable)
+        ledger.finances.clear()
+        let background = OnFirstFinancialCall { ledger.finances.clear() }
+        await ledger.finances.refresh(key, in: ledger, using: background)
+        #expect(ledger.currentAnalysis == nil)
+    }
+
     @Test func lateFinancialReplyCannotReplaceAnUpdatedAnalysis() async throws {
         let fixture = try ModelFixture()
         let recorder = ModelRecorder(.late)

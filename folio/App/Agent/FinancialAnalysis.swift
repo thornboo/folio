@@ -91,10 +91,10 @@ extension AgentCoordinator {
 final class FinancialAnalysisSession {
     private(set) var report: FinancialAnalysis?
     private(set) var unavailable = false
-    @ObservationIgnored private var generation = UUID()
+    @ObservationIgnored private var request: (key: FinancialAnalysis.Key, token: UUID)?
 
     func clear() {
-        generation = UUID()
+        request = nil
         report = nil
         unavailable = false
     }
@@ -105,14 +105,22 @@ final class FinancialAnalysisSession {
         guard !Task.isCancelled, key == ledger.analysisKey, case .ready(let snapshot) = ledger.state,
             report?.key != key
         else { return }
-        clear()
-        let token = generation
+        // Two scenes may request the same snapshot. Let either finish without cancelling
+        // its sibling, but never replace an already displayed report or revive a cleared one.
+        if request?.key != key {
+            request = (key, UUID())
+            report = nil
+        }
+        unavailable = false
+        let token = request?.token
         do {
             let result = try await AgentCoordinator.analyze(snapshot, limitFen: key.limitFen, using: model)
-            guard !Task.isCancelled, generation == token, result.key == ledger.analysisKey else { return }
+            guard !Task.isCancelled, request?.token == token, report == nil, result.key == ledger.analysisKey
+            else { return }
+            unavailable = false
             report = result
         } catch {
-            guard !Task.isCancelled, generation == token, key == ledger.analysisKey else { return }
+            guard !Task.isCancelled, request?.token == token, report == nil, key == ledger.analysisKey else { return }
             unavailable = true
         }
     }
