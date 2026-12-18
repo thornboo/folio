@@ -51,14 +51,6 @@ extension EntryKind {
         case .refund: "退款"
         }
     }
-
-    var categories: [String] {
-        switch self {
-        case .expense: ["餐饮", "交通", "购物", "居住", "娱乐", "医疗", "学习", "其他"]
-        case .income: ["工资", "奖金", "兼职", "其他"]
-        case .transfer, .repayment, .refund: []
-        }
-    }
 }
 
 extension LedgerEntry {
