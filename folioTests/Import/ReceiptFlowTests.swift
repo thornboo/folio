@@ -228,10 +228,10 @@ struct ReceiptFlowTests {
         let limits = ReceiptLimits(accounts: [bank.id], singleFen: 3000, totalFen: 5000)
         let flow = ReceiptSession()
         func receipt(_ index: Int, amount: Int64) -> ReceiptImage {
-            let original = image(index, amount: amount)
+            let original = image(index, amount: amount, time: "00:00:01")
             return ReceiptImage(
                 id: original.id, jpeg: original.jpeg, fingerprint: original.fingerprint,
-                text: original.text.map { $0.replacingOccurrences(of: "2025-01-07", with: "2026-01-16") },
+                text: original.text.map { $0.replacingOccurrences(of: "2025-01-07", with: BusinessDay.local(Date())) },
                 redactions: 1, inspected: true)
         }
         try flow.prepare([receipt(1, amount: 9900)], in: ledger, remote: true, limits: limits)

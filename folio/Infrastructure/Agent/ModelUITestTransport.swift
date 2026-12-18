@@ -17,7 +17,7 @@
                 else { throw RemoteModelError.invalidReply }
                 let receipt = """
                     {"event":"expense","status":"success","amount_fen":2350,"currency":"CNY","platform":"alipay",
-                     "merchant":"蓝湾咖啡","method":"工资卡","date":"2026-01-16","time":"09:42:15","category":"餐饮"}
+                     "merchant":"蓝湾咖啡","method":"工资卡","date":"\(BusinessDay.local(Date()))","time":"00:00:01","category":"餐饮"}
                     """
                 return try await reply(receipt, in: envelope)
             }

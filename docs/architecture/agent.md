@@ -2,7 +2,7 @@
 
 [设计入口](README.md) · [数据库](agent-storage.md) · [工具协议](agent-tools.md) · [Swift 模块及验收](agent-swift.md)
 
-**已实现到第七阶段 7A。** 本机模型可以调用九个只读工具和两个提议工具。可用[练习账本](agent-actions.md)试用确认与撤销。[外部模型](agent-providers.md)默认关闭，按次确认要分享的内容。[主动整理与分类习惯](agent-habits.md)可打开本机原单、解释手选依据并预填草稿。[本机自动分类](agent-rules.md)在独立授权后随导入执行。[财务分析与预警](agent-finance.md)会随账本更新，单独授权后可请模型对提醒排序。[问 folio](agent-questions.md)支持用中文查账、在同一页追问和查看依据。问答只读，个性化规划和跨会话记忆仍在规划中。
+**已实现到第七阶段 7A.5。** 本机模型可以调用九个只读工具和两个提议工具。可用[练习账本](agent-actions.md)试用确认与撤销。[外部模型](agent-providers.md)默认关闭，按次确认要分享的内容。[主动整理与分类习惯](agent-habits.md)可打开本机原单、解释手选依据并预填草稿。[本机自动分类](agent-rules.md)在独立授权后随导入执行。[财务分析与预警](agent-finance.md)会随账本更新，单独授权后可请模型对提醒排序。[问 folio](agent-questions.md)支持用中文查账、在同一页追问和查看依据。问答只读。[图片记账](agent-receipts.md)按批授权，在本机核对后导入。
 
 ## 在手机上试一次
 

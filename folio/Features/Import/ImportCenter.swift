@@ -8,6 +8,7 @@ struct ImportCenter: View {
     @State private var source: StatementSource?
     @State private var alias = ""
     @State private var showPicker = false
+    @State private var showReceipts = false
     @State private var reading: Task<Void, Never>?
     @State private var preview: ImportPreview?
     @State private var review: ImportEvidence?
@@ -25,6 +26,26 @@ struct ImportCenter: View {
                 if !inbox.pending.isEmpty {
                     pendingCard
                 }
+
+                Button {
+                    showReceipts = true
+                } label: {
+                    FolioCard(padding: 16) {
+                        HStack(spacing: 12) {
+                            FolioIconBadge(symbol: "doc.viewfinder", color: FolioTheme.accent)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("图片记账").font(.headline).foregroundStyle(.primary)
+                                Text("支付或退款凭证 · 本机或 AI 识别")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                            Spacer(minLength: 4)
+                            Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(.tertiary)
+                        }
+                    }
+                }
+                .buttonStyle(.plain)
+                .disabled(hidden)
+                .accessibilityIdentifier("imports.receipts")
 
                 importCard
 
@@ -62,6 +83,9 @@ struct ImportCenter: View {
         }
         .sheet(item: $preview) { initial in
             AmountVisibilityGate { ImportPreviewView(initial: initial, snapshot: snapshot) }
+        }
+        .sheet(isPresented: $showReceipts) {
+            AmountVisibilityGate { ReceiptImportView(snapshot: snapshot, alias: alias) }
         }
         .sheet(item: $review) { event in
             AmountVisibilityGate { ImportReviewView(event: event, snapshot: snapshot) }
@@ -341,6 +365,10 @@ private struct ImportBatchCard: View {
                 HStack {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(batch.source.name).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
+                        if batch.fromImages {
+                            Text(batch.authorizedImages ? "凭证图片 · 本批授权" : "凭证图片 · 手动确认")
+                                .font(.caption2).foregroundStyle(FolioTheme.accent)
+                        }
                         Text(batch.createdAt, format: .dateTime.month().day().hour().minute())
                             .font(.caption).foregroundStyle(.secondary)
                     }
