@@ -122,10 +122,29 @@ enum ImportQueries {
         let rows = try evidence(db)
         let links = Dictionary(grouping: rows.filter { $0.transactionID != nil }) { $0.transactionID ?? "" }
         let groups = Dictionary(grouping: rows, by: \.batchID)
+        let automatic = try Row.fetchAll(
+            db,
+            sql: """
+                SELECT h.operation_id, h.entity_id, e.merchant_hint, e.amount_minor, a.name
+                FROM change_log h JOIN source_events e ON e.id=h.entity_id
+                JOIN import_batches b ON b.id=h.operation_id AND b.undone_by IS NULL
+                LEFT JOIN accounts a ON a.id=e.account_id
+                WHERE h.entity='source_events' AND h.field='standing_expense'
+                ORDER BY e.occurred_at DESC
+                """)
+        let expenses = Dictionary(grouping: automatic, by: { $0["operation_id"] as String }).mapValues { rows in
+            rows.map { row in
+                StandingExpense(
+                    id: row["entity_id"], merchant: row["merchant_hint"] ?? "支出",
+                    account: row["name"] ?? "原账户", amountFen: row["amount_minor"])
+            }
+        }
         let batches = try Row.fetchAll(
             db,
             sql: """
                 SELECT b.*,o.created_at,
+                    EXISTS(SELECT 1 FROM change_log h WHERE h.operation_id=b.id AND h.entity='import_batches'
+                       AND h.entity_id=b.id AND h.field='standing_import') AS standing,
                     (SELECT new_value FROM change_log h WHERE h.operation_id=b.id AND h.entity='import_batches'
                        AND h.entity_id=b.id AND h.field='image_import') AS image_import
                 FROM import_batches b JOIN operations o ON o.id=b.operation_id
@@ -143,7 +162,8 @@ enum ImportQueries {
                 matched: items.count { $0.transactionID != nil && !$0.createdEntry },
                 pending: items.count { $0.isPending }, ignored: items.count { $0.state == "ignored" },
                 duplicate: row["duplicate_count"], skipped: row["skipped_count"], retained: row["retained_count"],
-                fromImages: origin != nil, authorizedImages: origin == "authorized")
+                fromImages: origin != nil, authorizedImages: origin == "authorized",
+                standing: (row["standing"] as Bool) ? expenses[id, default: []] : nil)
         }
         return ImportInbox(pending: rows.filter(\.isPending), batches: batches, linked: links)
     }

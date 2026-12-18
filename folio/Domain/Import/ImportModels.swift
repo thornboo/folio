@@ -81,6 +81,13 @@ struct ImportEvidence: Identifiable, Sendable {
     var isPending: Bool { !undone && (state == "pending" || state == "conflict") }
 }
 
+struct StandingExpense: Identifiable, Sendable {
+    let id: String
+    let merchant: String
+    let account: String
+    let amountFen: Int64
+}
+
 struct ImportBatch: Identifiable, Sendable {
     let id: String
     let source: StatementSource
@@ -95,12 +102,31 @@ struct ImportBatch: Identifiable, Sendable {
     let retained: Int
     var fromImages = false
     var authorizedImages = false
+    var standing: [StandingExpense]? = nil
 }
 
 struct ImportInbox: Sendable {
     let pending: [ImportEvidence]
     let batches: [ImportBatch]
     let linked: [String: [ImportEvidence]]
+
+    /// Based on import time and the original posting decision. Later manual
+    /// resolutions of pending items are not counted as automatic.
+    func postedToday(at now: Date = Date()) -> (count: Int, amount: Int64)? {
+        let start = PostingUsage.startOfDay(Int64(now.timeIntervalSince1970))
+        var count = 0
+        var amount: Int64 = 0
+        for batch in batches where !batch.undone && batch.standing != nil {
+            let seconds = Int64(batch.createdAt.timeIntervalSince1970)
+            guard seconds >= start && seconds < start + 86400 else { continue }
+            for expense in batch.standing ?? [] {
+                guard let total = try? sumFen(amount, expense.amountFen) else { return nil }
+                count += 1
+                amount = total
+            }
+        }
+        return count == 0 ? nil : (count, amount)
+    }
 }
 
 struct ImportAccount: Identifiable, Sendable {

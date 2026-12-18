@@ -26,7 +26,7 @@ private struct ShareView: View {
                 VStack(alignment: .leading, spacing: 18) {
                     Label("保存 \(session.count) 项到本机收件箱", systemImage: "tray.and.arrow.down")
                         .font(.headline)
-                    Text("之后请打开 folio 核对内容。此次分享不会上传文件，也不会自动入账。")
+                    Text("文件仅保存在本机。打开 folio 后，符合已启用规则的支出会自动入账，其余内容留待核对。")
                         .foregroundStyle(.secondary)
                     if let issue = session.issue {
                         Label(issue, systemImage: "exclamationmark.triangle")

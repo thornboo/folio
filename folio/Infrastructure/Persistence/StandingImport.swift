@@ -68,7 +68,7 @@ enum StandingDelivery: Sendable {
         var usage = try PostingHistory(db, now: grant.now)
         guard grant.now >= usage.lastPosting else { throw ImportError.stale }
         // A long-running import cannot borrow quota from a different Beijing day.
-        var expiry = (grant.now + 28800) / 86400 * 86400 + 57600
+        var expiry = PostingUsage.startOfDay(grant.now) + 86400
         var handled = Set<String>()
         var changed = false
         if case .pictures(_, let rows) = self {

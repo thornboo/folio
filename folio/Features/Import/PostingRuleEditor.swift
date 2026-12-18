@@ -129,7 +129,7 @@ struct PostingRuleEditor: View {
         Section {
             if let previous = request.previous {
                 LabeledContent("账单来源", value: provider.name)
-                LabeledContent("扣款账户", value: previous.accountName)
+                LabeledContent("扣款账户", value: account?.name ?? previous.accountName)
                 LabeledContent("商户", value: merchant ?? "已确认过的商户")
             } else {
                 Picker("账单来源", selection: $provider) {
@@ -204,7 +204,7 @@ struct PostingRuleEditor: View {
             单笔 \(Yuan.format(value.singleFen))，每日 \(Yuan.format(value.dailyFen))
             每月 \(Yuan.format(value.monthlyFen))，\(term)
 
-            只处理启用后发生、由你新共享的支出。新商户、超额和异常交易仍需确认。
+            只处理启用后发生、并由你分享到 folio 的支出。新商户、超额和异常交易仍需确认。
             """
     }
 

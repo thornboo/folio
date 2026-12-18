@@ -48,6 +48,7 @@ import Testing
         #expect(ledger.inbox.count == 0 && ledger.inbox.issue == nil)
         #expect(after.cashFen == before.cashFen.map { $0 - 2350 })
         #expect(after.imports.batches.first?.duplicate == 1)
+        #expect(after.imports.postedToday()?.amount == 2350 && after.imports.postedToday()?.count == 1)
         let reasons = Set(after.imports.pending.compactMap(\.reason))
         #expect(reasons == [.postingMerchant, .postingSingle, .imageAccount, .postingDaily, .refund, .postingDate])
         let merchant = try #require(after.imports.pending.first { $0.reason == .postingMerchant })
@@ -56,6 +57,7 @@ import Testing
             try await $0.resolveImport(merchant, as: .record(.expense, account: bank.id, category: nil))
         }
         let confirmed = try f.data
+        #expect(confirmed.imports.postedToday()?.amount == 2350)
         try share([receipt, f.bill("NEW-02", "6", at: "2025-01-08 14:00:00", merchant: "青禾面馆")], to: ledger)
         await ledger.inbox.load(in: ledger, snapshot: confirmed)
         #expect(try f.data.cashFen == confirmed.cashFen.map { $0 - 600 })
@@ -91,7 +93,9 @@ import Testing
         #expect(expense.classification?.categoryID == "tea")
         let evidence = try #require(posted.imports.linked[expense.id]?.first { $0.createdEntry })
         let batch = try #require(posted.imports.batches.first { $0.id == evidence.batchID })
+        #expect(posted.imports.postedToday(at: batch.createdAt)?.amount == 3000)
         try await ledger.save { try await $0.undoImport(batch.id) }
+        #expect(try f.data.imports.postedToday(at: batch.createdAt) == nil)
         #expect(try f.data.cashFen == before.cashFen)
         let book = try await ledger.postingBook()
         let rule = try #require(book.rules.first)

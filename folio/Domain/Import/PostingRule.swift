@@ -66,9 +66,9 @@ struct PostingUsage: Sendable {
     var todayFen: Int64 = 0
     var monthFen: Int64 = 0
 
-    static func day(_ seconds: Int64) -> String {
-        BusinessDay.local(
-            Date(timeIntervalSince1970: TimeInterval(seconds)), timeZone: TimeZone(secondsFromGMT: 28800) ?? .gmt)
+    /// Calendar days for standing limits use UTC+8, like category rule cycles.
+    static func startOfDay(_ seconds: Int64) -> Int64 {
+        (seconds + 28800) / 86400 * 86400 - 28800
     }
 
     mutating func reserve(_ amount: Int64, under draft: PostingDraft) -> ImportReason? {

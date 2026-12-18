@@ -50,6 +50,9 @@ struct PostingRulesView: View {
         .onChange(of: revision) {
             if editor == nil && !busy { reload += 1 }
         }
+        .onChange(of: ledger.saving) {
+            if !ledger.saving && editor == nil && !busy { reload += 1 }
+        }
         .sheet(item: $editor, onDismiss: { reload += 1 }) { request in
             AmountVisibilityGate { PostingRuleEditor(request: request) }
         }
@@ -69,7 +72,7 @@ struct PostingRulesView: View {
                     let active = book.rules.count { book.status($0) == .active }
                     Text(active == 0 ? "还没有启用的规则" : "\(active) 条规则已启用")
                         .font(.title2.bold()).accessibilityIdentifier("posting.summary")
-                    Text("启用后发生、由你新共享给 folio 的支出，符合规则就直接入账。新商户、超额和异常交易留待确认。")
+                    Text("规则只处理启用后发生、并由你分享到 folio 的支出。新商户、超额和异常交易留待确认。")
                         .font(.subheadline).foregroundStyle(.secondary)
                     if book.rules.contains(where: \.enabled) {
                         Button("全部停用", role: .destructive) { pause(nil, in: book) }
@@ -149,7 +152,7 @@ struct PostingRulesView: View {
     }
 
     private func refresh() async {
-        guard phase == .active, !busy else { return }
+        guard phase == .active, !busy, !ledger.saving else { return }
         let request = reload
         readFailed = false
         do {

@@ -22,53 +22,73 @@ struct ImportCenter: View {
     ].compactMap { $0 }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                ShareInboxView(snapshot: snapshot, hidden: hidden)
-                if !inbox.pending.isEmpty {
-                    pendingCard
-                }
-
-                Button {
-                    showReceipts = true
-                } label: {
-                    FolioCard(padding: 16) {
-                        HStack(spacing: 12) {
-                            FolioIconBadge(symbol: "doc.viewfinder", color: FolioTheme.accent)
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("图片记账").font(.headline).foregroundStyle(.primary)
-                                Text("支付或退款凭证 · 本机或 AI 识别")
-                                    .font(.caption).foregroundStyle(.secondary)
+        ScrollViewReader { scroll in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    if !hidden, let report = inbox.postedToday() {
+                        Button {
+                            withAnimation(.snappy) { scroll.scrollTo("posting.history", anchor: .top) }
+                        } label: {
+                            FolioCard(padding: 16) {
+                                HStack(spacing: 12) {
+                                    FolioIconBadge(symbol: "checkmark.circle", color: FolioTheme.positive)
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text("今日自动入账 \(report.count) 笔").font(.subheadline.weight(.semibold))
+                                        Text("查看明细和撤销").font(.caption).foregroundStyle(.secondary)
+                                    }
+                                    Spacer(minLength: 4)
+                                    Text(Yuan.format(report.amount)).font(.headline).monospacedDigit()
+                                    Image(systemName: "chevron.down").font(.caption.bold()).foregroundStyle(.tertiary)
+                                }
                             }
-                            Spacer(minLength: 4)
-                            Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(.tertiary)
+                        }.buttonStyle(.plain).privacySensitive().accessibilityIdentifier("posting.todayReport")
+                    }
+                    ShareInboxView(snapshot: snapshot, hidden: hidden)
+                    if !inbox.pending.isEmpty {
+                        pendingCard
+                    }
+
+                    Button {
+                        showReceipts = true
+                    } label: {
+                        FolioCard(padding: 16) {
+                            HStack(spacing: 12) {
+                                FolioIconBadge(symbol: "doc.viewfinder", color: FolioTheme.accent)
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text("图片记账").font(.headline).foregroundStyle(.primary)
+                                    Text("支付或退款凭证 · 本机或 AI 识别")
+                                        .font(.caption).foregroundStyle(.secondary)
+                                }
+                                Spacer(minLength: 4)
+                                Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(.tertiary)
+                            }
                         }
                     }
-                }
-                .buttonStyle(.plain)
-                .disabled(hidden)
-                .accessibilityIdentifier("imports.receipts")
+                    .buttonStyle(.plain)
+                    .disabled(hidden)
+                    .accessibilityIdentifier("imports.receipts")
 
-                importCard
+                    importCard
 
-                if !inbox.batches.isEmpty {
-                    VStack(alignment: .leading, spacing: 10) {
-                        FolioSectionHeader("导入记录", subtitle: "\(inbox.batches.count) 批")
-                        VStack(spacing: 10) {
-                            ForEach(inbox.batches) { batch in
-                                ImportBatchCard(batch: batch, snapshot: snapshot, hidden: hidden) { issue = $0 }
+                    if !inbox.batches.isEmpty {
+                        VStack(alignment: .leading, spacing: 10) {
+                            FolioSectionHeader("导入记录", subtitle: "\(inbox.batches.count) 批").id("posting.history")
+                            VStack(spacing: 10) {
+                                ForEach(inbox.batches) { batch in
+                                    ImportBatchCard(batch: batch, snapshot: snapshot, hidden: hidden) { issue = $0 }
+                                }
                             }
                         }
                     }
-                }
 
-                helpCard
+                    helpCard
+                }
+                .frame(maxWidth: 640)
+                .padding(.horizontal, 16)
+                .padding(.top, 10)
+                .padding(.bottom, 32)
+                .frame(maxWidth: .infinity)
             }
-            .frame(maxWidth: 640)
-            .padding(.horizontal, 16)
-            .padding(.top, 10)
-            .padding(.bottom, 32)
-            .frame(maxWidth: .infinity)
         }
         .folioCanvasBackground()
         .refreshable { session.inbox.refresh() }
@@ -79,6 +99,7 @@ struct ImportCenter: View {
             if session.acceptsShares {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("自动入账") { showPostingRules = true }
+                        .accessibilityValue("\(session.inbox.enabledRules) 条已启用")
                         .disabled(hidden || session.saving || reading != nil)
                         .accessibilityIdentifier("imports.posting")
                 }
@@ -268,7 +289,7 @@ struct ImportCenter: View {
                 Text("导入帮助").font(.subheadline.weight(.bold))
                 DisclosureGroup("如何分享到收件箱？") {
                     Text(
-                        "在照片、文件或支持系统分享的 App 里选中凭证，点分享，选择 folio 并保存。再打开 folio，即可在这里核对。一次最多 24 项，截图每 8 张一组。找不到 folio 时，点分享列表的「更多」。"
+                        "在照片或文件里选中凭证，点分享，选择 folio 并保存。打开 folio 后，符合已启用规则的支出会自动入账，其余内容在这里核对。一次最多 24 项，截图每 8 张一组。找不到 folio 时，点分享列表的「更多」。"
                     )
                     .font(.caption).foregroundStyle(.secondary).padding(.top, 4)
                 }
@@ -281,7 +302,7 @@ struct ImportCenter: View {
                 .font(.subheadline)
                 FolioDivider(inset: 0)
                 DisclosureGroup("会重复扣款或漏算吗？") {
-                    Text("导入前会完整预览，相同订单自动去重，跨平台（如支付宝+银行卡）流水可合并关联为一笔消费，不重复记账。")
+                    Text("手动导入前可以预览。相同订单自动去重，跨平台流水（如支付宝和银行卡）可关联为一笔消费。")
                         .font(.caption).foregroundStyle(.secondary).padding(.top, 4)
                 }
                 .font(.subheadline)
@@ -341,6 +362,7 @@ private struct ImportBatchCard: View {
     let onFailure: (String) -> Void
     @State private var expanded = false
     @State private var showAll = false
+    @State private var showAllExpenses = false
     @State private var retained: Set<String>?
     @State private var review: ClassificationReview?
     @State private var confirming = false
@@ -364,6 +386,27 @@ private struct ImportBatchCard: View {
                         LabeledContent("待确认", value: "\(batch.pending) 笔").font(.caption)
                         LabeledContent("已忽略", value: "\(batch.ignored) 笔").font(.caption)
                         LabeledContent("重复 / 跳过", value: "\(batch.duplicate) / \(batch.skipped) 笔").font(.caption)
+                        if !hidden, let expenses = batch.standing, !expenses.isEmpty {
+                            FolioDivider(inset: 0)
+                            Text("自动入账 \(expenses.count) 笔").font(.subheadline.weight(.semibold))
+                            Text("商户、扣款账户和金额均符合当时的授权。").font(.caption).foregroundStyle(.secondary)
+                            ForEach(expenses.prefix(showAllExpenses ? expenses.count : 5)) { expense in
+                                HStack {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(expense.merchant).lineLimit(1)
+                                        Text(expense.account).font(.caption).foregroundStyle(.secondary)
+                                    }
+                                    Spacer()
+                                    Text(Yuan.format(expense.amountFen)).monospacedDigit()
+                                }
+                                .font(.subheadline).privacySensitive()
+                            }
+                            if expenses.count > 5 {
+                                Button(showAllExpenses ? "收起自动入账明细" : "查看全部 \(expenses.count) 笔自动入账") {
+                                    showAllExpenses.toggle()
+                                }.font(.subheadline)
+                            }
+                        }
                         if !hidden, let retained, !retained.isEmpty {
                             retentionDetails(retained)
                         }
@@ -393,7 +436,7 @@ private struct ImportBatchCard: View {
                                     ? "将冲销本批独立新增的账单，已有账单只解除本批来源。"
                                     : "将保留清单中的 \(ids.count) 笔，冲销其余独立新增的账单，并解除本批来源。"
                                 Text(
-                                    batch.fromImages
+                                    (batch.fromImages || batch.standing != nil)
                                         ? action + "被冲销账单的同批自动分类也会撤销，已用额度不退回。"
                                         : action)
                             }
@@ -403,7 +446,10 @@ private struct ImportBatchCard: View {
                 HStack {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(batch.source.name).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
-                        if batch.fromImages {
+                        if batch.standing != nil {
+                            Text(batch.fromImages ? "凭证图片 · 持续授权" : "账单文件 · 持续授权")
+                                .font(.caption2).foregroundStyle(FolioTheme.accent)
+                        } else if batch.fromImages {
                             Text(batch.authorizedImages ? "凭证图片 · 本批授权" : "凭证图片 · 手动确认")
                                 .font(.caption2).foregroundStyle(FolioTheme.accent)
                         }
@@ -423,6 +469,7 @@ private struct ImportBatchCard: View {
             confirming = false
             retained = nil
             showAll = false
+            showAllExpenses = false
             guard let reviewRevision else { return }
             do {
                 let ids = try await session.retainedImportEntries(batch.id, revision: reviewRevision)

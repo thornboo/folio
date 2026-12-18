@@ -2,7 +2,7 @@
 
 从这些场景开始读。
 
-**[第八阶段 8A、8B · 分享与待处理收件箱](share-inbox.md)** 在 iOS 的分享面板选择 folio，再回到应用处理单张或多张截图、CSV、TSV 和 XLSX。默认只做本机识别和对账，自动入账按批授权。
+**[第八阶段 8A 至 8C · 分享、收件箱与自动入账](share-inbox.md)** 在 iOS 的分享面板选择 folio，再回到应用处理单张或多张截图、CSV、TSV 和 XLSX。默认只做本机识别和对账。可按批授权，也可指定平台、扣款账户、商户和限额，长期自动记录熟悉的支出。
 
 **[第七阶段 7B · 个性化资金方案](agent-planning.md)** 在「规划 → 资金计划」或「问 folio」按消费习惯试算。核对到期账单、已存和基本生活费后，可逐项确认储蓄或心愿预留。
 
@@ -17,6 +17,7 @@
 | 想了解什么 | 对应设计 | 可运行的依据 |
 | --- | --- | --- |
 | 从系统分享收到账单后如何处理 | [分享与收件箱](share-inbox.md) | [文件交接](../../folioTests/Import/ShareFolderTests.swift) · [授权与重放](../../folioTests/Import/InboxStatementTests.swift) |
+| 何时自动入账，怎样停用或撤销 | [持续授权](share-inbox.md#持续授权) | [设备授权](../../folioTests/Import/PostingPolicyTests.swift) · [额度、查重与撤销](../../folioTests/Import/StandingImportTests.swift) · [规则界面](../../folioUITests/PostingUITests.swift) |
 | 还能存多少、怎样按日安排花销和确认预留 | [个性化资金方案](agent-planning.md) | [预算试算](../../folioTests/Planning/FundingPlanTests.swift) · [确认和重试](../../folioTests/Planning/FundingOfferTests.swift) · [界面流程](../../folioUITests/FundingUITests.swift) |
 | 如何选图、检查遮挡、自动分类和防止重复扣款 | [图片记账](agent-receipts.md) | [识别到入账](../../folioTests/Import/ReceiptFlowTests.swift) · [界面测试](../../folioUITests/ReceiptUITests.swift) |
 | 用中文查账、追问上个月和核对明细 | [问 folio](agent-questions.md) | [本机问答](../../folioTests/Agent/QuestionParserTests.swift) · [隐私与过期](../../folioTests/Agent/QuestionSessionTests.swift) · [界面流程](../../folioUITests/QuestionUITests.swift) |

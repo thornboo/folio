@@ -40,8 +40,12 @@ struct ShareInboxView: View {
                             Button(expanded ? "收起" : "查看全部 \(inbox.batches.count) 组") { expanded.toggle() }
                                 .font(.subheadline)
                         }
-                        Text("共享副本仅保存在本机。核对后再入账，使用 AI 需另行确认。")
-                            .font(.caption).foregroundStyle(.secondary)
+                        Text(
+                            inbox.enabledRules > 0
+                                ? "已启用 \(inbox.enabledRules) 条自动入账规则。剩余内容请在这里核对。使用 AI 需另行确认。"
+                                : "共享副本仅保存在本机。核对后再入账，使用 AI 需另行确认。"
+                        )
+                        .font(.caption).foregroundStyle(.secondary)
                     }
                 }.privacySensitive()
             }
