@@ -42,6 +42,11 @@
 - [问答入口](../../folio/Features/Agent/LedgerQuestionView.swift)持有独立的[只读会话](../../folio/App/Agent/QuestionSession.swift)。[日期解析](../../folio/Domain/Agent/QuestionPeriod.swift)和[问题解析](../../folio/Domain/Agent/QuestionParser.swift)保留明确条件，分别交给[流水汇总](../../folio/Domain/Agent/QuestionLedger.swift)和[计划查询](../../folio/Domain/Agent/QuestionPlan.swift)。
 - [问答说明](agent-questions.md)列出支持的问法和验证路径。原句只存在于当前页面，用户可单独授权外部服务识别关键词。当前会话没有持久化表或后台任务。
 
+## 第七阶段 7A.5 和 7B
+
+- [图片记账](agent-receipts.md)由 [ReceiptSession](../../folio/App/Agent/ReceiptSession.swift) 管理本批图片与授权，[ReceiptImport](../../folio/Infrastructure/Persistence/ReceiptImport.swift) 复用原有凭证去重、账本写入和撤销流程。
+- [个性化资金方案](agent-planning.md)将本机问句转换成 [FundingIntent](../../folio/Domain/Planning/FundingPlan.swift)。[FundingBasis](../../folio/Domain/Planning/FundingBasis.swift) 汇总可支配、到期款、单卡余量和消费习惯。[FundingOffer](../../folio/Domain/Planning/FundingOffer.swift) 在原有储蓄与心愿写事务中校验单项确认。
+
 ## 后续完整方案的文件职责
 
 | 建议位置 | 负责 | 不能做 |

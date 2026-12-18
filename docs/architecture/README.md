@@ -2,6 +2,8 @@
 
 从这些场景开始读。
 
+**[第七阶段 7B · 个性化资金方案](agent-planning.md)** 在「规划 → 资金计划」或「问 folio」按消费习惯试算。核对到期账单、已存和基本生活费后，可逐项确认储蓄或心愿预留。
+
 **[第七阶段 7A.5 · 图片记账](agent-receipts.md)** 在「账单 → 导入」一次核对 1 至 8 张凭证。可以只在本机识别，也可以逐批预览后发送给支持识图的模型。自动入账另需选择账户和限额。
 
 **[财务 Agent 第七阶段 7A](agent-questions.md)** 在「总览 → 问 folio」用中文查询实际账本，按日期、渠道、账户和分类追问，逐笔核对计算依据。默认本机运行，外部模型只能在逐次确认后帮助识别问题类型。
@@ -12,6 +14,7 @@
 
 | 想了解什么 | 对应设计 | 可运行的依据 |
 | --- | --- | --- |
+| 还能存多少、怎样按日安排花销和确认预留 | [个性化资金方案](agent-planning.md) | [预算试算](../../folioTests/Planning/FundingPlanTests.swift) · [确认和重试](../../folioTests/Planning/FundingOfferTests.swift) · [界面流程](../../folioUITests/FundingUITests.swift) |
 | 如何选图、检查遮挡、自动分类和防止重复扣款 | [图片记账](agent-receipts.md) | [识别到入账](../../folioTests/Import/ReceiptFlowTests.swift) · [界面测试](../../folioUITests/ReceiptUITests.swift) |
 | 用中文查账、追问上个月和核对明细 | [问 folio](agent-questions.md) | [本机问答](../../folioTests/Agent/QuestionParserTests.swift) · [隐私与过期](../../folioTests/Agent/QuestionSessionTests.swift) · [界面流程](../../folioUITests/QuestionUITests.swift) |
 | 预测资金缺口、比较消费和试算心愿 | [财务分析与资金预警](agent-finance.md) | [本机分析](../../folioTests/Agent/FinancialAnalysisTests.swift) · [界面流程](../../folioUITests/FinanceUITests.swift) |
