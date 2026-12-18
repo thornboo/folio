@@ -28,6 +28,7 @@ targets:
     platform: iOS
     sources:
       - folio
+      - Shared
       # Only the four synthetic fixtures used by the isolated Agent demo.
       - path: folioTests/Import/Samples
         includes:
@@ -38,8 +39,12 @@ targets:
         buildPhase: resources
     dependencies:
       - package: GRDB
+      - target: FolioShare
+        embed: true
     settings:
       base:
+        INFOPLIST_FILE: Config/Folio-Info.plist
+        CODE_SIGN_ENTITLEMENTS: Config/Folio.entitlements
         MARKETING_VERSION: "1.0"
         CURRENT_PROJECT_VERSION: "1"
         INFOPLIST_KEY_CFBundleDisplayName: folio
@@ -52,6 +57,24 @@ targets:
           UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+
+  FolioShare:
+    type: app-extension
+    platform: iOS
+    sources:
+      - Shared
+      - path: ShareExtension
+        excludes: [Info.plist]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.thornboo.folio.share
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        CODE_SIGN_ENTITLEMENTS: Config/Folio.entitlements
+        GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_FILE: ShareExtension/Info.plist
 
   folioTests:
     type: bundle.unit-test
