@@ -56,10 +56,61 @@ struct ReceiptImageTests {
         #expect(processed.text == ["交易单号 ABC123", "实付 28.30"])
         #expect(processed.redactions == 3)
         #expect(try shade(processed, x: 0.2, y: 0.2) < 20)
+        #expect(try shade(processed, x: 0.49, y: 0.2) < 20)
         #expect(try shade(processed, x: 0.7, y: 0.2) < 20)
         #expect(try shade(processed, x: 0.2, y: 0.5) > 235)
         #expect(try shade(processed, x: 0.7, y: 0.5) > 235)
         #expect(try shade(processed, x: 0.8, y: 0.85) < 20)
+    }
+
+    @Test func aSplitLabelHidesTheWholeValueRowButPreservesTheFollowingAmount() throws {
+        let image = try Processor.process(fixture()) { _ in
+            .init(
+                fragments: [
+                    ("姓", CGRect(x: 0.1, y: 0.85, width: 0.05, height: 0.06)),
+                    ("名：", CGRect(x: 0.16, y: 0.85, width: 0.08, height: 0.06)),
+                    ("张三", CGRect(x: 0.12, y: 0.7, width: 0.15, height: 0.06)),
+                    ("实付 ￥28.30", CGRect(x: 0.1, y: 0.55, width: 0.6, height: 0.06)),
+                ], codes: [])
+        }
+        #expect(image.text == ["姓 名：", "张三", "实付 ￥28.30"])
+        #expect(try shade(image, x: 0.9, y: 0.12) < 20)
+        #expect(try shade(image, x: 0.2, y: 0.27) < 20)
+        #expect(try shade(image, x: 0.9, y: 0.27) < 20)
+        #expect(try shade(image, x: 0.5, y: 0.42) > 235)
+    }
+
+    @Test func wrappedAddressIsCoveredUntilTheNextReceiptField() throws {
+        let image = try Processor.process(fixture()) { _ in
+            .init(
+                fragments: [
+                    ("收货地址：", CGRect(x: 0.1, y: 0.85, width: 0.3, height: 0.06)),
+                    ("示例市示例区", CGRect(x: 0.1, y: 0.72, width: 0.4, height: 0.06)),
+                    ("样本路六号", CGRect(x: 0.1, y: 0.59, width: 0.4, height: 0.06)),
+                    ("订单号：", CGRect(x: 0.1, y: 0.46, width: 0.3, height: 0.06)),
+                    ("￥28.30", CGRect(x: 0.6, y: 0.22, width: 0.3, height: 0.06)),
+                ], codes: [])
+        }
+        #expect(try shade(image, x: 0.3, y: 0.25) < 20)
+        #expect(try shade(image, x: 0.3, y: 0.38) < 20)
+        #expect(try shade(image, x: 0.8, y: 0.51) < 20)
+        // Vision missed a possible value line below the order label.
+        #expect(try shade(image, x: 0.8, y: 0.63) < 20)
+        #expect(try shade(image, x: 0.75, y: 0.75) > 235)
+    }
+
+    @Test func aMissingValueDoesNotHideTheNextPaymentField() throws {
+        let image = try Processor.process(fixture()) { _ in
+            .init(
+                fragments: [
+                    ("联系电话", CGRect(x: 0.1, y: 0.72, width: 0.3, height: 0.06)),
+                    ("实际支付金额", CGRect(x: 0.1, y: 0.6, width: 0.3, height: 0.07)),
+                    ("28.30", CGRect(x: 0.7, y: 0.6, width: 0.2, height: 0.07)),
+                ], codes: [])
+        }
+        #expect(try shade(image, x: 0.9, y: 0.25) < 20)
+        #expect(try shade(image, x: 0.8, y: 0.335) > 235)
+        #expect(try shade(image, x: 0.8, y: 0.365) > 235)
     }
 
     @Test func aManualMaskIsClippedInTopLeftCoordinatesAndCannotReuseOldProof() throws {

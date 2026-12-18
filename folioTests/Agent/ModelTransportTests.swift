@@ -126,6 +126,7 @@ struct ModelTransportTests {
         let outcomes: [(String, RemoteModelError)] = [
             ("204", .invalidReply), ("302", .redirect), ("401", .credentials), ("403", .credentials),
             ("404", .notFound), ("408", .timeout), ("429", .quota), ("503", .unavailable),
+            ("400", .rejectedRequest), ("413", .rejectedRequest), ("415", .rejectedRequest), ("422", .rejectedRequest),
             ("timeout", .timeout), ("offline", .offline), ("tls", .unavailable), ("challenge", .credentials),
         ]
         for (path, failure) in outcomes {

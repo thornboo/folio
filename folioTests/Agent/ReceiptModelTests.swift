@@ -197,7 +197,7 @@ struct ReceiptModelTests {
         #expect(await recorder.requests.count == 1)
     }
 
-    @Test(arguments: [RemoteModelError.credentials, .quota, .offline, .timeout, .redirect])
+    @Test(arguments: [RemoteModelError.credentials, .quota, .offline, .timeout, .redirect, .rejectedRequest])
     func stopOnTransportFailureWithoutRetryOrLosingEarlierResults(_ error: RemoteModelError) async throws {
         let fixture = try ModelFixture()
         let recorder = ReceiptRecorder([.success, .fail(error)])

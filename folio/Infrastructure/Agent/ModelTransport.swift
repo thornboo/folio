@@ -111,6 +111,7 @@ private final class ModelResponseReceiver: NSObject, URLSessionDataDelegate, @un
         case 404: return .notFound
         case 408, 504: return .timeout
         case 429: return .quota
+        case 400...499: return .rejectedRequest
         case 500...599: return .unavailable
         default: return .invalidReply
         }

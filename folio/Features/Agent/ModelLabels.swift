@@ -15,6 +15,7 @@ extension RemoteModelError {
         case .timeout: "等待响应超时。服务可能已经收到请求，folio 没有重试。"
         case .redirect: "服务尝试跳转到其他地址，已拦截。请改用最终的 HTTPS 地址。"
         case .tooLarge: "服务返回的内容超过安全上限，已丢弃。"
+        case .rejectedRequest: "服务拒绝了请求。请检查模型支持的输入类型和请求大小。"
         case .invalidReply: "没有收到符合要求的完整结果。请检查协议和模型的 JSON 输出支持。"
         case .refused: "模型未返回可用的建议。你仍可继续本机整理。"
         case .cancelled: "请求已取消。此前发出的内容可能已送达。"
