@@ -84,16 +84,31 @@ private struct StatementHeader {
                     || (!labels.isDisjoint(with: Self.deposits) && !labels.isDisjoint(with: Self.withdrawals))
             else { continue }
 
-            let inferred: StatementSource?
-            if labels.contains("交易订单号") || labels.contains("收/付款方式") || labels.contains("交易创建时间") {
-                inferred = .alipay
-            } else if labels.contains("交易单号") && (labels.contains("当前状态") || labels.contains("商户单号")) {
-                inferred = .wechat
-            } else if rows.prefix(index).contains(where: { $0.first?.contains("云闪付") == true }) {
-                inferred = .unionPay
-            } else {
-                inferred = nil
+            // Generic exports share column names such as 流水号. Only consider
+            // statement titles above the header, never merchant or payment rows.
+            var hints = Set<StatementSource>()
+            for row in rows.prefix(index) {
+                guard let value = row.first else { continue }
+                let title = value.filter { !$0.isWhitespace && $0 != "\u{feff}" }
+                if title.contains("云闪付") { hints.insert(.unionPay) }
+                guard ["账单", "明细", "交易记录", "流水"].contains(where: title.contains) else { continue }
+                if title.hasPrefix("支付宝") { hints.insert(.alipay) }
+                if title.hasPrefix("微信支付") || title.hasPrefix("微信账单") { hints.insert(.wechat) }
+                if title.contains("银行") && !title.contains("云闪付") && !title.contains("微信支付")
+                    && !title.contains("支付宝")
+                {
+                    hints.insert(.bank)
+                }
             }
+            if labels.contains("交易订单号") || labels.contains("收/付款方式") || labels.contains("交易创建时间") {
+                hints.insert(.alipay)
+            }
+            if labels.contains("交易单号") && (labels.contains("当前状态") || labels.contains("商户单号")) {
+                hints.insert(.wechat)
+            }
+            if labels.contains("银行流水号") { hints.insert(.bank) }
+            guard hints.count <= 1 else { throw ImportError.source }
+            let inferred = hints.first
             if let preferredSource, let inferred, preferredSource != inferred { throw ImportError.source }
             guard
                 let provider = preferredSource ?? inferred

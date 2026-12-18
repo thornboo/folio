@@ -24,6 +24,16 @@ struct StatementReaderTests {
     private let alipay = "交易时间,交易分类,交易对方,对方账号,商品说明,收/支,金额,收/付款方式,交易状态,交易订单号,商家订单号,备注"
     private let wechat = "交易时间,交易类型,交易对方,商品,收/支,金额(元),支付方式,当前状态,交易单号,商户单号,备注"
 
+    @Test func genericExportsUseStatementTitlesAndRejectContradictorySources() throws {
+        let header = "交易时间,商户,收支,金额,支付方式,交易状态,流水号"
+        let row = "2025-01-02 08:00:10,云朵咖啡,支出,16.80,工资卡,交易成功,A01"
+        for provider in StatementSource.allCases {
+            let title = provider.name + "交易明细"
+            #expect(try parse("\(title)\n\(header)\n\(row)").source == provider)
+        }
+        #expect(throws: ImportError.source) { try parse("支付宝交易明细\n\(wechat)\n\(row)") }
+    }
+
     @Test func alipayPreambleIsNotAnEntryOrAnIdentity() throws {
         let data = """
             支付宝交易记录明细查询

@@ -2,6 +2,8 @@
 
 从这些场景开始读。
 
+**[第八阶段 8D · 批量对账与补漏](imports.md#批量对账与补漏)** 同时选择支付宝、微信支付、云闪付和银行卡账单，在本机比对同一批和账本已有的流水。可按周或按月跟进每个来源的核对进度。
+
 **[第八阶段 8A 至 8C · 分享、收件箱与自动入账](share-inbox.md)** 在 iOS 的分享面板选择 folio，再回到应用处理单张或多张截图、CSV、TSV 和 XLSX。默认只做本机识别和对账。可按批授权，也可指定平台、扣款账户、商户和限额，长期自动记录熟悉的支出。
 
 **[第七阶段 7B · 个性化资金方案](agent-planning.md)** 在「规划 → 资金计划」或「问 folio」按消费习惯试算。核对到期账单、已存和基本生活费后，可逐项确认储蓄或心愿预留。
@@ -30,6 +32,7 @@
 | 原卡留钱和真实转账怎么只算一次 | [储蓄](savings.md) | [存取和部分关联](../../folioTests/Savings/SavingsTests.swift) · [跨月与防止重复占用](../../folioTests/Savings/SavingsPlanTests.swift) · [界面测试](../../folioUITests/SavingsUITests.swift) |
 | 怎样备份、换机和撤回一次恢复 | [备份与恢复](backup.md) | [跨账本恢复](../../folioTests/Backup/BackupLedgerRoundTripTests.swift) · [异常文件与中断](../../folioTests/Backup/BackupSafetyTests.swift) |
 | 同一笔钱能留给哪些心愿，购买和撤销后会怎样 | [心愿单](wishlist.md) | [预留与分配](../../folioTests/Wishlist/WishAllocationTests.swift) · [信用购买](../../folioTests/Wishlist/WishCreditTests.swift) · [界面测试](../../folioUITests/WishlistUITests.swift) |
+| 如何一次核对多平台账单，补齐漏记 | [批量对账](imports.md#批量对账与补漏) | [跨平台查重与周期](../../folioTests/Import/BatchReconciliationTests.swift) · [界面](../../folioUITests/ReconciliationUITests.swift) |
 | 如何导入四份账单，核对异常并撤销 | [导入试用](imports.md#用四份虚构账单试一次) | [文件读取与余额测试](../../folioTests/Import/ExampleStatementTests.swift) · [界面测试](../../folioUITests/ImportUITests.swift) |
 | 每天几笔小额支出，一个月加起来有多少 | [小额消费](imports.md#看清小额消费) | [分组与退款计算](../../folio/Domain/Ledger/SmallSpending.swift) · [统计测试](../../folioTests/SmallSpendingTests.swift) |
 | 发薪前还有多少钱可以用，已买的东西会不会扣两次 | [资金计划实测流程](swift.md#资金计划实测流程) | [可支配金额与试算](../../folio/Domain/Planning/CashPlan.swift) · [跨账户测试](../../folioTests/Persistence/PlanningFlowTests.swift) |
