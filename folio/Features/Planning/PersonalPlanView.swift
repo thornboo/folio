@@ -166,6 +166,9 @@ private struct FundingCalculator: View {
                         .buttonStyle(.borderedProminent)
                         .accessibilityIdentifier("funding.setFloor")
                     }
+                    if plan.canAllocate && (plan.savingsFen > 0 || plan.wishesFen > 0) {
+                        FundingChoices(plan: plan, basis: basis, snapshot: snapshot)
+                    }
                     FundingDetails(plan: plan, basis: basis)
                 }
                 Label("在本机试算。只有在预留页面确认后，才会更新账本。", systemImage: "lock.shield")

@@ -19,7 +19,9 @@ struct FundingSplit: View {
                 .frame(height: 10).accessibilityHidden(true)
             }
             line("可花（含基本生活费）", plan.spendingFen, FolioTheme.accent, "spend")
-            line("新增储蓄", plan.savingsFen, FolioTheme.positive, "save")
+            if plan.savingsFen > 0 || plan.wishesFen == 0 {
+                line("新增储蓄", plan.savingsFen, FolioTheme.positive, "save")
+            }
             if plan.wishesFen > 0 {
                 line("新增心愿预留", plan.wishesFen, .indigo, "wish")
             }

@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		0120C6D097F4FE0347E8DE58 /* AgentSpendingCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 81574E3C06FFCE179E6B2451 /* AgentSpendingCard.swift */; };
 		02542A41B3094109B30D48D4 /* WishCommands.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0376DF763BEC0C617744A3C8 /* WishCommands.swift */; };
+		025F000F5C2774060053A32B /* FundingChoices.swift in Sources */ = {isa = PBXBuildFile; fileRef = 464C9709B9EDE40231E67CFE /* FundingChoices.swift */; };
 		04B8C482EE2BFD87B636BD1B /* XLSXReaderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5692E31443C524801070B341 /* XLSXReaderTests.swift */; };
 		053398F8D66CF48167D5C577 /* WishLabels.swift in Sources */ = {isa = PBXBuildFile; fileRef = B87D49BBC3217D09D6EF9BE3 /* WishLabels.swift */; };
 		06CB274FC3B532DD25207A14 /* FundingDetails.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD58865BCA155C162A4674F4 /* FundingDetails.swift */; };
@@ -405,6 +406,7 @@
 		44023B9D3199B21CB0EE9131 /* SavingsImportTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SavingsImportTests.swift; sourceTree = "<group>"; };
 		448B2989DC86F02E3091932B /* BackupRestoreView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupRestoreView.swift; sourceTree = "<group>"; };
 		44B9363BF20ACBAA7025039F /* FundingPlan.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FundingPlan.swift; sourceTree = "<group>"; };
+		464C9709B9EDE40231E67CFE /* FundingChoices.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FundingChoices.swift; sourceTree = "<group>"; };
 		47BAB46B1CD6455C855F6812 /* WishMoneyEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WishMoneyEditor.swift; sourceTree = "<group>"; };
 		4867F25FE4283DB93CF30838 /* 001_initial.sql */ = {isa = PBXFileReference; path = 001_initial.sql; sourceTree = "<group>"; };
 		48EBD91E38A45A35A6032AC2 /* AgentDecisionHistory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentDecisionHistory.swift; sourceTree = "<group>"; };
@@ -1078,6 +1080,7 @@
 			children = (
 				4AB5B8E797B9F6B2797F067E /* BillEditor.swift */,
 				3D3500199BACF14AFD40AFA7 /* CashForecastView.swift */,
+				464C9709B9EDE40231E67CFE /* FundingChoices.swift */,
 				BD58865BCA155C162A4674F4 /* FundingDetails.swift */,
 				744455A00789BEB9AB4ADCC9 /* FundingHeadline.swift */,
 				1F3DEAC38411DAA6C2777BBE /* PersonalPlanView.swift */,
@@ -1531,6 +1534,7 @@
 				121297609F74247227F9EE8B /* FolioApp.swift in Sources */,
 				2498F533B7C29BA1E4186314 /* FolioDesign.swift in Sources */,
 				C77FE9A6B44441FBB835FAD3 /* FundingBasis.swift in Sources */,
+				025F000F5C2774060053A32B /* FundingChoices.swift in Sources */,
 				06CB274FC3B532DD25207A14 /* FundingDetails.swift in Sources */,
 				E52C217E3A83406AD972777F /* FundingHeadline.swift in Sources */,
 				2DD145CD0D3116D2AFD109C2 /* FundingOffer.swift in Sources */,

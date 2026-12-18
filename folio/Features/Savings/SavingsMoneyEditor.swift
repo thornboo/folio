@@ -21,6 +21,7 @@ struct SavingsMoneyEditor: View {
     private let accounts: [LedgerAccount]
     private let transfers: [LedgerEntry]
     private let fixedTransfer: Bool
+    private let funding: FundingOffer?
     @State private var accountID: String
     @State private var transferID = ""
     @State private var amount: String
@@ -28,20 +29,29 @@ struct SavingsMoneyEditor: View {
 
     init(
         goal: SavingsGoal, snapshot: LedgerSnapshot, mode: Mode, initialFen: Int64? = nil,
-        entry: LedgerEntry? = nil
+        entry: LedgerEntry? = nil, funding: FundingOffer? = nil
     ) {
         self.goal = goal
         self.snapshot = snapshot
         self.mode = mode
+        self.funding = funding
         accounts = snapshot.accounts.filter { mode != .withdraw || goal.positions[$0.id] != nil }
         fixedTransfer = entry != nil
         transfers = entry.map { [$0] } ?? (mode == .reserve ? [] : snapshot.savings.transfers(for: goal, in: snapshot))
-        let preferred = accounts.first {
-            mode == .withdraw || $0.availableToPayFen - snapshot.savings.reservedFen(in: $0.id) >= (initialFen ?? 1)
+        let preferred: LedgerAccount?
+        let amount: Int64?
+        if let funding {
+            preferred = accounts.max { funding.roomFen(in: $0.id) < funding.roomFen(in: $1.id) }
+            amount = preferred.map { funding.roomFen(in: $0.id) }
+        } else {
+            preferred = accounts.first {
+                mode == .withdraw || $0.availableToPayFen - snapshot.savings.reservedFen(in: $0.id) >= (initialFen ?? 1)
+            }
+            amount = initialFen
         }
         _accountID = State(initialValue: entry?.draft.accountID ?? (preferred ?? accounts.first)?.id ?? "")
         _transferID = State(initialValue: entry?.id ?? "")
-        _amount = State(initialValue: initialFen.map(Yuan.input) ?? "")
+        _amount = State(initialValue: amount.map(Yuan.input) ?? "")
     }
 
     private var options: [LedgerEntry] {
@@ -75,7 +85,7 @@ struct SavingsMoneyEditor: View {
         case .withdraw:
             return min(existing, transfer?.unassignedTransferFen ?? existing)
         case .reserve:
-            return min(accountRoom, goal.maximumAddition(in: snapshot.plan))
+            return min(accountRoom, goal.maximumAddition(in: snapshot.plan), funding?.roomFen(in: accountID) ?? .max)
         case .transfer:
             let room = min(accountRoom, transferLimit)
             let moved = min(room, existing)
@@ -140,7 +150,7 @@ struct SavingsMoneyEditor: View {
                 movement = .transfer(entryID: transfer.id, amountFen: value, movedFen: min(existing, value))
             case .withdraw: movement = .withdraw(accountID: accountID, amountFen: value, transferID: transfer?.id)
             }
-            try await store.applySavings(movement, to: goal, requestID: request)
+            try await store.applySavings(movement, to: goal, requestID: request, funding: funding)
         }
     }
 
@@ -169,7 +179,11 @@ struct SavingsMoneyEditor: View {
     private var instructions: String {
         switch mode {
         case .reserve:
-            "钱留在原账户，预留金额会从可支配金额中扣除。"
+            if let funding {
+                "本次方案上限 \(Yuan.format(funding.maximumFen))。已为这张卡的待付款和储蓄留足余额。只在账本中预留，不转账。"
+            } else {
+                "钱留在原账户，预留金额会从可支配金额中扣除。"
+            }
         case .transfer:
             if transfer != nil {
                 "优先转存本目标在转出账户的已有预留，超出的部分才算新增储蓄。"

@@ -14,12 +14,12 @@ struct SavingsGoalEditor: View {
     @State private var paused: Bool
     @State private var request = UUID()
 
-    init(goal: SavingsGoal? = nil) {
+    init(goal: SavingsGoal? = nil, suggestedTarget: Int64? = nil) {
         self.goal = goal
         let draft = goal?.draft
         let day = draft?.targetDay.flatMap { CreditCycle.date($0) }
         _name = State(initialValue: draft?.name ?? "")
-        _target = State(initialValue: draft?.targetFen.map(Yuan.input) ?? "")
+        _target = State(initialValue: (draft?.targetFen ?? suggestedTarget).map(Yuan.input) ?? "")
         _hasDate = State(initialValue: day != nil)
         _date = State(initialValue: day ?? Date())
         _schedule = State(

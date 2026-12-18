@@ -4,11 +4,22 @@ struct WishMoneyEditor: View {
     let wish: Wish
     let snapshot: LedgerSnapshot
     let releasing: Bool
-    @State private var amount = ""
+    private let funding: FundingOffer?
+    @State private var amount: String
     @State private var request = UUID()
 
+    init(wish: Wish, snapshot: LedgerSnapshot, releasing: Bool, funding: FundingOffer? = nil) {
+        self.wish = wish
+        self.snapshot = snapshot
+        self.releasing = releasing
+        self.funding = funding
+        _amount = State(initialValue: funding.map { Yuan.input($0.maximumFen) } ?? "")
+    }
+
     private var plan: CashPlan { snapshot.plan }
-    private var maximum: Int64 { releasing ? wish.reservedFen : wish.maximumAddition(in: plan) }
+    private var maximum: Int64 {
+        releasing ? wish.reservedFen : min(wish.maximumAddition(in: plan), funding?.maximumFen ?? .max)
+    }
     private var action: String { releasing ? "释放" : "预留" }
     private var valid: Bool {
         guard let value = Yuan.parse(amount) else { return false }
@@ -66,7 +77,7 @@ struct WishMoneyEditor: View {
             }
         } save: { store in
             guard let value = Yuan.parse(amount), valid else { throw WishError.invalidAmount }
-            try await store.adjustWish(wish, by: releasing ? -value : value, requestID: request)
+            try await store.adjustWish(wish, by: releasing ? -value : value, requestID: request, funding: funding)
         }
     }
 }
