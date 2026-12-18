@@ -73,7 +73,7 @@ final class ShareWriter: @unchecked Sendable {
         if let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
             CGImageSourceGetType(source) != nil
         {
-            guard let image = staticImage(data, source: source) else { throw ShareFailure.unsupported }
+            let image = try staticImage(data, source: source)
             guard CGImageSourceGetStatus(image) == .statusComplete else { throw ShareFailure.changed }
             return .image
         }
@@ -87,7 +87,7 @@ final class ShareWriter: @unchecked Sendable {
         throw ShareFailure.unsupported
     }
 
-    static func staticImage(_ data: Data, source: CGImageSource? = nil) -> CGImageSource? {
+    static func staticImage(_ data: Data, source: CGImageSource? = nil) throws -> CGImageSource {
         let formats: [UTType] = [.jpeg, .png, .heic, .heif, .gif, .webP]
         let options = [kCGImageSourceShouldCache: false] as CFDictionary
         guard let source = source ?? CGImageSourceCreateWithData(data as CFData, options),
@@ -95,9 +95,10 @@ final class ShareWriter: @unchecked Sendable {
             CGImageSourceGetCount(source) == 1,
             let props = CGImageSourceCopyPropertiesAtIndex(source, 0, options) as? [CFString: Any],
             let width = props[kCGImagePropertyPixelWidth] as? Int,
-            let height = props[kCGImagePropertyPixelHeight] as? Int,
-            (1...32_768).contains(width), (1...32_768).contains(height), width * height <= 64_000_000
-        else { return nil }
+            let height = props[kCGImagePropertyPixelHeight] as? Int
+        else { throw ShareFailure.unsupported }
+        guard (1...32_768).contains(width), (1...32_768).contains(height), width * height <= 64_000_000
+        else { throw ShareFailure.size }
         return source
     }
 }

@@ -125,6 +125,21 @@ final class LedgerSession {
         return preview
     }
 
+    func prepareInboxStatement(_ document: StatementDocument, limits: ReceiptLimits) async throws -> InboxStatementPlan
+    {
+        let scope = try currentRuleScope()
+        let time = ruleClock.read()
+        let deadline = ContinuousClock.now.advanced(by: .seconds(300))
+        guard let store, time.reliable else { throw ImportError.stale }
+        let preview = try await store.queue.read { db in
+            try document.inboxPreview(db, limits: limits, scope: scope, now: time.seconds)
+        }
+        try Task.checkCancellation()
+        guard try currentRuleScope() == scope, .now < deadline else { throw ImportError.stale }
+        return InboxStatementPlan(
+            preview: preview, limits: limits, scope: scope, issued: time.seconds, deadline: deadline)
+    }
+
     func previewReceipts(_ batch: ReceiptBatch) async throws -> ReceiptPlan {
         guard let store, try currentRuleScope() == batch.scope else { throw ImportError.stale }
         let time = ruleClock.read()

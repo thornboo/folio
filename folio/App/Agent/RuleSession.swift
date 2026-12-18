@@ -108,7 +108,7 @@ extension LedgerSession {
         return RuleScope(revision: snapshot.revision, binding: workspace.binding, session: ruleSessionID)
     }
 
-    private func withRulePermission(
+    func withRulePermission(
         _ scope: RuleScope, write: (LedgerStore, RulePermit) async throws -> Void
     ) async throws {
         try Task.checkCancellation()

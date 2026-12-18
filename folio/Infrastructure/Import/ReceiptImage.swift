@@ -17,7 +17,7 @@ struct ReceiptImage: Identifiable, Sendable {
 }
 
 enum ReceiptImageProcessor {
-    static let maximumInputBytes = 16 * 1024 * 1024
+    static let maximumInputBytes = ShareWriter.maximumBytes
     static let maximumJPEGBytes = 1_572_864
     private static let maximumEdge = 1920
     private static let maskPadding: CGFloat = 4
@@ -117,19 +117,13 @@ enum ReceiptImageProcessor {
 
     private static func thumbnail(_ data: Data) throws -> CGImage {
         guard data.count <= maximumInputBytes else { throw Failure.size }
-        let noCache = [kCGImageSourceShouldCache: false] as CFDictionary
-        let formats: [UTType] = [.jpeg, .png, .heic, .heif, .gif, .webP]
-        guard !data.isEmpty, let source = CGImageSourceCreateWithData(data as CFData, noCache),
-            let type = CGImageSourceGetType(source),
-            formats.contains(where: { $0.identifier == type as String }),
-            CGImageSourceGetCount(source) == 1,
-            let props = CGImageSourceCopyPropertiesAtIndex(source, 0, noCache) as? [CFString: Any],
-            let width = props[kCGImagePropertyPixelWidth] as? Int,
-            let height = props[kCGImagePropertyPixelHeight] as? Int
-        else { throw Failure.invalid }
-        guard (1...32_768).contains(width), (1...32_768).contains(height), width * height <= 64_000_000
-        else {
+        let source: CGImageSource
+        do {
+            source = try ShareWriter.staticImage(data)
+        } catch ShareFailure.size {
             throw Failure.size
+        } catch {
+            throw Failure.invalid
         }
         // Always decode the main pixels. Embedded thumbnails can be stale or
         // represent an uncropped version of the selected receipt.

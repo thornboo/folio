@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 
 enum StatementValues {
@@ -13,10 +12,7 @@ enum StatementValues {
     }
 
     static func hash(_ data: Data) -> String {
-        let alphabet = Array("0123456789abcdef".utf8)
-        return String(
-            decoding: SHA256.hash(data: data).flatMap { [alphabet[Int($0 >> 4)], alphabet[Int($0 & 15)]] },
-            as: UTF8.self)
+        ShareFile.fingerprint(data)
     }
 
     /// Length-prefix fields so that user-controlled separators cannot change their boundaries.
