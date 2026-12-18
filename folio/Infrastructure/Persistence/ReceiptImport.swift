@@ -135,7 +135,7 @@ extension ReceiptBatch {
             })
             || planner.entries.contains(where: {
                 !$0.isReversed && $0.amountFen == line.amountFen
-                    && abs($0.occurredAt.timeIntervalSince(line.date)) <= 120
+                    && line.nearReceipt($0.occurredAt, merchant: $0.memo)
             })
         {
             return .candidate

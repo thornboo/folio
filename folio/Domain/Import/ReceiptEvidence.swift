@@ -66,9 +66,16 @@ private struct PrintedReceipt {
         (.transaction, ["交易订单号", "交易流水号", "支付流水号", "银行流水号", "交易单号", "支付单号", "交易号"]),
         (.source, ["支付平台", "付款平台", "支付渠道", "交易平台", "交易渠道", "平台"]),
         (.merchant, ["商户名称", "商家名称", "交易对方", "对方名称", "收款商户", "收款方", "商户", "商家"]),
-        (.method, ["支付方式", "付款方式", "扣款方式", "付款账户", "扣款账户", "收款方式", "收款账户", "到账账户", "退款去向", "退款方式"]),
+        (
+            .method,
+            [
+                "收/付款方式", "支付方式", "付款方式", "扣款方式", "资金渠道",
+                "支付账户", "交易账户", "付款账户", "扣款账户", "支付账号", "交易账号", "付款账号", "扣款账号",
+                "支付帐号", "交易帐号", "付款帐号", "扣款帐号", "收款方式", "收款账户", "到账账户", "退款去向", "退款方式",
+            ]
+        ),
         (.status, ["交易状态", "当前状态", "付款状态", "支付状态", "交易结果", "状态"]),
-        (.currency, ["记账币种", "交易币种", "币种", "币别"]),
+        (.currency, StatementValues.currencyLabels),
         (
             .paid,
             ["实际支付金额", "实际付款金额", "实付金额", "支付金额", "付款金额", "扣款金额", "实际支付", "实际付款", "实际扣款", "本次扣款", "实付"]
@@ -85,7 +92,9 @@ private struct PrintedReceipt {
     ]
     private static let foreign = [
         "外币", "汇率", "美元", "港币", "港元", "欧元", "日元", "英镑", "澳元", "韩元", "新台币",
-        "USD", "EUR", "JPY", "HKD", "GBP", "AUD", "CAD", "KRW", "TWD", "SGD", "$", "€", "£", "₩",
+        "泰铢", "越南盾", "林吉特", "卢布", "卢比", "新加坡元", "澳门元", "加元", "瑞士法郎", "฿", "₹", "₽", "₫",
+        "THB", "VND", "MYR", "INR", "MOP", "CHF", "USD", "EUR", "JPY", "HKD", "GBP", "AUD", "CAD", "KRW", "TWD", "SGD",
+        "$", "€", "£", "₩",
     ]
 
     private var values: [Field: [String]] = [:]
@@ -166,29 +175,27 @@ private struct PrintedReceipt {
             status = .success
         }
 
-        let badCurrency =
-            values[.currency]?.contains {
-                !["CNY", "RMB", "人民币", "人民币元", "元", "¥", "￥"].contains($0.uppercased())
-            } ?? false
+        let badCurrency = values[.currency]?.contains { !StatementValues.isYuan($0) } ?? false
         let failures = ["失败", "撤销", "作废", "关闭", "取消", "多笔", "共计", "合并支付"]
         invalid =
             badCurrency || Self.foreign.contains(where: text.contains)
             || failures.contains(where: text.contains)
-            || headings > 1 || channels.count > 1 || values.values.contains { $0.count > 1 }
+            || headings > 1 || channels.count > 1 || values.contains { $0.key != .method && $0.value.count > 1 }
         let amount = only(.paid).flatMap(Self.amount)
         let conflictingHeadline = headlines.contains { text in
             guard let item = Self.amount(text) else { return true }
             return item.fen != amount?.fen || item.sign == .incoming
         }
         unsafe =
-            unsafe || invalid || Self.warnings.contains(where: text.contains)
+            unsafe || invalid || (values[.method]?.count ?? 0) > 1 || Self.warnings.contains(where: text.contains)
             || (values[.paid] != nil && values[.amount] != nil) || values[.status]?.first == ""
             || headlines.count > 1 || conflictingHeadline
     }
 
     private static func field(_ text: String) -> (Field, String)? {
         for (key, group) in labels {
-            if let label = group.first(where: text.hasPrefix) {
+            let candidate = key == .currency ? text.uppercased() : text
+            if let label = group.first(where: candidate.hasPrefix) {
                 var value = text.dropFirst(label.count).trimmingCharacters(in: .whitespaces)
                 if value.hasPrefix(":") { value = value.dropFirst().trimmingCharacters(in: .whitespaces) }
                 return (key, value)

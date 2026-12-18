@@ -9,13 +9,13 @@ struct ReceiptFlowTests {
     private func image(
         _ index: Int, platform: StatementSource = .alipay, merchant: String = "蓝湾咖啡", method: String = "工资卡",
         amount: Int64 = 2350, time: String = "09:42:15", reference: String? = nil,
-        extra: [String] = []
+        extra: [String] = [], day: String = "2025-01-07"
     ) -> ReceiptImage {
         let id = reference ?? "20250107012345678\(index)"
         let lines =
             [
                 "支付成功", "支付平台 \(platform.name)", "商户 \(merchant)", "实付 ¥\(Yuan.input(amount))", "付款方式 \(method)",
-                "付款时间 2025-01-07 \(time)", "交易号 \(id)",
+                "付款时间 \(day) \(time)", "交易号 \(id)",
             ] + extra
         return ReceiptImage(
             id: UUID(), jpeg: Data([255, 216, UInt8(index), 255, 217]),
@@ -272,6 +272,69 @@ struct ReceiptFlowTests {
         let paid = try f.data
         #expect(paid.cashFen == initial.map { $0 - 1710 })
         #expect(paid.imports.pending.isEmpty)
+    }
+
+    @Test func conflictingAccountsAndExplicitForeignCurrenciesCannotSpendAGrant() async throws {
+        let f = try await RulesFixture()
+        defer { f.finish() }
+        let before = try f.data
+        let flow = try await local(
+            [
+                image(1, amount: 1010, extra: ["支付账户 备用卡"]),
+                image(2, amount: 1020, extra: ["交易币别 THB"]),
+                image(3, amount: 1030, extra: ["货币 泰铢"]),
+                image(4, amount: 1040, extra: ["交易账户 备用卡"]),
+            ], fixture: f, authorize: limits(f))
+        #expect(flow.plan?.newCount ?? 0 == 0)
+        let after = try f.data
+        #expect(after.cashFen == before.cashFen && after.entries.count == before.entries.count)
+        #expect(flow.failures.count + (flow.plan?.pendingCount ?? 0) == 4)
+    }
+
+    @Test func extendedReviewWindowRequiresTheSameMerchantAndStopsAfterTenMinutes() async throws {
+        let f = try await RulesFixture()
+        defer { f.finish() }
+        let csv = try await f.preview([f.bill("202501070123456782", "23.50", merchant: "蓝湾咖啡")])
+        let row = try #require(csv.items.first?.line)
+        #expect(row.nearReceipt(row.date.addingTimeInterval(120), merchant: "其他商家"))
+        #expect(!row.nearReceipt(row.date.addingTimeInterval(121), merchant: "其他商家"))
+        #expect(row.nearReceipt(row.date.addingTimeInterval(-600), merchant: "蓝湾咖啡"))
+        #expect(!row.nearReceipt(row.date.addingTimeInterval(601), merchant: "蓝湾咖啡"))
+    }
+
+    @Test func delayedBankProofAcrossMidnightIsNotAnotherPurchaseInTheSameBatch() async throws {
+        let f = try await RulesFixture()
+        defer { f.finish() }
+        let before = try f.data
+        let flow = try await local(
+            [
+                image(1, time: "23:58:59"),
+                image(2, platform: .bank, time: "00:01:00", day: "2025-01-08"),
+            ], fixture: f, authorize: limits(f))
+        #expect(flow.plan?.items.map(\.decision) == [.review(.candidate), .review(.candidate)])
+        #expect(try f.data.cashFen == before.cashFen)
+    }
+
+    @Test(arguments: [true, false])
+    func crossMidnightReceiptAndStatementRequireReviewInEitherOrder(photoFirst: Bool) async throws {
+        let f = try await RulesFixture()
+        defer { f.finish() }
+        let initial = try f.data
+        let photo = image(1, platform: .bank, time: "00:01:00", day: "2025-01-08")
+        let rows = [f.bill("202501070123456782", "23.50", at: "2025-01-07 23:58:59", merchant: "蓝湾咖啡")]
+        if photoFirst {
+            _ = try await local([photo], fixture: f, authorize: limits(f))
+            let csv = try await f.preview(rows, source: .alipay)
+            #expect(csv.items.first?.decision == .review(.candidate))
+            try await f.ledger.commitImport(csv)
+        } else {
+            try await f.ledger.commitImport(f.preview(rows, source: .alipay))
+            let result = try await local([photo], fixture: f, authorize: limits(f))
+            #expect(result.plan?.items.first?.decision == .review(.candidate))
+        }
+        let after = try f.data
+        #expect(after.cashFen == initial.cashFen.map { $0 - 2350 })
+        #expect(after.entries.count == initial.entries.count + 1 && after.imports.pending.count == 1)
     }
 
     @Test func aLaterStatementMustNotChargeAnImageWithOneDifferentDigitAgain() async throws {

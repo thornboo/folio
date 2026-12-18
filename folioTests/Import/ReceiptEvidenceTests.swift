@@ -136,6 +136,21 @@ struct ReceiptEvidenceTests {
         }
     }
 
+    @Test func accountLabelsAndExplicitCurrencyCodesCannotBypassTheIndependentReading() throws {
+        let reading = try payment()
+        let unsigned = image.map { $0.replacingOccurrences(of: "¥", with: "") }
+        for label in [
+            "交易币别 THB", "交易账户 备用卡", "支付账户:备用卡", "支付账号 备用卡", "扣款帐号 备用卡", "货币 泰铢",
+            "币种代码 764", "货币种类 未知", "currency: thb", "泰铢", "฿", "付款币种 TRY",
+        ] {
+            let proof = ReceiptEvidence(text: unsigned + [label])
+            #expect(proof.blocksPosting && !proof.verifiesExpense(reading), "\(label)")
+        }
+        for label in ["交易币别 CNY", "货币种类 人民币元", "Currency: RMB", "币种代码 156"] {
+            #expect(ReceiptEvidence(text: unsigned + [label]).verifiesExpense(reading), "\(label)")
+        }
+    }
+
     @Test func anUnlabeledTotalCannotContradictTheSettledAmount() throws {
         let reading = try payment()
         #expect(ReceiptEvidence(text: image + ["¥23.50"]).verifiesExpense(reading))

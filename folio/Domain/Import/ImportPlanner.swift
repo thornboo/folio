@@ -178,7 +178,14 @@ struct ImportPlanner {
 extension StatementLine {
     func resemblesReceipt(_ other: StatementLine) -> Bool {
         amountFen == other.amountFen && id != other.id
-            && (abs(seconds - other.seconds) <= 120 || ((dateOnly || other.dateOnly) && day == other.day))
+            && (nearReceipt(other.date, merchant: other.merchant) || ((dateOnly || other.dateOnly) && day == other.day))
+    }
+
+    /// Card notifications and wallet receipts can straddle midnight. Longer
+    /// delays need a matching merchant and only ever trigger manual review.
+    func nearReceipt(_ time: Date, merchant name: String?) -> Bool {
+        let delay = abs(time.timeIntervalSince(date))
+        return delay <= 120 || (delay <= 600 && !merchant.isEmpty && merchant == name)
     }
 
     fileprivate var identity: String? {

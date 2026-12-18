@@ -188,10 +188,9 @@ private struct StatementRow {
     }
 
     private func money() throws -> (Int64, StatementLine.Direction?) {
-        for column in ["币种", "币别", "交易币种", "交易币别", "记账币种", "货币", "货币种类", "币种代码", "CURRENCY"]
+        for column in StatementValues.currencyLabels
         where header.columns[column] != nil {
-            let currency = value([column]).uppercased()
-            if !["人民币", "人民币元", "元", "CNY", "RMB", "156", "¥", "￥"].contains(currency) {
+            if !StatementValues.isYuan(value([column])) {
                 throw InvalidLine.currency
             }
         }

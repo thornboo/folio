@@ -2,6 +2,16 @@ import CryptoKit
 import Foundation
 
 enum StatementValues {
+    // Long labels precede their prefixes for the image reader.
+    static let currencyLabels = [
+        "币种代码", "交易币种", "交易币别", "记账币种", "记账币别", "付款币种", "支付币种", "原币币种", "结算币种",
+        "货币种类", "货币代码", "币种", "币别", "货币", "CURRENCY CODE", "CURRENCY",
+    ]
+
+    static func isYuan(_ value: String) -> Bool {
+        ["人民币", "人民币元", "元", "CNY", "RMB", "156", "¥", "￥"].contains(value.uppercased())
+    }
+
     static func hash(_ data: Data) -> String {
         let alphabet = Array("0123456789abcdef".utf8)
         return String(
