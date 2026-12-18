@@ -7,11 +7,16 @@ struct PlanningSettings: Equatable, Sendable {
     var reserveFutureCredit = true
     var monthlyFloorFen: Int64?
 
-    func remainingLivingCost(in window: PlanningWindow, spentToday: Int64) throws -> Int64? {
-        guard spentToday >= 0, (dailyFloorFen ?? 0) >= 0, (monthlyFloorFen ?? 0) >= 0,
+    /// For a daily trial keep the higher amount on each day, including short months.
+    func remainingLivingCost(in window: PlanningWindow, spentToday: Int64, atLeast dailyMinimum: Int64 = 0) throws
+        -> Int64?
+    {
+        guard spentToday >= 0, dailyMinimum >= 0, (dailyFloorFen ?? 0) >= 0, (monthlyFloorFen ?? 0) >= 0,
             dailyFloorFen == nil || monthlyFloorFen == nil
         else { throw PlanningError.invalidAmount }
-        if let dailyFloorFen {
+        if monthlyFloorFen == nil {
+            guard dailyFloorFen != nil || dailyMinimum > 0 else { return nil }
+            let dailyFloorFen = max(dailyMinimum, dailyFloorFen ?? 0)
             let (rest, overflow) = dailyFloorFen.multipliedReportingOverflow(by: Int64(window.days - 1))
             guard !overflow else { throw SpendingPlan.Failure.amountOverflow }
             return try sumFen(rest, max(0, dailyFloorFen - spentToday))
@@ -29,14 +34,15 @@ struct PlanningSettings: Equatable, Sendable {
                 throw PlanningError.invalidDate
             }
             let days = min(count - index, left)
-            let daily = monthlyFloorFen / Int64(count)
-            let remainder = Int(monthlyFloorFen % Int64(count))
+            let base = monthlyFloorFen / Int64(count)
+            let daily = max(base, dailyMinimum)
+            let remainder = daily > base ? 0 : Int(monthlyFloorFen % Int64(count))
             let extraDays = min(days, max(0, remainder - index))
-            var part = daily * Int64(days) + Int64(extraDays)
-            if left == window.days {
-                part -= min(spentToday, daily + (extraDays > 0 ? 1 : 0))
-            }
-            total = try sumFen(total, part)
+            let (rest, overflow) = daily.multipliedReportingOverflow(by: Int64(days - 1))
+            guard !overflow else { throw SpendingPlan.Failure.amountOverflow }
+            let first = daily + (extraDays > 0 ? 1 : 0)
+            let spent = left == window.days ? min(spentToday, first) : 0
+            total = try sumFen(total, rest, first - spent, Int64(max(0, extraDays - 1)))
             left -= days
             guard let next = calendar.date(byAdding: .day, value: days, to: date) else {
                 throw PlanningError.invalidDate

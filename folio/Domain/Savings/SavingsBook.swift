@@ -51,20 +51,34 @@ struct SavingsBook: Sendable {
         return min(unassignedFen, max(existing, unassignedFen - uncovered))
     }
 
-    /// Suggestions share one budget in creation order. They do not create reservations.
-    func suggestionFen(for goal: SavingsGoal, in plan: CashPlan) -> Int64? {
-        guard canSuggest, plan.gaps.isEmpty, var room = plan.projection?.availableToAllocateFen, room > 0 else {
-            return nil
+    struct Suggestion: Identifiable, Sendable, Equatable {
+        let id: String
+        let name: String
+        let amountFen: Int64
+    }
+
+    /// The goal detail and personal plan share one creation-order allocation.
+    /// Capping the whole list avoids recommending the same margin to two goals.
+    func suggestions(in plan: CashPlan, limitFen: Int64 = .max) -> [Suggestion] {
+        guard canSuggest, plan.gaps.isEmpty, let available = plan.projection?.availableToAllocateFen else {
+            return []
         }
+        var room = min(available, limitFen)
+        var result = [Suggestion]()
         for item in goals.reversed() where !item.draft.paused {
+            guard room > 0 else { break }
             guard let amount = item.monthlyAmount(incomeFen: monthlyIncomeFen) else { continue }
             let left = max(0, amount - max(0, item.monthlyNetFen))
-            let recommendation = min(room, left, item.maximumAddition(in: plan))
-            if item.id == goal.id { return recommendation > 0 ? recommendation : nil }
-            room -= recommendation
-            if room == 0 { return nil }
+            let part = min(room, left, item.maximumAddition(in: plan))
+            guard part > 0 else { continue }
+            result.append(Suggestion(id: item.id, name: item.draft.name, amountFen: part))
+            room -= part
         }
-        return nil
+        return result
+    }
+
+    func suggestionFen(for goal: SavingsGoal, in plan: CashPlan) -> Int64? {
+        suggestions(in: plan).first { $0.id == goal.id }?.amountFen
     }
 
     func transfers(for goal: SavingsGoal, in snapshot: LedgerSnapshot) -> [LedgerEntry] {
