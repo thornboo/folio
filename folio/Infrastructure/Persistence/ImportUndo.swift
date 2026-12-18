@@ -86,7 +86,7 @@ private struct ImportUndoPlan {
                 LEFT JOIN agent_rule_receipts rule ON rule.source_id=o.event_id
                     AND rule.transaction_id=o.transaction_id AND EXISTS (
                         SELECT 1 FROM change_log h WHERE h.operation_id=? AND h.entity='source_events'
-                            AND h.entity_id=o.event_id AND h.field IN ('receipt_digest','standing_expense')
+                            AND h.entity_id=o.event_id AND h.field IN ('receipt_digest','standing_expense','reconciled_category')
                             AND length(h.new_value)=64
                     )
                 LEFT JOIN posting_details owned ON owned.posting_id=rule.posting_id

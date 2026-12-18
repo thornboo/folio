@@ -140,6 +140,29 @@ final class LedgerSession {
         return preview
     }
 
+    func previewReconciliation(
+        _ documents: [StatementDocument], choices: ReconciliationChoices = .init()
+    ) async throws -> ReconciliationPlan {
+        guard acceptsShares, let store else { throw ImportError.stale }
+        let scope = try currentRuleScope()
+        let time = ruleClock.read()
+        guard time.reliable else { throw ImportError.stale }
+        let plan = try await store.queue.read { db in
+            let input = try ReconciliationInput(documents: documents, choices: choices, scope: scope)
+            return try input.preview(db, now: time.seconds)
+        }
+        try Task.checkCancellation()
+        guard try currentRuleScope() == scope else { throw ImportError.stale }
+        return plan
+    }
+
+    func commitReconciliation(_ plan: ReconciliationPlan) async throws {
+        guard acceptsShares, plan.importCount > 0 else { throw ImportError.noChanges }
+        try await withRulePermission(plan.input.scope) { store, permit in
+            try await store.commitReconciliation(plan, permit: permit)
+        }
+    }
+
     func prepareInboxStatement(_ document: StatementDocument, limits: ReceiptLimits) async throws -> InboxStatementPlan
     {
         let scope = try currentRuleScope()

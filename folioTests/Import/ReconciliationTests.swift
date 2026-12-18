@@ -138,6 +138,23 @@ struct ReconciliationTests {
         }
     }
 
+    @Test func bankChannelsAndPendingEvidenceRequireIndependentProof() async throws {
+        try await ledger { store, _, _ in
+            let wallet = try document(coffee)
+            let bank = "2025-01-02 09:00:30,支付宝-早安咖啡,支出,16.80,工资卡,成功,B01"
+            let pending = try await store.commitImport(store.previewImport(wallet, options: .init(reviewAll: true)))
+            #expect(try await store.previewImport(document(bank, .bank)).reviewCount == 1)
+            try await store.undoImport(pending)
+            try await store.commitImport(store.previewImport(wallet))
+            let identical = try await store.previewImport(document(bank + "\n" + bank, .bank))
+            #expect(identical.matchedCount == 1 && identical.duplicates == 1 && identical.newCount == 0)
+            let wrongChannel = bank.replacingOccurrences(of: "支付宝", with: "财付通-微信支付")
+            let delayed = bank.replacingOccurrences(of: "01-02", with: "01-03")
+            #expect(try await store.previewImport(document(wrongChannel, .bank)).reviewCount == 1)
+            #expect(try await store.previewImport(document(delayed, .bank)).reviewCount == 1)
+        }
+    }
+
     @Test func suggestionsOnlyUseActiveUnambiguousLocalDecisions() async throws {
         try await ledger { store, bank, _ in
             let first = try document(coffee.replacingOccurrences(of: "工资卡", with: "储蓄卡(1234)"))

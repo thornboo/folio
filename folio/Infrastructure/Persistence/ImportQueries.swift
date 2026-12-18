@@ -143,6 +143,8 @@ enum ImportQueries {
             db,
             sql: """
                 SELECT b.*,o.created_at,
+                    (SELECT new_value FROM change_log h WHERE h.operation_id=b.id AND h.entity='import_batches'
+                       AND h.entity_id=b.id AND h.field='reconciliation') AS reconciliation,
                     EXISTS(SELECT 1 FROM change_log h WHERE h.operation_id=b.id AND h.entity='import_batches'
                        AND h.entity_id=b.id AND h.field='standing_import') AS standing,
                     (SELECT new_value FROM change_log h WHERE h.operation_id=b.id AND h.entity='import_batches'
@@ -163,7 +165,8 @@ enum ImportQueries {
                 pending: items.count { $0.isPending }, ignored: items.count { $0.state == "ignored" },
                 duplicate: row["duplicate_count"], skipped: row["skipped_count"], retained: row["retained_count"],
                 fromImages: origin != nil, authorizedImages: origin == "authorized",
-                standing: (row["standing"] as Bool) ? expenses[id, default: []] : nil)
+                standing: (row["standing"] as Bool) ? expenses[id, default: []] : nil,
+                reconciliationID: row["reconciliation"])
         }
         return ImportInbox(pending: rows.filter(\.isPending), batches: batches, linked: links)
     }

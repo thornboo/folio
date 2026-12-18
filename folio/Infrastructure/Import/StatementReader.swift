@@ -2,33 +2,8 @@ import Foundation
 
 enum StatementReader {
     static func read(_ url: URL, preferredSource: StatementSource?, alias: String) async throws -> StatementDocument {
-        guard url.isFileURL else { throw ImportError.access }
-        let access = url.startAccessingSecurityScopedResource()
-        defer { if access { url.stopAccessingSecurityScopedResource() } }
-
-        let maximum = 16 * 1024 * 1024
-        var data = Data()
-        var error: NSError?
-        var readError: ImportError?
-        NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &error) { file in
-            do {
-                guard try file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
-                    readError = .access
-                    return
-                }
-                let handle = try FileHandle(forReadingFrom: file)
-                defer { try? handle.close() }
-                while let block = try handle.read(upToCount: 128 * 1024), !block.isEmpty {
-                    guard data.count + block.count <= maximum else {
-                        readError = .size
-                        return
-                    }
-                    data.append(block)
-                }
-            } catch { readError = .access }
-        }
-        if let readError { throw readError }
-        guard error == nil else { throw ImportError.access }
+        try Task.checkCancellation()
+        let data = try StatementBatchReader.contents(of: url)
         try Task.checkCancellation()
         return try decode(data, format: url.pathExtension, preferredSource: preferredSource, alias: alias)
     }

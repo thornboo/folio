@@ -31,7 +31,7 @@ extension LedgerStore {
     /// outer transaction so a mixed-platform photo selection can roll back as one.
     static func writeImport(
         _ db: Database, preview: ImportPreview, requestID: UUID, grant: RulePermit.ImportGrant?,
-        postingTime: Int64? = nil
+        postingTime: Int64? = nil, postingIDs: [Int: UUID] = [:]
     ) throws -> ImportRulePlan {
         let payload = preview.fingerprint
         let current = try ImportQueries.preview(db, document: preview.document, options: preview.options)
@@ -73,7 +73,9 @@ extension LedgerStore {
                     guard let kind = line.kind.ordinary, let account = item.accountID else {
                         throw ImportError.invalidChoice
                     }
-                    let command = try LedgerCommand(UUID(), date: line.date)
+                    // Reconciliation previews reserve IDs so a later bank receipt
+                    // can point to the exact payment the user reviewed.
+                    let command = try LedgerCommand(postingIDs[item.id] ?? UUID(), date: line.date)
                     let draft = EntryDraft(
                         kind: kind, amountFen: line.amountFen, accountID: account,
                         channel: current.document.source.name, memo: line.merchant, category: item.category)

@@ -205,6 +205,7 @@ private struct Matcher {
     let byAmount: [Key: [LedgerEntry]]
     let links: [String: [ImportEvidence]]
     let counts: [Key: Int]
+    let pending: [Key: [ImportEvidence]]
     let imagesByAmount: [Int64: [StatementLine]]
     private var pendingLegs: [Key: [StatementLine.Direction: Set<String>]] = [:]
 
@@ -223,7 +224,12 @@ private struct Matcher {
         links = Dictionary(grouping: evidence.filter { $0.transactionID != nil && !$0.undone }) {
             $0.transactionID ?? ""
         }
-        counts = Dictionary(grouping: lines) { Key(day: $0.day, amount: $0.amountFen) }.mapValues(\.count)
+        pending = Dictionary(grouping: evidence.filter { $0.isPending && $0.source != source }) {
+            Key(day: $0.line.day, amount: $0.line.amountFen)
+        }
+        // Overlapping exports can repeat the same bank reference many times.
+        counts = Dictionary(grouping: lines) { Key(day: $0.day, amount: $0.amountFen) }
+            .mapValues { Set($0.map(\.id)).count }
     }
 
     /// Index both file orders before deciding whether an ordinary-looking bank receipt is new income.
@@ -247,12 +253,35 @@ private struct Matcher {
         {
             return .review(.candidate)
         }
+        if pending[key]?.contains(where: { other in
+            guard other.line.direction == nil || other.line.direction == line.direction else { return false }
+            return line.resemblesReceipt(other.line) || other.line.merchant == line.merchant
+                || bankProof(line, other: other) != nil
+        }) == true {
+            return .review(.candidate)
+        }
         var candidates = byAmount[key] ?? []
-        for offset in [-120.0, 120.0] {
-            let day = BusinessDay.local(line.date.addingTimeInterval(offset))
-            if day != key.day {
-                candidates += (byAmount[Key(day: day, amount: line.amountFen)] ?? []).filter {
-                    abs($0.occurredAt.timeIntervalSince(line.date)) <= 120
+        let calendar = Calendar(identifier: .gregorian)
+        for offset in [-1, 1] {
+            guard let date = calendar.date(byAdding: .day, value: offset, to: line.date) else { continue }
+            let adjacent = Key(day: BusinessDay.local(date), amount: line.amountFen)
+            if pending[adjacent]?.contains(where: {
+                $0.line.direction == line.direction
+                    && (abs($0.line.date.timeIntervalSince(line.date)) <= 120
+                        || ($0.accountID == accountID && bankProof(line, other: $0) != nil))
+            }) == true {
+                return .review(.candidate)
+            }
+            for entry in byAmount[adjacent] ?? [] {
+                if abs(entry.occurredAt.timeIntervalSince(line.date)) <= 120 {
+                    candidates.append(entry)
+                } else if entry.draft.accountID == accountID, entry.kind == line.kind.ordinary,
+                    let linked = links[entry.id], !linked.contains(where: { $0.source == source }),
+                    linked.contains(where: { bankProof(line, other: $0) != nil })
+                {
+                    // The posting date on a card statement can differ from the
+                    // purchase date. Delayed settlement is never proof of identity.
+                    return .review(.candidate)
                 }
             }
         }
@@ -281,10 +310,42 @@ private struct Matcher {
             entry.businessDay == key.day, entry.draft.accountID == accountID, entry.kind == line.kind.ordinary,
             abs(entry.occurredAt.timeIntervalSince(line.date)) <= 120,
             let sources = links[entry.id], sources.count == 1, let other = sources.first,
-            (source == .bank) != (other.source == .bank), other.line.externalID != nil, !other.line.dateOnly,
-            line.merchant != source.name, other.line.merchant != other.source.name,
-            !line.merchant.contains("••••"), line.merchant.count >= 2, line.merchant == other.line.merchant
+            other.state == "accepted", other.accountID == accountID, other.conflictsWith == nil,
+            other.line.kind.ordinary == line.kind.ordinary, other.line.direction == line.direction,
+            other.line.externalID != nil, !other.line.dateOnly, other.line.day == key.day,
+            abs(other.line.date.timeIntervalSince(line.date)) <= 120, bankProof(line, other: other) == .merchant
         else { return .review(.candidate) }
         return .match(entry.id)
+    }
+
+    private enum BankProof { case channel, merchant }
+
+    /// Only remove a bank's explicit routing label. The complete counterparty
+    /// after that label still has to match the wallet merchant exactly.
+    private func bankProof(_ line: StatementLine, other: ImportEvidence) -> BankProof? {
+        guard (source == .bank) != (other.source == .bank) else { return nil }
+        let bank = source == .bank ? line : other.line
+        let wallet = source == .bank ? other.line : line
+        let provider = source == .bank ? other.source : source
+        let prefixes: [(String, StatementSource)] = [
+            ("财付通-微信支付", .wechat), ("微信支付", .wechat), ("财付通", .wechat),
+            ("支付宝", .alipay), ("云闪付", .unionPay),
+        ]
+        var merchant = bank.merchant
+        var channel: BankProof?
+        for (prefix, platform) in prefixes where merchant.hasPrefix(prefix) {
+            let suffix = merchant.dropFirst(prefix.count)
+            guard suffix.isEmpty || suffix.first.map({ "-－—:：".contains($0) }) == true else { continue }
+            guard platform == provider else { return nil }
+            channel = .channel
+            merchant = suffix.dropFirst().trimmingCharacters(in: .whitespaces)
+            break
+        }
+        guard bank.identifiedMerchant, wallet.identifiedMerchant, merchant.count >= 2, merchant == wallet.merchant,
+            RuleSource.identified(bank.merchant, provider: .bank),
+            RuleSource.identified(wallet.merchant, provider: provider),
+            !prefixes.contains(where: { merchant == $0.0 || merchant.hasPrefix($0.0 + "-") })
+        else { return channel }
+        return .merchant
     }
 }

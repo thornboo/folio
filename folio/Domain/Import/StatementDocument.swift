@@ -70,7 +70,7 @@ struct StatementLine: Identifiable, Equatable, Sendable {
     }
 
     let id: String
-    let row: Int
+    var row: Int
     let kind: EvidenceKind
     let direction: Direction?
     let amountFen: Int64
