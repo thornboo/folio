@@ -142,6 +142,137 @@ struct ReceiptFlowTests {
         #expect(book.versions.first?.usedFen == 2350)
     }
 
+    @Test func receiptImportsInvalidateAnswersPauseFundingOnExceptionsAndUndoCleanly() async throws {
+        let f = try await RulesFixture()
+        defer { f.finish() }
+        try await f.ledger.save { try await $0.savePlanning(.init(dailyFloorFen: 5000)) }
+        try await f.activate()
+        let permission = try limits(f)
+        let chat = QuestionSession()
+        func ask() async throws -> FundingPlan {
+            await chat.ask("本期最多能存多少钱？", in: f.ledger)
+            guard case .plan(let plan) = chat.history(in: f.ledger).last?.response else { throw AgentFailure.failed }
+            return plan
+        }
+        let before = try await ask()
+        let photo = image(1, platform: .wechat, merchant: "云朵小铺")
+        let posted = try await local([photo], fixture: f, authorize: permission)
+        #expect(posted.saved && posted.plan?.notice(row: 1)?.applies == true)
+        #expect(chat.history(in: f.ledger).isEmpty)
+        let batch = try #require(f.data.imports.batches.first { $0.fromImages })
+        let after = try await ask()
+        #expect(after.savingsFen == before.savingsFen - 2350)
+        let replay = try await local([photo], fixture: f, authorize: permission)
+        #expect(!replay.saved && replay.plan?.duplicates == 1)
+        #expect(try await ask().savingsFen == after.savingsFen)
+        let anomaly = image(2, amount: 1530, reference: "缺少平台单号")
+        _ = try await local([anomaly], fixture: f, authorize: permission)
+        let blocked = try await ask()
+        #expect(!blocked.canAllocate && blocked.pendingCount == 1 && blocked.maximumFen == nil)
+        let pending = try #require(f.data.imports.batches.first { $0.fromImages && $0.pending == 1 })
+        try await f.ledger.save { try await $0.undoImport(pending.id) }
+        #expect(try await ask().savingsFen == after.savingsFen)
+        let active = try f.data
+        let keep = try await f.ledger.retainedImportEntries(batch.id, revision: active.revision)
+        #expect(keep.isEmpty)
+        let request = UUID()
+        for _ in 0..<2 {
+            try await f.ledger.save { try await $0.undoImport(batch.id, requestID: request, expectedRetained: keep) }
+        }
+        let restored = try await ask()
+        #expect(restored.savingsFen == before.savingsFen)
+        #expect(try await f.ledger.actionBook().history.first?.undone == true)
+        #expect(try await f.ledger.ruleBook().versions.first?.usedFen == 2350)
+        #expect(try BackupValidation.inspect(f.file) == LedgerStore.migrations.count)
+    }
+
+    @Test func extraBankEvidenceStillProtectsThePurchaseAndItsAutomaticCategory() async throws {
+        let f = try await RulesFixture()
+        defer { f.finish() }
+        try await f.activate()
+        let photo = image(1, platform: .wechat, merchant: "云朵小铺")
+        _ = try await local([photo], fixture: f, authorize: limits(f))
+        let owner = try #require(f.data.imports.batches.first { $0.fromImages })
+        let entry = try #require(f.data.entries.first { $0.amountFen == 2350 })
+        let before = try f.data.cashFen
+        _ = try await local([image(2, platform: .bank, merchant: "云朵小铺")], fixture: f, authorize: limits(f))
+        let bank = try #require(f.data.imports.pending.first { $0.source == .bank })
+        try await f.ledger.save { try await $0.resolveImport(bank, as: .match(entry.id)) }
+        let protected = try await f.ledger.retainedImportEntries(owner.id, revision: f.data.revision)
+        #expect(protected == [entry.id])
+        await #expect(throws: ImportError.stale) {
+            try await f.ledger.save { try await $0.undoImport(owner.id, expectedRetained: []) }
+        }
+        try await f.ledger.save { try await $0.undoImport(owner.id, expectedRetained: protected) }
+        let after = try f.data
+        #expect(
+            after.cashFen == before && after.entries.first { $0.id == entry.id }?.classification?.categoryID == "tea")
+        #expect(try await f.ledger.actionBook().history.first?.undone == false)
+        #expect(try BackupValidation.inspect(f.file) == LedgerStore.migrations.count)
+    }
+
+    @Test func aFailedReceiptReversalKeepsTheCategoryAndTheChargeTogether() async throws {
+        let f = try await RulesFixture()
+        defer { f.finish() }
+        try await f.activate()
+        _ = try await local([image(1, platform: .wechat, merchant: "云朵小铺")], fixture: f, authorize: limits(f))
+        let owner = try #require(f.data.imports.batches.first { $0.fromImages })
+        let before = try f.data.cashFen
+        try await f.ledger.save { store in
+            try await store.queue.write { db in
+                try db.execute(
+                    sql: """
+                        CREATE TEMP TRIGGER stop_image_undo BEFORE INSERT ON transactions WHEN NEW.kind='reversal'
+                        BEGIN SELECT RAISE(ABORT,'injected reversal failure'); END;
+                        """)
+            }
+        }
+        await #expect(throws: DatabaseError.self) {
+            try await f.ledger.save { try await $0.undoImport(owner.id, expectedRetained: []) }
+        }
+        await f.ledger.load()
+        let after = try f.data
+        #expect(after.imports.batches.first { $0.id == owner.id }?.undone == false)
+        #expect(
+            after.cashFen == before && after.entries.first { $0.amountFen == 2350 }?.classification?.categoryID == "tea"
+        )
+        #expect(try await f.ledger.actionBook().history.first?.undone == false)
+        #expect(try BackupValidation.inspect(f.file) == LedgerStore.migrations.count)
+    }
+
+    @Test func independentlyClassifiedFileImportsKeepTheirExistingProtection() async throws {
+        let f = try await RulesFixture()
+        defer { f.finish() }
+        try await f.activate()
+        try await f.post([f.bill("FILE-RULE-01", "23.50")])
+        let active = try f.data
+        let entry = try #require(active.entries.first { $0.amountFen == 2350 })
+        let batch = try #require(active.imports.linked[entry.id]?.first?.batchID)
+        let protected = try await f.ledger.retainedImportEntries(batch, revision: active.revision)
+        #expect(protected == [entry.id])
+    }
+
+    @Test func recentReceiptsTeachOnlyTheRecordedPaceAndNeverCountAReplayedPhoto() async throws {
+        let f = try await RulesFixture()
+        defer { f.finish() }
+        try await f.ledger.save { try await $0.savePlanning(.init(dailyFloorFen: 500)) }
+        let now = Date()
+        let photos = try [7, 4, 1].map { age in
+            let date = try #require(Calendar.current.date(byAdding: .day, value: -age, to: now))
+            return image(age, day: BusinessDay.local(date))
+        }
+        let execution = try await local(photos, fixture: f, authorize: limits(f))
+        #expect(execution.plan?.newCount == 3 && execution.plan?.expenseFen == 7050)
+        _ = try await local([photos[0]], fixture: f, authorize: limits(f))
+        let basis = try await AgentCoordinator.funding(in: f.data, limitFen: 3000)
+        #expect(basis.pace.dailyFen == 1008 && basis.pace.frequentMerchant == "蓝湾咖啡")
+        #expect(basis.pace.merchantCount == 3 && basis.pace.merchantFen == 7050)
+        let measured = try FundingPlan(.balanced, basis: basis)
+        let maximum = try FundingPlan(.maximum, basis: basis)
+        #expect(measured.spendingFen == 30 * 1008 && maximum.spendingFen == 30 * 500)
+        #expect(maximum.savingsFen - measured.savingsFen == 30 * 508)
+    }
+
     @Test func creditDrawsOnHuabeiWithoutDebitingTheBankOrExceedingTheLine() async throws {
         let f = try await RulesFixture()
         defer { f.finish() }

@@ -65,12 +65,9 @@ extension LedgerStore {
             ])
     }
 
-    private static func reverseAgentChange(
-        _ db: Database, command: LedgerCommand, change: AgentDifference, receipt: AgentReceipt
-    ) throws {
+    static func verifyAgentReceipt(_ db: Database, requestID: String, automatic: Bool) throws {
         // Old values are part of the receipt proof, not free-form instructions
         // from a possibly damaged activity log.
-        let automatic = receipt.rule != nil
         let provenance = automatic ? "v_agent_rule_provenance" : "v_agent_receipt_provenance"
         let audit = automatic ? "v_agent_rule_audit" : "v_agent_receipt_audit"
         let entity = automatic ? "agent_rule_receipts" : "agent_receipts"
@@ -83,8 +80,14 @@ extension LedgerStore {
                     JOIN change_log h ON h.operation_id=p.request_id AND h.entity=?
                         AND h.entity_id=p.request_id AND h.field='proof' AND h.new_value=a.proof
                     WHERE p.request_id=?
-                    """, arguments: [entity, receipt.id]) == receipt.id
+                    """, arguments: [entity, requestID]) == requestID
         else { throw LedgerError.inconsistentData }
+    }
+
+    private static func reverseAgentChange(
+        _ db: Database, command: LedgerCommand, change: AgentDifference, receipt: AgentReceipt
+    ) throws {
+        try verifyAgentReceipt(db, requestID: receipt.id, automatic: receipt.rule != nil)
         switch receipt.kind {
         case .classify:
             try AgentClassification.undo(

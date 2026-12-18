@@ -354,10 +354,14 @@ private struct ImportBatchCard: View {
                                 }
                                 Button("取消", role: .cancel) {}
                             } message: { ids in
-                                Text(
+                                let action =
                                     ids.isEmpty
-                                        ? "将冲销本批独立新增的账单，已有账单只解除本批来源。"
-                                        : "将保留清单中的 \(ids.count) 笔，冲销其余独立新增的账单，并解除本批来源。")
+                                    ? "将冲销本批独立新增的账单，已有账单只解除本批来源。"
+                                    : "将保留清单中的 \(ids.count) 笔，冲销其余独立新增的账单，并解除本批来源。"
+                                Text(
+                                    batch.fromImages
+                                        ? action + "被冲销账单的同批自动分类也会撤销，已用额度不退回。"
+                                        : action)
                             }
                     }
                 }

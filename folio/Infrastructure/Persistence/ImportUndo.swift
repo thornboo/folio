@@ -18,6 +18,16 @@ extension LedgerStore {
             let plan = try ImportUndoPlan(db, batchID: batchID)
             if let expectedRetained, plan.retained != expectedRetained { throw ImportError.stale }
             try undo.start(db, action: "undo", undoOf: plan.operation)
+            // Only the automatic annotation created by this image import can
+            // be unwound. Check its proof while the original link is intact.
+            for id in plan.reversals {
+                guard let rule = plan.imageRules[id] else { continue }
+                try Self.verifyAgentReceipt(db, requestID: rule.requestID, automatic: true)
+                guard let entry = try ManualJournal.entries(db, id: id).first else { throw ImportError.stale }
+                try AgentClassification.undo(
+                    db, command: LedgerCommand(UUID(), date: Date()), entry: entry,
+                    originalID: rule.requestID, grantID: rule.grantID)
+            }
             try db.execute(
                 sql: "UPDATE source_links SET unlinked_by=? WHERE import_id=? AND unlinked_by IS NULL",
                 arguments: [undo.id, batchID])
@@ -41,6 +51,7 @@ private struct ImportUndoPlan {
     let operation: String
     let retained: Set<String>
     let reversals: [String]
+    let imageRules: [String: (requestID: String, grantID: String)]
 
     init(_ db: Database, batchID: String) throws {
         guard
@@ -54,7 +65,7 @@ private struct ImportUndoPlan {
         let rows = try Row.fetchAll(
             db,
             sql: """
-                SELECT o.transaction_id, t.id AS dependent_id,
+                SELECT o.transaction_id, t.id AS dependent_id, owned.operation_id AS image_rule, rule.grant_id,
                     NOT EXISTS (
                         SELECT 1 FROM source_links active WHERE active.event_id=o.event_id
                             AND active.transaction_id=o.transaction_id AND active.import_id=o.import_id
@@ -68,9 +79,21 @@ private struct ImportUndoPlan {
                         UNION ALL SELECT 1 FROM installments WHERE id=o.transaction_id AND statement_id IS NOT NULL
                         UNION ALL SELECT 1 FROM posting_details d JOIN postings p ON p.id=d.posting_id
                             WHERE p.transaction_id=o.transaction_id AND d.operation_id<>p.transaction_id
+                              AND (d.operation_id IS NOT owned.operation_id OR d.posting_id IS NOT owned.posting_id)
                         UNION ALL SELECT 1 FROM v_reserves WHERE plan_id=o.transaction_id AND reserved_minor<>0
                     ) AS protected
                 FROM source_links o
+                LEFT JOIN agent_rule_receipts rule ON rule.source_id=o.event_id
+                    AND rule.transaction_id=o.transaction_id AND EXISTS (
+                        SELECT 1 FROM change_log h WHERE h.operation_id=? AND h.entity='source_events'
+                            AND h.entity_id=o.event_id AND h.field='receipt_digest' AND length(h.new_value)=64
+                    )
+                LEFT JOIN posting_details owned ON owned.posting_id=rule.posting_id
+                    AND owned.operation_id=rule.request_id AND owned.category_id=rule.category_id
+                    AND owned.manually_locked=0 AND EXISTS (
+                        SELECT 1 FROM categories c LEFT JOIN categories parent ON parent.id=c.parent_id
+                        WHERE c.id=owned.category_id AND c.archived_at IS NULL AND parent.archived_at IS NULL
+                    )
                 LEFT JOIN transactions t ON t.related_id=o.transaction_id AND t.status='posted'
                     AND NOT EXISTS (SELECT 1 FROM transactions r WHERE r.related_id=t.id
                         AND r.kind='reversal' AND r.status='posted')
@@ -78,20 +101,25 @@ private struct ImportUndoPlan {
                     AND NOT EXISTS (SELECT 1 FROM transactions r WHERE r.related_id=o.transaction_id
                         AND r.kind='reversal' AND r.status='posted')
                 ORDER BY o.rowid DESC
-                """, arguments: [batchID])
+                """, arguments: [operation, batchID])
         // One owner may have several refund rows. A refund releases its original
         // purchase only if it will itself be reversed earlier in this batch.
         var seen = Set<String>()
         var retained = Set<String>()
         var ordered: [String] = []
+        var linkedRules = [String: (String, String)]()
         for row in rows {
             let id: String = row["transaction_id"]
             if seen.insert(id).inserted { ordered.append(id) }
+            if let request: String = row["image_rule"], let grant: String = row["grant_id"] {
+                linkedRules[id] = (request, grant)
+            }
             if row["protected"] as Bool { retained.insert(id) }
             if let child: String = row["dependent_id"], !seen.contains(child) || retained.contains(child) {
                 retained.insert(id)
             }
         }
+        imageRules = linkedRules
         self.retained = retained
         reversals = ordered.filter { !retained.contains($0) }
     }
