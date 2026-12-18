@@ -3,6 +3,7 @@ import SwiftUI
 struct QuestionBubble: View {
     let exchange: QuestionExchange
     let latest: Bool
+    let openPlan: (FundingIntent) -> Void
     let show: (QuestionAnswer.Evidence) -> Void
 
     var body: some View {
@@ -18,6 +19,29 @@ struct QuestionBubble: View {
                 VStack(alignment: .leading, spacing: 12) {
                     switch exchange.response {
                     case .answer(let answer): result(answer)
+                    case .plan(let plan):
+                        FundingHeadline(plan: plan, prefix: idPrefix)
+                        if plan.estimated {
+                            Label("包含未出账的预估还款", systemImage: "clock")
+                                .font(.footnote).foregroundStyle(.secondary)
+                        }
+                        Text("\(plan.window.usesPayday ? "发薪前" : "滚动周期") · \(plan.window.days) 天 · 本机试算，未预留")
+                            .font(.footnote).foregroundStyle(.secondary)
+                            .accessibilityIdentifier(id("scope"))
+                        FolioDivider(inset: 0)
+                        Button {
+                            openPlan(plan.intent)
+                        } label: {
+                            HStack {
+                                Text("查看资金方案")
+                                Spacer()
+                                Image(systemName: "chevron.right").font(.caption.bold())
+                            }
+                            .font(.subheadline.weight(.semibold)).foregroundStyle(FolioTheme.accent)
+                            .frame(minHeight: 44).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain).accessibilityIdentifier(id("plan"))
+                        .padding(.vertical, -6)
                     case .clarify(let message):
                         Label("换个问法", systemImage: "text.bubble")
                             .font(.subheadline.weight(.semibold)).foregroundStyle(FolioTheme.accent)
@@ -30,9 +54,9 @@ struct QuestionBubble: View {
         }
     }
 
-    private func id(_ name: String) -> String {
-        latest ? "questions.\(name)" : "questions.earlier.\(exchange.id).\(name)"
-    }
+    private var idPrefix: String { latest ? "questions" : "questions.earlier.\(exchange.id)" }
+
+    private func id(_ name: String) -> String { "\(idPrefix).\(name)" }
 
     @ViewBuilder
     private func result(_ answer: QuestionAnswer) -> some View {

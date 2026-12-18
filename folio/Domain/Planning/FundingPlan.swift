@@ -9,7 +9,7 @@ enum FundingIntent: Sendable, Equatable {
 
 /// One finite budget. The suggested savings lines are pieces of savingsFen,
 /// not a second list of amounts to deduct. Every value is in integer fen.
-struct FundingPlan: Sendable {
+struct FundingPlan: Sendable, Equatable {
     let intent: FundingIntent
     let window: PlanningWindow
     let maximumFen: Int64?
@@ -45,7 +45,7 @@ struct FundingPlan: Sendable {
         let living = forecast.livingCostFen ?? 0
         let room = basis.roomFen
         let feasible = max(0, available - living)
-        let pace = basis.pace?.dailyFen
+        let pace = basis.pace.dailyFen
 
         var requestGap: Int64 = 0
         var raised = false

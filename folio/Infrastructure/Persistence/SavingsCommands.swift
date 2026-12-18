@@ -45,7 +45,8 @@ extension LedgerStore {
 
     /// Savings are confirmed locally. A bank journal is only ever referenced here, never posted again.
     func applySavings(
-        _ movement: SavingsMovement, to goal: SavingsGoal, requestID: UUID = UUID(), date: Date? = nil
+        _ movement: SavingsMovement, to goal: SavingsGoal, requestID: UUID = UUID(), date: Date? = nil,
+        funding: FundingOffer? = nil
     ) async throws {
         let command = try LedgerCommand(requestID, date: date ?? Date())
         try await queue.write { db in
@@ -55,6 +56,10 @@ extension LedgerStore {
                     action: movement.action)
             else { return }
             let latest = try SavingsQueries.check(goal, in: db, today: command.day)
+            if let funding {
+                guard date == nil else { throw PlanningError.planChanged }
+                try funding.check(savings: goal.id, movement: movement, in: Self.snapshot(db, on: Date()))
+            }
             let event = try movement.event(in: db, command: command, goal: latest)
             try event.checkFunding(in: db, goal: latest)
             try db.execute(

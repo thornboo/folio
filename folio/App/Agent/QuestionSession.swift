@@ -7,6 +7,22 @@ struct QuestionReply: Sendable {
 }
 
 extension AgentCoordinator {
+    /// Trial amounts, account names and the result stay inside the host.
+    static func funding(
+        in snapshot: LedgerSnapshot, limitFen: Int64 = Int64(SmallSpending.defaultLimit),
+        using model: any AgentModel = SimulatedAgentModel()
+    ) async throws -> FundingBasis {
+        try Task.checkCancellation()
+        guard !snapshot.accounts.isEmpty else { throw QuestionClarification("先添加一个现金或银行卡账户，再来做计划。") }
+        var basis: FundingBasis?
+        try await round([AgentCall(.funding)], using: model) { _ in
+            basis = try FundingBasis(snapshot: snapshot, limitFen: limitFen)
+            return .planned
+        }
+        guard let basis else { throw AgentFailure.invalidRequest }
+        return basis
+    }
+
     /// One read capability with no arguments. Only the host sees the sentence,
     /// its local conversation context, or the evidence behind an answer.
     static func answer(
@@ -33,6 +49,7 @@ extension AgentCoordinator {
 struct QuestionExchange: Identifiable, Sendable {
     enum Response: Sendable {
         case answer(QuestionAnswer)
+        case plan(FundingPlan)
         case clarify(String)
     }
     let id = UUID()
@@ -51,6 +68,11 @@ final class QuestionSession {
     private var request: UUID?
     var busy: Bool { request != nil }
 
+    private var lastTrial: FundingIntent? {
+        guard case .plan(let plan) = exchanges.last?.response else { return nil }
+        return plan.intent
+    }
+
     func history(in ledger: LedgerSession) -> [QuestionExchange] {
         guard let key, key == ledger.analysisKey else { return [] }
         return exchanges
@@ -58,6 +80,12 @@ final class QuestionSession {
 
     func followUps(in ledger: LedgerSession) -> [String] {
         guard let key, key == ledger.analysisKey else { return [] }
+        if let lastTrial {
+            let alternatives = [
+                "再存500元，每天能花多少？", "每天花80元，还能存多少？", "本期最多能存多少钱？", "帮我做个资金计划",
+            ]
+            return Array(alternatives.filter { FundingQuestion.parse($0) != lastTrial }.prefix(3))
+        }
         guard let previous else { return ["本月收支", "最近小额消费", "还能花多少？"] }
         guard let period = previous.period else {
             switch previous.intent {
@@ -106,13 +134,23 @@ final class QuestionSession {
         let response: QuestionExchange.Response
         var next: LedgerQuestion?
         do {
-            let result = try await AgentCoordinator.answer(
-                text, in: snapshot, following: previous, limitFen: current.limitFen, suggested: suggestion, using: model
-            )
-            next = result.query
-            response = .answer(result.answer)
+            if let intent = FundingQuestion.parse(text, previous: lastTrial, window: snapshot.plan.window) {
+                guard owner == nil else { return }
+                let basis = try await AgentCoordinator.funding(in: snapshot, limitFen: current.limitFen, using: model)
+                response = .plan(try FundingPlan(intent, basis: basis))
+            } else {
+                let result = try await AgentCoordinator.answer(
+                    text, in: snapshot, following: previous, limitFen: current.limitFen, suggested: suggestion,
+                    using: model
+                )
+                next = result.query
+                response = .answer(result.answer)
+            }
         } catch is CancellationError {
             return
+        } catch is QuestionClarification where FundingQuestion.isPlanning(text) && (try? QuestionTerms(text)) != nil {
+            let period = snapshot.plan.window.usesPayday ? "到下次发薪前" : "从今天起的 30 天"
+            response = .clarify("这里只做\(period)的试算。可以问「再存500元，每天能花多少？」或「每天花80元，还能存多少？」")
         } catch let error as LocalizedError {
             response = .clarify(error.errorDescription ?? "请换一种说法。")
         } catch {

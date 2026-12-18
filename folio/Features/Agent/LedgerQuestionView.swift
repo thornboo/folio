@@ -11,6 +11,7 @@ struct LedgerQuestionView: View {
     @State private var read: Task<Void, Never>?
     @State private var evidence: QuestionAnswer.Evidence?
     @State private var preview: QuestionPreview?
+    @State private var funding: FundingPresentation?
     @State private var explanation: String?
 
     private var key: FinancialAnalysis.Key? {
@@ -54,8 +55,13 @@ struct LedgerQuestionView: View {
             guard key != nil else { return }
             try? await ledger.models.reload()
         }
-        .onChange(of: key) { clear() }
-        .onDisappear { if evidence == nil && preview == nil { clear() } }
+        .onChange(of: key) {
+            if !ledger.saving || hidden || phase != .active { clear() }
+        }
+        .onDisappear { if evidence == nil && preview == nil && funding == nil { clear() } }
+        .sheet(item: $funding) { item in
+            PersonalPlanView(item: item)
+        }
         .sheet(item: $evidence) { selected in
             NavigationStack {
                 QuestionEvidenceView(evidence: selected, snapshot: snapshot, hidden: $hidden)
@@ -87,7 +93,14 @@ struct LedgerQuestionView: View {
                             .disabled(conversation.busy)
                     }
                     ForEach(history) { exchange in
-                        QuestionBubble(exchange: exchange, latest: history.last?.id == exchange.id) { item in
+                        QuestionBubble(
+                            exchange: exchange, latest: history.last?.id == exchange.id,
+                            openPlan: { intent in
+                                guard let key else { return }
+                                composing = false
+                                funding = FundingPresentation(key: key, intent: intent)
+                            }
+                        ) { item in
                             composing = false
                             evidence = item
                         }
@@ -134,7 +147,7 @@ struct LedgerQuestionView: View {
                 Text(explanation).font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 16)
             }
             HStack(alignment: .bottom, spacing: 8) {
-                if canPreview && active {
+                if canPreview && active && !FundingQuestion.isPlanning(input) {
                     Button {
                         guard let sketch = QuestionSketch(input) else {
                             explanation = "没找到适合分享的问句关键词，仍可点箭头在本机查询。"
@@ -208,6 +221,7 @@ struct LedgerQuestionView: View {
         explanation = nil
         evidence = nil
         preview = nil
+        funding = nil
         conversation.clear()
     }
 }
@@ -239,6 +253,8 @@ private struct QuestionSuggestions: View {
                     example("近 30 天小额消费有多少？", "cup.and.saucer.fill", "small")
                     FolioDivider(inset: 54)
                     example("下一笔账单什么时候到期？", "clock.fill", "due")
+                    FolioDivider(inset: 54)
+                    example("帮我做个资金计划", "slider.horizontal.3", "funding")
                 }
             }
             NavigationLink(value: LedgerDestination.models) {

@@ -11,6 +11,7 @@ enum AgentTool: String, Sendable, CaseIterable {
     case available = "plan.available"
     case simulate = "plan.simulate"
     case forecast = "plan.forecast"
+    case funding = "plan.funding"
     case compareSpending = "spending.compare"
     case wishImpact = "wish.impact"
     case question = "ledger.question"
@@ -37,6 +38,7 @@ struct AgentTurn: Sendable {
         case available(Bool)
         case simulated
         case forecasted
+        case planned
         case compared
         case answered
         case categorySelection(count: Int)
@@ -71,6 +73,8 @@ struct SimulatedAgentModel: AgentModel {
                 tool = .forecast
             } else if turn.offers.contains(where: { $0.tool == .question }) {
                 tool = .question
+            } else if turn.offers.contains(where: { $0.tool == .funding }) {
+                tool = .funding
             } else {
                 tool = .simulate
             }

@@ -136,6 +136,7 @@ extension PlanningError: LocalizedError {
         case .invalidAmount: "请检查金额，最多可填写两位小数。"
         case .invalidBill: "请检查待付名称、金额和重复日期。"
         case .staleBill: "这笔待付已有变化，请返回资金计划重新核对。"
+        case .planChanged: "可预留的金额或资金安排已变化，请重新试算。"
         case .unmatchedExpense: "请选择一笔金额相同、尚未撤销的支出。"
         case .linkedExpense: "这笔支出已关联其他待付，请先解除关联。"
         case .insufficientBalance: "所选账户可用余额不足，请核对付款账户。"

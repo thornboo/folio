@@ -35,7 +35,8 @@ struct QuestionSketch: Sendable {
     ]
 
     init?(_ text: String) {
-        guard text.utf8.count <= 1024, !text.contains(where: \.isNewline), let terms = try? QuestionTerms(text)
+        guard text.utf8.count <= 1024, !text.contains(where: \.isNewline), !FundingQuestion.isPlanning(text),
+            let terms = try? QuestionTerms(text)
         else { return nil }
         let letters = terms.text.filter(\.isLetter)
         let commands = ["待确认", "需确认", "未确认", "没确认"].reduce(letters) {

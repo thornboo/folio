@@ -83,5 +83,5 @@ struct FundingGap: Identifiable, Sendable {
 
 enum PlanningError: Error, Equatable {
     case invalidDate, invalidAmount, invalidBill, staleBill, unmatchedExpense, linkedExpense, insufficientBalance
-    case missingSchedule, inconsistentDebt, unavailable
+    case missingSchedule, inconsistentDebt, unavailable, planChanged
 }

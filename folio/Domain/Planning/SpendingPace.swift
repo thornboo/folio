@@ -7,6 +7,7 @@ struct SpendingPace: Sendable, Equatable {
     let activeDays: Int
     let expenseCount: Int
     let totalFen: Int64
+    let todayFen: Int64
     let topCategory: String?
     let categoryFen: Int64
     let frequentMerchant: String?
@@ -37,17 +38,23 @@ struct SpendingPace: Sendable, Equatable {
         var active = Set<String>()
         var count = 0
         var total: Int64 = 0
+        var todayTotal: Int64 = 0
         var categories: [String: Int64] = [:]
         var merchants: [String: (count: Int, fen: Int64)] = [:]
         for entry in entries {
             guard entry.kind == .expense, !entry.isReversed, !entry.historical,
-                entry.linkedBill == nil, entry.linkedWish == nil, ages[entry.businessDay] != nil
+                entry.linkedBill == nil, entry.linkedWish == nil,
+                entry.businessDay == today || ages[entry.businessDay] != nil
             else { continue }
             guard entry.refundedFen >= 0, entry.refundedFen <= entry.amountFen else {
                 throw LedgerError.invalidAmount
             }
             let net = entry.amountFen - entry.refundedFen
             guard net > 0 else { continue }
+            if entry.businessDay == today {
+                todayTotal = try sumFen(todayTotal, net)
+                continue
+            }
             active.insert(entry.businessDay)
             count += 1
             total = try sumFen(total, net)
@@ -69,6 +76,7 @@ struct SpendingPace: Sendable, Equatable {
         activeDays = active.count
         expenseCount = count
         totalFen = total
+        todayFen = todayTotal
         let category = categories.max { lhs, rhs in
             lhs.value == rhs.value ? lhs.key > rhs.key : lhs.value < rhs.value
         }

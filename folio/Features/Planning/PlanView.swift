@@ -31,6 +31,8 @@ struct PlanContent: View {
     let present: (LedgerSheet) -> Void
     let onOpenWishes: (() -> Void)?
     var showWishesShortcut: Bool = true
+    @Environment(LedgerSession.self) private var ledger
+    @State private var funding: FundingPresentation?
 
     private var plan: CashPlan { snapshot.plan }
     private var window: PlanningWindow { plan.window }
@@ -55,6 +57,9 @@ struct PlanContent: View {
             if showWishesShortcut {
                 wishesShortcutCard
             }
+        }
+        .sheet(item: $funding) { item in
+            PersonalPlanView(item: item)
         }
     }
 
@@ -140,6 +145,27 @@ struct PlanContent: View {
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("plan.trial")
                     }
+                }
+
+                if !hidden, plan.projection != nil, !snapshot.accounts.isEmpty {
+                    FolioDivider(inset: 0)
+                    Button {
+                        guard let key = ledger.analysisKey, key.revision == snapshot.revision else { return }
+                        funding = FundingPresentation(key: key, intent: .balanced)
+                    } label: {
+                        HStack(spacing: 10) {
+                            Label("个性化方案", systemImage: "slider.horizontal.3")
+                                .font(.subheadline.weight(.semibold))
+                            Spacer(minLength: 0)
+                            Text("算算还能存多少").font(.footnote).foregroundStyle(Color.secondary)
+                            Image(systemName: "chevron.right").font(.caption.bold())
+                        }
+                        .foregroundStyle(FolioTheme.accent)
+                        .frame(minHeight: 44).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.vertical, -6)
+                    .accessibilityIdentifier("plan.personal")
                 }
 
                 if window.expiredPayday && !hidden {
@@ -267,7 +293,9 @@ struct PlanContent: View {
                         }
                     }
                     .padding(12)
-                    .background(FolioTheme.cardSecondary, in: RoundedRectangle(cornerRadius: FolioRadius.control, style: .continuous))
+                    .background(
+                        FolioTheme.cardSecondary,
+                        in: RoundedRectangle(cornerRadius: FolioRadius.control, style: .continuous))
                 }
             }
         }

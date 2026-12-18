@@ -65,7 +65,9 @@ extension LedgerStore {
 
     /// Positive amounts reserve available room. A release is always permitted for an open wish,
     /// even with an incomplete cash forecast or a living-cost shortfall.
-    func adjustWish(_ wish: Wish, by amountFen: Int64, requestID: UUID = UUID()) async throws {
+    func adjustWish(_ wish: Wish, by amountFen: Int64, requestID: UUID = UUID(), funding: FundingOffer? = nil)
+        async throws
+    {
         guard amountFen != 0, amountFen != .min else { throw WishError.invalidAmount }
         let command = try LedgerCommand(requestID, date: Date())
         try await queue.write { db in
@@ -76,6 +78,9 @@ extension LedgerStore {
             else { return }
             try WishQueries.check(wish, in: db)
             guard wish.status.isOpen else { throw WishError.closed }
+            if let funding {
+                try funding.check(wish: wish.id, amountFen: amountFen, in: Self.snapshot(db, on: Date()))
+            }
             if amountFen > 0 {
                 guard wish.status != .paused else { throw WishError.paused }
                 guard amountFen <= wish.remainingFen else { throw WishError.overTarget }

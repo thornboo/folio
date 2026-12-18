@@ -35,6 +35,26 @@ private actor ReplayingModel: AgentModel {
 }
 
 struct AgentCoordinatorTests {
+    @Test func fundingUsesOneReadWithNoPersonalDetailsOrWriteTools() async throws {
+        let snapshot = try await AgentDemo.snapshot()
+        let spy = TraceModel()
+        let basis = try await AgentCoordinator.funding(in: snapshot, using: spy)
+        let call = try #require(await spy.calls.first)
+        #expect(await spy.calls == [call] && call.tool == .funding)
+        #expect(await spy.observed == [.planned])
+        #expect(
+            basis.revision == snapshot.revision
+                && basis.forecast.discretionaryFen == snapshot.plan.projection?.discretionaryFen)
+        for bad in [AgentReply.finish, .request(call), .request(AgentCall(.proposeCategory, alias: call.alias))] {
+            await #expect(throws: AgentFailure.invalidRequest) {
+                try await AgentCoordinator.funding(in: snapshot, using: BadModel(reply: bad))
+            }
+        }
+        await #expect(throws: AgentFailure.invalidRequest) {
+            try await AgentCoordinator.funding(in: snapshot, using: ReplayingModel())
+        }
+    }
+
     @Test func questionsOfferOnlyOneReadAndNeverReturnTheAnswerToTheModel() async throws {
         let snapshot = try await AgentDemo.snapshot()
         let spy = TraceModel()

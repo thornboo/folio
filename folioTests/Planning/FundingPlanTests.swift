@@ -73,7 +73,8 @@ struct FundingPlanTests {
             hasActiveEntry: false,
             state: "pending", undone: false)
         let ledger = LedgerSnapshot(
-            accounts: accounts, creditAccounts: [], entries: entries, cashFen: available, todayExpenseFen: spent,
+            accounts: accounts, creditAccounts: [], entries: entries + (spent > 0 ? [entry(today, spent)] : []),
+            cashFen: available, todayExpenseFen: spent,
             imports: .init(pending: pending ? [evidence] : [], batches: [], linked: [:]), wishes: wishes, savings: book,
             plan: plan)
         return try FundingBasis(snapshot: ledger, limitFen: 3000)
@@ -143,6 +144,27 @@ struct FundingPlanTests {
         #expect(base.cashPlan.gaps.isEmpty && base.forecast.discretionaryFen == 197_000)
         #expect(result.strained.first?.shortfallFen == 3000 && result.strained.first?.firstShortDay == "2025-03-12")
         #expect(result.maximumFen == nil && !result.canAllocate && result.savingsFen == 0)
+    }
+
+    @Test func shoppingConsumesTheDailyTrialButDoesNotReplaceMealsAndTransport() throws {
+        let ledger = try basis(
+            cash: 194_000, settings: .init(dailyFloorFen: 1000), entries: [entry("2025-03-10", 6000)])
+        let daily = try FundingPlan(.daily(8000), basis: ledger)
+        #expect(daily.todayFen == 2000 && daily.weekFen == 50_000 && daily.savingsFen == 120_000)
+        let tight = try FundingPlan(.daily(6500), basis: ledger)
+        #expect(tight.todayFen == 1000 && tight.weekFen == 40_000 && tight.raisedToLivingFloor)
+        #expect(try FundingPlan(.maximum, basis: ledger).savingsFen == 184_000)
+    }
+
+    @Test func overdraftsAndHoldsAreIncludedInTheAmountNeededToTopUpAPayer() throws {
+        let base = try basis(cash: -2000, other: 200_000, goals: [goal("旅行", saved: 1000)], bill: 6000)
+        let result = try FundingPlan(.balanced, basis: base)
+        #expect(base.cashPlan.gaps.first?.amountFen == 8000)
+        #expect(result.strained.first?.shortfallFen == 9000)
+        #expect(result.strained.first?.firstShortDay == "2025-03-10")
+        #expect(!result.canAllocate)
+        let held = try basis(cash: 1000, other: 200_000, held: 3000, bill: 6000)
+        #expect(held.locations.first?.shortfallFen == 8000)
     }
 
     @Test func incompleteDataAndShortfallsDoNotOfferSavings() throws {

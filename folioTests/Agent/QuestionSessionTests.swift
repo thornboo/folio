@@ -101,16 +101,75 @@ struct QuestionSessionTests {
         #expect(conversation.history(in: ledger).isEmpty)
     }
 
+    @Test func trialsAreLocalAndChangesApplyOnlyToTheLastUnambiguousTrial() async throws {
+        let fixture = try ModelFixture()
+        let ledger = try await ready(fixture)
+        defer { fixture.finish(ledger) }
+        try await ledger.save { try await $0.savePlanning(.init(dailyFloorFen: 1000)) }
+        let conversation = QuestionSession()
+        guard case .ready(let original) = ledger.state else { throw AgentFailure.stale }
+        for (text, expected) in [
+            ("帮我做个资金计划", FundingIntent.balanced), ("本期最多能存多少钱？", .maximum),
+            ("再存500元，每天能花多少？", .save(50_000)), ("那改成300呢？", .save(30_000)),
+            ("每天花20元，还能存多少？", .daily(2000)), ("那改成25呢？", .daily(2500)),
+        ] {
+            #expect(QuestionSketch(text) == nil)
+            await conversation.ask(text, in: ledger)
+            guard case .plan(let plan) = conversation.history(in: ledger).last?.response else {
+                Issue.record("Missing trial for \(text)")
+                return
+            }
+            #expect(plan.intent == expected)
+            #expect(plan.savingsFen + plan.spendingFen == 97_501)
+            #expect(conversation.followUps(in: ledger).allSatisfy { FundingQuestion.parse($0) != nil })
+        }
+        await conversation.ask("本月支出", in: ledger)
+        guard case .answer(let result) = conversation.history(in: ledger).last?.response else {
+            throw AgentFailure.failed
+        }
+        #expect(result.amountFen == 2499)
+        for text in ["那改成50呢", "发薪前最多能存多少钱？", "帮我存500", "再存500并把钱转走", "每天花50元还能再存200吗？"] {
+            await conversation.ask(text, in: ledger)
+            if case .clarify = conversation.history(in: ledger).last?.response { continue }
+            Issue.record("Unsafe or unsupported request accepted: \(text)")
+        }
+        #expect(ledger.analysisKey?.revision == original.revision && original.savings.totalFen == 0)
+        #expect(try await fixture.vault.preferences().month.attempts == 0)
+        #expect(try await ledger.actionBook().history.isEmpty)
+    }
+
+    @Test func aNameThatLooksLikePlanningCanStillBeQueried() async throws {
+        let fixture = try ModelFixture()
+        let ledger = try await ready(fixture)
+        defer { fixture.finish(ledger) }
+        guard case .ready(let initial) = ledger.state, let account = initial.accounts.first else {
+            throw AgentFailure.stale
+        }
+        try await ledger.save { store in
+            try await store.record(.init(kind: .expense, amountFen: 799, accountID: account.id, memo: "资金计划"))
+            try await store.addSavingsGoal(.init(name: "资金计划"))
+        }
+        let session = QuestionSession()
+        for (text, amount) in [("本月「资金计划」支出", Int64(799)), ("资金计划已经存了多少", 0)] {
+            await session.ask(text, in: ledger)
+            guard case .answer(let answer) = session.history(in: ledger).last?.response else {
+                Issue.record("Planning keyword swallowed a ledger lookup: \(text)")
+                continue
+            }
+            #expect(answer.amountFen == amount)
+        }
+    }
+
     enum Invalidation: CaseIterable { case hide, lock, edit, clear, limit, cancel }
 
-    @Test(arguments: Invalidation.allCases)
-    func staleResultsCannotRepopulateTheChat(_ reason: Invalidation) async throws {
+    @Test(arguments: Invalidation.allCases, ["本月支出", "帮我做个资金计划"])
+    func staleResultsCannotRepopulateTheChat(_ reason: Invalidation, question: String) async throws {
         let fixture = try ModelFixture()
         let ledger = try await ready(fixture)
         defer { fixture.finish(ledger) }
         let conversation = QuestionSession()
         let slow = DelayedAnswer()
-        let task = Task { await conversation.ask("本月支出", in: ledger, using: slow) }
+        let task = Task { await conversation.ask(question, in: ledger, using: slow) }
         try await slow.waitForRequest()
         #expect(conversation.busy)
         await conversation.ask("收入", in: ledger)
