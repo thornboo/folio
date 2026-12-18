@@ -6,6 +6,42 @@ import UIKit
 
 struct ShareFolderTests {
     @MainActor
+    @Test func oneScreenshotAndAStatementShareAnEventWithoutSpendingTwice() async throws {
+        let f = try await RulesFixture()
+        defer { f.finish() }
+        let ledger = f.ledger
+        ledger.ruleClock = RuleClock()
+        let inbox = ledger.inbox
+        let before = try f.data
+        let root = try #require(ledger.shareRoot)
+        let writer = try ShareWriter(root: root)
+        let csv = """
+            交易时间,交易对方,收/支,金额,收/付款方式,交易状态,交易订单号
+            \(BusinessDay.local(Date())) 00:00:01,蓝湾咖啡,支出,23.50,工资卡,交易成功,202601160123456789
+            """
+        try writer.append(data: Data(csv.utf8), suggestedName: "bill.csv", type: nil)
+        try writer.append(data: ReceiptVisionTests.sample(), suggestedName: nil, type: .image)
+        try writer.publish()
+        await inbox.load(in: ledger, snapshot: before)
+        let statement = try #require(inbox.batches.first { !$0.photos })
+        let photo = try #require(inbox.batches.first { $0.photos })
+        #expect(inbox.count == 2)
+        #expect(inbox.summaries[statement.id]?.overlap == 1)
+        #expect(try f.data.revision == before.revision)
+        let document = try await inbox.statement(statement, source: nil, alias: "")
+        let bank = try #require(before.accounts.first { $0.name == "工资卡" })
+        let grant = try await ledger.prepareInboxStatement(
+            document, limits: ReceiptLimits(accounts: [bank.id], singleFen: 3000, totalFen: 3000))
+        try await ledger.commitInboxStatement(grant)
+        await inbox.remove(statement.files)
+        await inbox.load(in: ledger, snapshot: try f.data)
+        #expect(inbox.count == 1 && inbox.summaries[photo.id]?.duplicatesOnly == true)
+        #expect(try f.data.cashFen == before.cashFen.map { $0 - 2350 })
+        await inbox.remove(photo.files)
+        #expect(try ShareFolder(root: root).files().isEmpty)
+    }
+
+    @MainActor
     @Test func aSharePublishesOnceAndOnlyCompletedItemsAreRemoved() throws {
         let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

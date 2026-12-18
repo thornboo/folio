@@ -27,6 +27,7 @@ final class LedgerSession {
     private let file: URL
     private let practice: AgentDemo?
     let preferences: UserDefaults
+    let inbox = ShareInbox()
     let agent = AgentSession()
     let habits = HabitSession()
     let finances = FinancialAnalysisSession()
@@ -35,6 +36,19 @@ final class LedgerSession {
     #if DEBUG
         @ObservationIgnored private(set) var isolatedFixture: UUID?
     #endif
+
+    var acceptsShares: Bool { practice == nil }
+
+    var shareRoot: URL? {
+        #if DEBUG
+            // Unit tests and synthetic UI ledgers must never consume personal shares.
+            if isolatedFixture != nil || file != URL.applicationSupportDirectory.appending(path: "folio/ledger.sqlite")
+            {
+                return file.deletingLastPathComponent().appending(path: "test-incoming")
+            }
+        #endif
+        return nil
+    }
 
     var modelBinding: UUID? {
         guard case .ready = state, !saving else { return nil }
@@ -311,6 +325,7 @@ final class LedgerSession {
 
     private func runRestore(_ work: @Sendable @escaping () async throws -> Void) async throws {
         invalidateRules()
+        inbox.clear()
         models.clear(forgetSettings: true)
         agent.clear()
         try AgentWorkspace.invalidate(beside: file)
@@ -335,6 +350,7 @@ final class LedgerSession {
     /// wait for the old database queue to relinquish its files.
     @discardableResult
     func lock() -> Task<Void, Never> {
+        inbox.clear()
         finances.clear()
         invalidateRules()
         models.clear(forgetSettings: true)

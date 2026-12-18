@@ -103,7 +103,8 @@ struct ActivityTabView: View {
                             Image(systemName: "tray.and.arrow.down")
                                 .symbolRenderingMode(.hierarchical)
                                 .font(.subheadline.weight(.semibold))
-                            Text(snapshot.imports.pending.isEmpty ? "导入" : "导入(\(snapshot.imports.pending.count))")
+                            let count = hidden ? 0 : snapshot.imports.pending.count + ledger.inbox.count
+                            Text(count == 0 ? "导入" : "收件箱(\(count))")
                                 .font(.subheadline.weight(.semibold))
                         }
                         .foregroundStyle(FolioTheme.accent)

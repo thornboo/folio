@@ -92,6 +92,11 @@ struct ContentView: View {
         let retry: Int
     }
 
+    private var inboxRequest: [UUID]? {
+        guard phase == .active, !hidden, !session.saving, session.acceptsShares else { return nil }
+        return [snapshot.revision, session.inbox.refreshID]
+    }
+
     private var reviewRequest: ReviewRequest? {
         guard phase == .active, !hidden, !session.saving, !snapshot.isEmpty,
             activityPath.last != .agentDemo
@@ -130,10 +135,15 @@ struct ContentView: View {
         }
         .onChange(of: hidden) {
             if hidden {
+                session.inbox.clear()
                 session.finances.clear()
                 session.invalidateRules()
                 session.models.clear()
             }
+        }
+        .task(id: inboxRequest) {
+            guard inboxRequest != nil else { return }
+            await session.inbox.load(in: session, snapshot: snapshot)
         }
         .task(id: analysisRequest) {
             // A single inactive window must not clear another window's report.
@@ -209,7 +219,7 @@ struct ContentView: View {
                     }
                 }
             }
-            .badge(snapshot.imports.pending.count)
+            .badge(hidden ? 0 : snapshot.imports.pending.count + session.inbox.count)
 
             Tab(FolioTab.plan.title, systemImage: FolioTab.plan.symbol, value: FolioTab.plan) {
                 NavigationStack(path: $planPath) {

@@ -2,4 +2,4 @@
 
 A minimalist personal finance app for budgeting, expense tracking, and investing.
 
-[Plan spending and savings](docs/architecture/agent-planning.md) · [Read receipts from photos](docs/architecture/agent-receipts.md) · [Ask folio about your ledger](docs/architecture/agent-questions.md) · [Architecture and testing](docs/architecture/README.md)
+[Share bills to folio](docs/architecture/share-inbox.md) · [Plan spending and savings](docs/architecture/agent-planning.md) · [Read receipts from photos](docs/architecture/agent-receipts.md) · [Ask folio about your ledger](docs/architecture/agent-questions.md) · [Architecture and testing](docs/architecture/README.md)

@@ -12,6 +12,7 @@ struct ReceiptPickerSection: View {
     @State private var photos: [PhotosPickerItem] = []
     @State private var filesPresented = false
     @Binding var inspecting: ReceiptImage?
+    var fromInbox = false
     @State private var work: Task<Void, Never>?
     @State private var completed = 0
     @State private var total = 0
@@ -32,7 +33,7 @@ struct ReceiptPickerSection: View {
                         .accessibilityIdentifier("receipts.cancelLoading")
                 }
                 .padding(.vertical, 4)
-            } else if remaining > 0 {
+            } else if !fromInbox && remaining > 0 {
                 let photoTitle = images.isEmpty ? "从照片选择" : "继续添加照片"
                 PhotosPicker(
                     selection: $photos, maxSelectionCount: remaining, selectionBehavior: .ordered,
@@ -55,7 +56,9 @@ struct ReceiptPickerSection: View {
                 Text("\(images.count) / \(ReceiptPreview.maximumCount)").monospacedDigit()
             }
         } footer: {
-            if images.isEmpty {
+            if fromInbox {
+                Text("点开可检查或补充遮挡。移出的图片和尚未识别的图片会留在收件箱。")
+            } else if images.isEmpty {
                 Text("每张图片保留一笔交易，单张最多 16 MB。选择后先在本机检查敏感信息。")
             } else {
                 Text("点开图片核对遮挡范围。自动遮挡可能有遗漏，手动补遮后该笔需自行核对。")
@@ -117,15 +120,17 @@ struct ReceiptPickerSection: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("receipts.image.\(number)")
-            Button {
-                images.removeAll { $0.id == image.id }
-            } label: {
-                Image(systemName: "xmark.circle.fill").font(.title3).foregroundStyle(.secondary)
-                    .frame(width: 44, height: 44).contentShape(Rectangle())
+            if !fromInbox || images.count > 1 {
+                Button {
+                    images.removeAll { $0.id == image.id }
+                } label: {
+                    Image(systemName: "xmark.circle.fill").font(.title3).foregroundStyle(.secondary)
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("移除第 \(number) 张图片")
+                .accessibilityIdentifier("receipts.remove.\(number)")
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("移除第 \(number) 张图片")
-            .accessibilityIdentifier("receipts.remove.\(number)")
         }
         .disabled(busy)
     }

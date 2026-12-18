@@ -2,7 +2,7 @@
 
 [设计入口](README.md) · [导入实测](imports.md) · [备份与恢复](backup.md) · [心愿单](wishlist.md) · [储蓄](savings.md) · [数据库设计](database.md) · [XcodeGen 配置](../../project.yml)
 
-继续使用一个 SwiftUI App、一个单元测试目标和一个 UI 测试目标。Swift 6 语言模式，最低 iOS 18。先按职责分目录，日常开发只需打开 `folio.xcodeproj` 的 `folio` scheme。根目录的 `project.yml` 是工程配置来源。
+工程包含 SwiftUI 主应用、[分享扩展](share-inbox.md)、单元测试和 UI 测试目标。Swift 6 语言模式，最低 iOS 18。先按职责分目录，日常开发只需打开 `folio.xcodeproj` 的 `folio` scheme。根目录的 `project.yml` 是工程配置来源。
 
 [Agent 的 Swift 模块和验收](agent-swift.md)区分已落地的离线整理、[逐次确认和撤销](agent-actions.md)、[外部模型](agent-providers.md)、[本机自动分类](agent-rules.md)、[主动整理和分类习惯](agent-habits.md)以及后续接口。XcodeGen 将四份虚构账单放入 App 资源，供独立示例账本使用。
 
@@ -13,7 +13,15 @@ folio/
 ├── project.yml
 ├── Config/
 │   ├── README.md
+│   ├── Folio-Info.plist
+│   ├── Folio.entitlements
 │   └── Signing.xcconfig
+├── ShareExtension/
+│   ├── Info.plist
+│   └── ShareViewController.swift
+├── Shared/
+│   ├── ShareFolder.swift
+│   └── ShareWriter.swift
 ├── folio.xcodeproj/
 ├── docs/architecture/
 │   ├── README.md
@@ -403,6 +411,8 @@ folio/
 只为已有实现创建目录。资金规划计算和账本模型不依赖 SwiftUI、SQLite 或网络。页面只触发业务动作和展示结果，不能自行拼接 SQL 或再算一次余额。工程通过 Swift Package Manager 固定 [GRDB 7.12.1](https://github.com/groue/GRDB.swift/releases/tag/v7.12.1)。同一份账本共用一个 DatabaseQueue，连接创建时启用外键和递归触发器。现有 `TestDatabase` 只用于测试，在内存库执行固定样例，不能作为用户输入的写入接口。
 
 ## 导入和异常确认
+
+系统分享由扩展写入 App Group。主应用回到前台后，按[共享收件箱流程](share-inbox.md)在本机处理。
 
 1. [导入中心](../../folio/Features/Import/ImportCenter.swift) 从系统文件选择器接收 URL。读取期间持有访问权限。只读预览通过 [ImportQueries](../../folio/Infrastructure/Persistence/ImportQueries.swift) 获取同一份账本快照。
 2. 再次选择账户、分类、跳过或留待确认时重新计算预览。用户确认后，[ImportCommands](../../folio/Infrastructure/Persistence/ImportCommands.swift) 在同一写事务中复核结果并复用日常过账。部分行失败会回滚整批。

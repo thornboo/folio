@@ -23,6 +23,7 @@ struct ImportCenter: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
+                ShareInboxView(snapshot: snapshot, hidden: hidden)
                 if !inbox.pending.isEmpty {
                     pendingCard
                 }
@@ -69,6 +70,7 @@ struct ImportCenter: View {
             .frame(maxWidth: .infinity)
         }
         .folioCanvasBackground()
+        .refreshable { session.inbox.refresh() }
         .navigationTitle("账单导入")
         .navigationBarTitleDisplayMode(.large)
         .scrollDismissesKeyboard(.interactively)
@@ -240,6 +242,14 @@ struct ImportCenter: View {
         FolioCard(padding: 16) {
             VStack(alignment: .leading, spacing: 10) {
                 Text("导入帮助").font(.subheadline.weight(.bold))
+                DisclosureGroup("如何分享到收件箱？") {
+                    Text(
+                        "在照片、文件或支持系统分享的 App 里选中凭证，点分享，选择 folio 并保存。再打开 folio，即可在这里核对。一次最多 24 项，截图每 8 张一组。找不到 folio 时，点分享列表的「更多」。"
+                    )
+                    .font(.caption).foregroundStyle(.secondary).padding(.top, 4)
+                }
+                .font(.subheadline)
+                FolioDivider(inset: 0)
                 DisclosureGroup("支持哪些账单文件？") {
                     Text("支付宝、微信支付导出的个人对账单（先解压邮件附件）以及银行/云闪付的 CSV、TSV 或 XLSX 文件，单份上限 16 MB / 10,000 笔。")
                         .font(.caption).foregroundStyle(.secondary).padding(.top, 4)

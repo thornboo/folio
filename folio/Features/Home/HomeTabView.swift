@@ -1,9 +1,7 @@
 import SwiftUI
 
 struct OnboardingHomeView: View {
-    #if DEBUG
-        @Environment(LedgerSession.self) private var ledger
-    #endif
+    @Environment(LedgerSession.self) private var ledger
 
     let snapshot: LedgerSnapshot
     let present: (LedgerSheet) -> Void
@@ -27,6 +25,12 @@ struct OnboardingHomeView: View {
                     #if DEBUG
                         .accessibilityValue(ledger.isolatedFixture?.uuidString ?? "")
                     #endif
+                }
+
+                if ledger.inbox.count > 0 {
+                    Label("收件箱已有 \(ledger.inbox.count) 份账单，添加账户后即可核对。", systemImage: "tray.full")
+                        .font(.subheadline)
+                        .foregroundStyle(FolioTheme.accent)
                 }
 
                 BalanceCard(snapshot: snapshot, hidden: false, showPlan: { push(.plan) }) {
@@ -106,6 +110,7 @@ struct OnboardingHomeView: View {
 }
 
 struct HomeTabView: View {
+    @Environment(LedgerSession.self) private var ledger
     let snapshot: LedgerSnapshot
     @Binding var hidden: Bool
     @Binding var smallLimit: Int
@@ -194,19 +199,23 @@ struct HomeTabView: View {
 
     @ViewBuilder
     private var alertsSection: some View {
-        if !snapshot.imports.pending.isEmpty {
+        let incoming = hidden ? 0 : ledger.inbox.count
+        if incoming > 0 || !snapshot.imports.pending.isEmpty {
             Button {
                 push(.imports)
             } label: {
                 HStack(spacing: 12) {
                     FolioIconBadge(symbol: "tray.full.fill", color: FolioTheme.accent, size: 36)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("有 \(snapshot.imports.pending.count) 笔导入流水待确认")
+                        Text(incoming > 0 ? "收件箱有 \(incoming) 份共享账单" : "有 \(snapshot.imports.pending.count) 笔导入流水待确认")
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(.primary)
-                        Text("核对后才会更新账户余额")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                        Text(
+                            incoming > 0 && !snapshot.imports.pending.isEmpty
+                                ? "另有 \(snapshot.imports.pending.count) 笔流水待确认" : "核对后才会更新账户余额"
+                        )
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                     }
                     Spacer()
                     Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.tertiary)

@@ -5,6 +5,8 @@ struct ImportPreviewView: View {
     @Environment(LedgerSession.self) private var session
     let snapshot: LedgerSnapshot
     private let accounts: [ImportAccount]
+    private let shared: SharedBatch?
+    private let authorization: InboxStatementPlan?
     private let dateRange: String?
     @State private var preview: ImportPreview
     @State private var options: ImportOptions
@@ -13,7 +15,12 @@ struct ImportPreviewView: View {
     @State private var request = UUID()
     @State private var refreshNeeded = false
 
-    init(initial: ImportPreview, snapshot: LedgerSnapshot) {
+    init(
+        initial: ImportPreview, snapshot: LedgerSnapshot, shared: SharedBatch? = nil,
+        authorization: InboxStatementPlan? = nil
+    ) {
+        self.shared = shared
+        self.authorization = authorization
         self.snapshot = snapshot
         accounts = ImportAccount.choices(snapshot.accounts, snapshot.creditAccounts)
         let dates = initial.document.lines.map(\.date)
@@ -24,8 +31,8 @@ struct ImportPreviewView: View {
         } else {
             dateRange = nil
         }
-        _preview = State(initialValue: initial)
-        _options = State(initialValue: initial.options)
+        _preview = State(initialValue: authorization?.preview ?? initial)
+        _options = State(initialValue: authorization?.preview.options ?? initial.options)
     }
 
     private var updating: Bool { options != preview.options }
@@ -35,17 +42,32 @@ struct ImportPreviewView: View {
             List {
                 Group {
                     summary
-                    if preview.importCount > 0 || refreshNeeded { mapping }
+                    if let limits = authorization?.limits {
+                        Section("仅授权当前文件") {
+                            LabeledContent(
+                                "允许账户",
+                                value: accounts.filter { limits.accounts.contains($0.id) }.map(\.name).joined(
+                                    separator: "、"))
+                            LabeledContent("单笔上限", value: Yuan.format(limits.singleFen))
+                            LabeledContent("总额上限", value: Yuan.format(limits.totalFen))
+                        }
+                    } else if preview.importCount > 0 || refreshNeeded {
+                        mapping
+                    }
                     if !preview.items.isEmpty {
                         Section("交易明细 · \(preview.items.count) 笔") {
                             ForEach(preview.items) { proposal in
-                                Button {
-                                    selected = proposal
-                                } label: {
+                                if authorization != nil {
                                     row(proposal)
+                                } else {
+                                    Button {
+                                        selected = proposal
+                                    } label: {
+                                        row(proposal)
+                                    }
+                                    .buttonStyle(.plain)
+                                    .accessibilityIdentifier("preview.row.\(proposal.id)")
                                 }
-                                .buttonStyle(.plain)
-                                .accessibilityIdentifier("preview.row.\(proposal.id)")
                             }
                         }
                     }
@@ -73,7 +95,7 @@ struct ImportPreviewView: View {
                     if session.saving || updating {
                         ProgressView()
                     } else {
-                        Button("确认导入") { save() }
+                        Button(authorization == nil ? "确认导入" : "授权本批入账") { save() }
                             .disabled(preview.importCount == 0 || refreshNeeded)
                             .accessibilityIdentifier("preview.confirm")
                     }
@@ -125,14 +147,20 @@ struct ImportPreviewView: View {
                         .font(.footnote).foregroundStyle(.secondary)
                 }
                 if preview.automaticCount > 0 {
-                    Label("本机规则将分类 \(preview.automaticCount) 笔，可点开明细调整。", systemImage: "tag")
-                        .font(.footnote).foregroundStyle(FolioTheme.accent)
-                        .accessibilityIdentifier("preview.ruleCount")
+                    Label(
+                        authorization == nil
+                            ? "本机规则将分类 \(preview.automaticCount) 笔，可点开明细调整。" : "本机规则将分类 \(preview.automaticCount) 笔。",
+                        systemImage: "tag"
+                    )
+                    .font(.footnote).foregroundStyle(FolioTheme.accent)
+                    .accessibilityIdentifier("preview.ruleCount")
                 }
             }.padding(.vertical, 6).monospacedDigit()
         } footer: {
             if preview.importCount == 0 {
                 Text("没有新流水可导入。").accessibilityIdentifier("preview.noChanges")
+            } else if authorization != nil {
+                Text("只记入核实的支出，其余流水进入待确认或按标记跳过。需要逐笔修改时，请取消后选择手动核对。")
             } else {
                 Text("仅新入账的记录计入收支。点开下方明细可改分类、留待确认或跳过。")
             }
@@ -220,7 +248,9 @@ struct ImportPreviewView: View {
                     .fontWeight(.medium).lineLimit(1).minimumScaleFactor(0.6)
                 Text(proposal.label).font(.caption.weight(.medium)).foregroundStyle(proposal.tint)
             }.layoutPriority(1)
-            Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(.tertiary)
+            if authorization == nil {
+                Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(.tertiary)
+            }
         }
         .padding(.vertical, 4).contentShape(Rectangle())
     }
@@ -250,11 +280,21 @@ struct ImportPreviewView: View {
         let current = preview
         Task {
             do {
-                try await session.commitImport(current, requestID: request)
+                if let authorization {
+                    try await session.commitInboxStatement(authorization)
+                } else {
+                    try await session.commitImport(current, requestID: request)
+                }
+                if let shared { await session.inbox.remove(shared.files) }
                 dismiss()
             } catch {
                 issue = messageForLedgerError(error)
-                if error as? ImportError == .stale { refreshNeeded = true }
+                if authorization != nil {
+                    refreshNeeded = true
+                    issue = "本次授权已失效或未完成，请返回收件箱重新核对。"
+                } else if error as? ImportError == .stale {
+                    refreshNeeded = true
+                }
             }
         }
     }
