@@ -31,6 +31,51 @@ struct ModelResult: Sendable {
     let usage: ModelUsage?
 }
 
+/// Selection, destination and scope are frozen together. Editing a mask or
+/// changing the selected photos requires another preview and confirmation.
+struct ReceiptPreview: Identifiable, Sendable {
+    static let maximumCount = 8
+    let id = UUID()
+    let profile: ModelProfile
+    let images: [ReceiptImage]
+    let version: UUID
+    let revision: UUID
+    let binding: UUID
+    let expires = ContinuousClock.now.advanced(by: .seconds(300))
+
+    fileprivate init(profile: ModelProfile, images: [ReceiptImage], version: UUID, revision: UUID, binding: UUID) {
+        self.profile = profile
+        self.images = images
+        self.version = version
+        self.revision = revision
+        self.binding = binding
+    }
+}
+
+/// Only the foreground session may issue tickets. A ticket carries one already
+/// previewed JPEG and cannot be exchanged for a different image or a text task.
+actor ReceiptConsent {
+    let profile: ModelProfile
+    let version: UUID
+    let binding: UUID
+    private let expires: ContinuousClock.Instant
+    private var jpeg: Data?
+
+    fileprivate init(_ preview: ReceiptPreview, at index: Int) {
+        profile = preview.profile
+        version = preview.version
+        binding = preview.binding
+        expires = preview.expires
+        jpeg = preview.images[index].jpeg
+    }
+
+    func consume() throws -> Data {
+        guard let data = jpeg, .now < expires else { throw RemoteModelError.changed }
+        jpeg = nil
+        return data
+    }
+}
+
 /// An in-memory ticket can be created only by the foreground confirmation
 /// path. It never leaves this process, even if delivery status is uncertain.
 actor ModelConsent {
@@ -72,10 +117,12 @@ final class ModelSession {
     private var reportID: UUID?
     private var analysisID: UUID?
     private var question: (key: FinancialAnalysis.Key, binding: UUID, expires: ContinuousClock.Instant)?
+    private var receiptScope: (revision: UUID, binding: UUID)?
+    @ObservationIgnored private var receiptPreview: ReceiptPreview?
     private var focuses: [String: AgentFocus] = [:]
     @ObservationIgnored private let vault: ModelVault
     @ObservationIgnored private let transport: any ModelTransport
-    @ObservationIgnored private var worker: Task<ModelResult, Error>?
+    @ObservationIgnored private var cancelWorker: (() -> Void)?
     @ObservationIgnored private var generation = UUID()
 
     init(vault: ModelVault, transport: any ModelTransport = SystemModelTransport()) {
@@ -88,10 +135,12 @@ final class ModelSession {
         reportID = nil
         analysisID = nil
         question = nil
+        receiptScope = nil
+        receiptPreview = nil
         focuses.removeAll()
         generation = UUID()
-        worker?.cancel()
-        worker = nil
+        cancelWorker?()
+        cancelWorker = nil
         busy = false
         preview = nil
         result = nil
@@ -101,6 +150,11 @@ final class ModelSession {
     /// A window must never borrow another window's preview, result or cancellation.
     func owns(_ id: UUID, in ledger: LedgerSession) -> Bool {
         guard id == owner else { return false }
+        if let receiptScope {
+            guard case .ready(let snapshot) = ledger.state else { return false }
+            return receiptScope.revision == snapshot.revision && receiptScope.binding == ledger.modelBinding
+                && settings?.permission?.allowsReceiptImages == true && !ledger.preferences.bool(forKey: "maskAmounts")
+        }
         if let question {
             return question.key == ledger.analysisKey && question.binding == ledger.modelBinding
                 && settings?.permission?.allowsQuestionTopics == true && .now < question.expires
@@ -226,6 +280,36 @@ final class ModelSession {
         question = (key, scope.binding, item.expires)
     }
 
+    func prepareReceipts(in ledger: LedgerSession, images: [ReceiptImage]) throws -> ReceiptPreview {
+        guard !busy else { throw RemoteModelError.busy }
+        clear()
+        guard let settings, case .ready(let snapshot) = ledger.state else { throw RemoteModelError.changed }
+        let scope = try ledger.reviewWorkspace(for: snapshot.revision)
+        guard let profile = settings.active(in: scope.binding), profile.endpoint.supportsReceiptImages,
+            settings.permission?.allowsReceiptImages == true, (1...ReceiptPreview.maximumCount).contains(images.count),
+            Set(images.map(\.id)).count == images.count,
+            images.allSatisfy({ $0.inspected && ModelCodec.validReceiptJPEG($0.jpeg) })
+        else { throw RemoteModelError.privacy }
+        guard (1...1000).contains(settings.month.limit),
+            (0..<settings.month.limit).contains(settings.month.attempts),
+            images.count <= settings.month.limit - settings.month.attempts
+        else { throw RemoteModelError.limit }
+        let item = ReceiptPreview(
+            profile: profile, images: images, version: settings.version, revision: snapshot.revision,
+            binding: scope.binding)
+        receiptPreview = item
+        receiptScope = (item.revision, item.binding)
+        owner = item.id
+        return item
+    }
+
+    private func validate(_ item: ReceiptPreview, in ledger: LedgerSession) throws {
+        guard owns(item.id, in: ledger), settings?.version == item.version, .now < item.expires,
+            !Task.isCancelled, UIApplication.shared.applicationState == .active
+        else { throw RemoteModelError.changed }
+        _ = try ledger.verifyActionScope(revision: item.revision, binding: item.binding)
+    }
+
     private func validate(_ item: ModelPreview, in ledger: LedgerSession, generation token: UUID) throws {
         guard generation == token, settings?.version == item.version, .now < item.expires,
             !Task.isCancelled, UIApplication.shared.isProtectedDataAvailable,
@@ -260,18 +344,72 @@ final class ModelSession {
         guard !busy, let item = preview, item.id == id else { throw RemoteModelError.changed }
         preview = nil
         let token = generation
-        try validate(item, in: ledger, generation: token)
-        busy = true
-        let worker = Task { [vault, transport] in
-            try await vault.exchange(ModelConsent(item), via: transport) { [weak self, weak ledger] in
-                guard let self, let ledger else { throw RemoteModelError.cancelled }
-                try self.validate(item, in: ledger, generation: token)
-            }
+        let check: @MainActor @Sendable () throws -> Void = { [weak self, weak ledger] in
+            guard let self, let ledger else { throw RemoteModelError.cancelled }
+            try self.validate(item, in: ledger, generation: token)
         }
-        self.worker = worker
+        result = try await perform(version: item.version, validate: check) { [vault, transport] in
+            try await vault.exchange(ModelConsent(item), via: transport, validate: check)
+        }
+    }
+
+    func sendReceipts(
+        _ id: UUID, in ledger: LedgerSession, progress: @escaping @MainActor (Int) -> Void
+    ) async throws -> [Result<ReceiptReading, RemoteModelError>] {
+        guard !busy, let item = receiptPreview, item.id == id else { throw RemoteModelError.changed }
+        receiptPreview = nil
+        let check: @MainActor @Sendable () throws -> Void = { [weak self, weak ledger] in
+            guard let self, let ledger else { throw RemoteModelError.cancelled }
+            try self.validate(item, in: ledger)
+        }
+        do {
+            return try await perform(version: item.version, validate: check) { [vault, transport] in
+                var rows: [Result<ReceiptReading, RemoteModelError>] = []
+                for index in item.images.indices {
+                    try check()
+                    let ticket = ReceiptConsent(item, at: index)
+                    do {
+                        let reading = try await vault.recognize(ticket, via: transport, validate: check)
+                        rows.append(.success(reading))
+                    } catch let error as RemoteModelError {
+                        switch error {
+                        case .changed, .cancelled, .storage, .privacy: throw error
+                        case .invalidReply, .tooLarge, .refused:
+                            // The next receipt can be read independently.
+                            rows.append(.failure(error))
+                        default:
+                            // Stop the batch on transport, credential or quota failure.
+                            // Never silently resend an uncertain request.
+                            try check()
+                            rows.append(.failure(error))
+                            progress(rows.count)
+                            rows += Array(repeating: .failure(.cancelled), count: item.images.count - rows.count)
+                            return rows
+                        }
+                    }
+                    try check()
+                    progress(rows.count)
+                }
+                return rows
+            }
+        } catch {
+            discard(id)
+            throw error
+        }
+    }
+
+    private func perform<Value: Sendable>(
+        version: UUID, validate: @escaping @MainActor @Sendable () throws -> Void,
+        operation: @escaping @MainActor () async throws -> Value
+    ) async throws -> Value {
+        let token = generation
+        try validate()
+        busy = true
+        let worker = Task { try await operation() }
+        cancelWorker = { worker.cancel() }
         defer {
             if generation == token {
-                self.worker = nil
+                cancelWorker = nil
                 busy = false
             }
         }
@@ -281,9 +419,9 @@ final class ModelSession {
             worker.cancel()
         }
         let latest = try? await vault.preferences()
-        try validate(item, in: ledger, generation: token)
-        guard let latest, latest.version == item.version else { throw RemoteModelError.changed }
+        try validate()
+        guard let latest, latest.version == version else { throw RemoteModelError.changed }
         settings = latest
-        result = try outcome.get()
+        return try outcome.get()
     }
 }

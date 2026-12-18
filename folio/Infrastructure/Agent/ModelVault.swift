@@ -112,7 +112,9 @@ actor ModelVault {
             if records.permission?.profileID == id { records.permission = nil }
         case .permission(let value):
             if let value {
-                guard value.fields.valid, records.credentials.contains(where: { $0.id == value.profileID }) else {
+                guard value.fields.valid, let saved = records.credentials.first(where: { $0.id == value.profileID })
+                else { throw RemoteModelError.privacy }
+                if value.allowsReceiptImages == true, try !saved.profile.endpoint.supportsReceiptImages {
                     throw RemoteModelError.privacy
                 }
             }
@@ -154,25 +156,55 @@ actor ModelVault {
         }
     }
 
-    /// The device meter is shared across profiles. Uncertain attempts stay
-    /// counted, even across a process restart, an edit, or a backup restore.
     func exchange(
         _ consent: ModelConsent, via transport: any ModelTransport,
         validate: @MainActor @Sendable () throws -> Void
     ) async throws -> ModelResult {
         let item = try await consent.consume()
+        let answer = try await metered(profile: item.profile, version: item.version, via: transport, validate: validate)
+        {
+            permission, key in
+            guard Self.permits(item.prompt, for: item.purpose, profileID: item.profile.id, permission: permission)
+            else { throw RemoteModelError.privacy }
+            return try ModelCodec.request(endpoint: item.profile.endpoint, key: key, query: item.prompt.query)
+        }
+        return try ModelResult(choices: item.prompt.selected(by: answer.text), usage: answer.usage)
+    }
+
+    /// Image consent cannot be used for probes, suggestions or free-form text.
+    /// Check the stored grant anew between images, even in the same batch.
+    func recognize(
+        _ consent: ReceiptConsent, via transport: any ModelTransport,
+        validate: @MainActor @Sendable () throws -> Void
+    ) async throws -> ReceiptReading {
+        let jpeg = try await consent.consume()
+        let answer = try await metered(
+            profile: consent.profile, version: consent.version, via: transport, validate: validate
+        ) { permission, key in
+            guard let permission, permission.fields.valid, permission.profileID == consent.profile.id,
+                permission.binding == consent.binding, permission.allowsReceiptImages == true
+            else { throw RemoteModelError.privacy }
+            return try ModelCodec.receipt(endpoint: consent.profile.endpoint, key: key, jpeg: jpeg)
+        }
+        do { return try ReceiptReading.decode(answer.text) } catch { throw RemoteModelError.invalidReply }
+    }
+
+    /// All profiles and request types share the same device meter. Uncertain
+    /// attempts stay counted across a restart, an edit or a backup restore.
+    private func metered(
+        profile: ModelProfile, version: UUID, via transport: any ModelTransport,
+        validate: @MainActor @Sendable () throws -> Void,
+        build: (ModelPermission?, String) throws -> URLRequest
+    ) async throws -> ModelAnswer {
         try await validate()
         guard inFlight == nil else { throw RemoteModelError.busy }
         let now = Date()
         var records = try load(at: now)
-        guard item.version == records.version,
-            let credential = records.credentials.first(where: { $0.id == item.profile.id }),
-            try credential.profile == item.profile
+        guard version == records.version,
+            let credential = records.credentials.first(where: { $0.id == profile.id }),
+            try credential.profile == profile
         else { throw RemoteModelError.changed }
-        guard Self.permits(item.prompt, for: item.purpose, profileID: item.profile.id, permission: records.permission)
-        else { throw RemoteModelError.privacy }
-        let request = try ModelCodec.request(
-            endpoint: item.profile.endpoint, key: credential.key, query: item.prompt.query)
+        let request = try build(records.permission, credential.key)
         try Task.checkCancellation()
         try records.month.reserve(at: now)
         try store(records)
@@ -180,7 +212,7 @@ actor ModelVault {
         // The protected write can block. Recheck the foreground scope immediately
         // before transfer and discard a ticket revoked while waiting.
         try await validate()
-        guard inFlight == nil, try load(at: Date()).version == item.version else { throw RemoteModelError.changed }
+        guard inFlight == nil, try load(at: Date()).version == version else { throw RemoteModelError.changed }
         try Task.checkCancellation()
         let task = Task {
             try Task.checkCancellation()
@@ -193,15 +225,15 @@ actor ModelVault {
         } onCancel: {
             task.cancel()
         }
-        let answer = try ModelCodec.decode(data, wire: item.profile.endpoint.wire)
+        let answer = try ModelCodec.decode(data, wire: profile.endpoint.wire)
         var latest = try load(at: Date())
         if let usage = answer.usage, latest.month.period == period {
             try latest.month.settle(usage)
             try store(latest)
         }
         try Task.checkCancellation()
-        guard item.version == latest.version, !task.isCancelled else { throw RemoteModelError.changed }
+        guard version == latest.version, !task.isCancelled else { throw RemoteModelError.changed }
         try await validate()
-        return try ModelResult(choices: item.prompt.selected(by: answer.text), usage: answer.usage)
+        return answer
     }
 }

@@ -18,6 +18,15 @@ struct ModelProfile: Identifiable, Sendable, Equatable {
     let endpoint: ModelEndpoint
 }
 
+extension ModelEndpoint {
+    /// Other Chat gateways are user-configured and must support image_url.
+    var supportsReceiptImages: Bool {
+        guard wire == .chat else { return false }
+        guard url.host?.lowercased() == "api.deepseek.com" else { return true }
+        return ["deepseek-flash", "deepseek-v4-flash", "deepseek-v4-flash-vision-exp"].contains(model)
+    }
+}
+
 struct ModelPermission: Codable, Equatable, Sendable {
     let profileID: UUID
     let binding: UUID
@@ -26,6 +35,8 @@ struct ModelPermission: Codable, Equatable, Sendable {
     var allowsFinancialTopics: Bool? = nil
     /// Neither a ledger grant nor permission to rank alerts includes question keywords.
     var allowsQuestionTopics: Bool? = nil
+    /// Never infer this from a prior grant. Each selected batch also requires its own confirmation.
+    var allowsReceiptImages: Bool? = nil
 }
 
 struct ModelPreferences: Sendable {

@@ -6,17 +6,47 @@ enum ModelCodec {
     private typealias Object = [String: Any]
 
     static func request(endpoint: ModelEndpoint, key: String, query: ModelQuery) throws -> URLRequest {
+        try request(endpoint: endpoint, key: key, query: query, jpeg: nil)
+    }
+
+    /// Use a fixed single-image prompt. The encoder never receives a filename,
+    /// local OCR, ledger data, or a URL supplied by the photo or the user.
+    static func receipt(endpoint: ModelEndpoint, key: String, jpeg: Data) throws -> URLRequest {
+        guard endpoint.supportsReceiptImages, validReceiptJPEG(jpeg) else { throw RemoteModelError.privacy }
+        let query = ModelQuery(
+            instruction: ReceiptReading.instruction, payload: ReceiptReading.prompt, maxOutputTokens: 512)
+        return try request(endpoint: endpoint, key: key, query: query, jpeg: jpeg)
+    }
+
+    static func validReceiptJPEG(_ data: Data) -> Bool {
+        data.count <= ReceiptImageProcessor.maximumJPEGBytes && data.starts(with: [0xff, 0xd8])
+            && data.suffix(2).elementsEqual([0xff, 0xd9])
+    }
+
+    private static func request(endpoint: ModelEndpoint, key: String, query: ModelQuery, jpeg: Data?) throws
+        -> URLRequest
+    {
         guard ModelEndpoint.validKey(key) else { throw RemoteModelError.invalidKey }
         var request = URLRequest(url: endpoint.url)
         request.httpMethod = "POST"
         request.httpShouldHandleCookies = false
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
-        let user = ["role": "user", "content": query.payload]
+        var user: Object = ["role": "user", "content": query.payload]
         var body: Object = ["model": endpoint.model]
         switch endpoint.wire {
         case .chat:
             request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
+            if let jpeg {
+                let blocks: [Object] = [
+                    ["type": "text", "text": query.payload],
+                    [
+                        "type": "image_url",
+                        "image_url": ["url": "data:image/jpeg;base64," + jpeg.base64EncodedString()],
+                    ],
+                ]
+                user["content"] = blocks
+            }
             body["messages"] = [["role": "system", "content": query.instruction], user]
             // Many compatible gateways only implement the original Chat fields.
             let host = endpoint.url.host?.lowercased()

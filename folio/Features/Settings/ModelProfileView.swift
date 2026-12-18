@@ -85,7 +85,7 @@ struct ModelProfileView: View {
                     Text("金额已隐藏，显示金额后才能修改分享范围。可以随时停用。")
                 } else {
                     VStack(alignment: .leading, spacing: 5) {
-                        Text("同一时间仅启用一个服务。商户、备注、账户和精确金额留在本机。")
+                        Text("同一时间仅启用一个服务。账本摘要不含商户、备注、账户和精确金额。")
                         if permission != nil {
                             Text("财务提醒可能透露资金缺口，问句关键词可能透露关注点。两项都要在发送前逐次确认。")
                         }
@@ -94,6 +94,31 @@ struct ModelProfileView: View {
                 }
             }
             .listRowBackground(FolioTheme.card)
+            if let permission {
+                Section {
+                    if profile.endpoint.supportsReceiptImages {
+                        Toggle(
+                            "允许发送账单图片",
+                            isOn: Binding(
+                                get: { permission.allowsReceiptImages == true },
+                                set: { grant(permission.fields, images: $0) }
+                            )
+                        )
+                        .disabled(hidden)
+                        .accessibilityIdentifier("models.images.enable")
+                    } else {
+                        Text("请使用 DeepSeek Flash 或支持图片输入的 Chat Completions 服务。")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                    }
+                } header: {
+                    Text("图片识别")
+                } footer: {
+                    if profile.endpoint.supportsReceiptImages {
+                        Text("每批预览确认后逐张发送，每张占用一次请求。服务商能看到预览图中的金额、商户和其他未遮挡信息。此开关不授权自动入账。")
+                    }
+                }
+                .listRowBackground(FolioTheme.card)
+            }
             Section {
                 Button("删除服务与密钥", role: .destructive) { deleting = true }
                     .accessibilityIdentifier("models.delete")
@@ -116,7 +141,7 @@ struct ModelProfileView: View {
         .accessibilityHidden(phase != .active)
     }
 
-    private func grant(_ fields: ModelFields, financial: Bool? = nil, question: Bool? = nil) {
+    private func grant(_ fields: ModelFields, financial: Bool? = nil, question: Bool? = nil, images: Bool? = nil) {
         guard case .ready(let snapshot) = ledger.state,
             let scope = try? ledger.reviewWorkspace(for: snapshot.revision)
         else {
@@ -128,7 +153,8 @@ struct ModelProfileView: View {
                 ModelPermission(
                     profileID: profile.id, binding: scope.binding, fields: fields,
                     allowsFinancialTopics: financial ?? permission?.allowsFinancialTopics,
-                    allowsQuestionTopics: question ?? permission?.allowsQuestionTopics)))
+                    allowsQuestionTopics: question ?? permission?.allowsQuestionTopics,
+                    allowsReceiptImages: images ?? permission?.allowsReceiptImages)))
     }
 
     private func change(_ edit: ModelVault.Edit) {

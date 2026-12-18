@@ -56,7 +56,9 @@ struct ModelSettingsView: View {
                     Text(current == nil ? "仅在本机整理" : "每次发送前确认")
                         .font(.headline).accessibilityIdentifier("models.status")
                     Text(
-                        current == nil ? "记账、自动核对和问答都能离线使用。添加服务后，可用虚构账单试一试。" : "日常整理和查询在本机完成。AI 建议、提醒排序和辅助提问都需确认后才会发送。"
+                        current == nil
+                            ? "记账、自动核对和问答都能离线使用。添加服务后，可用虚构账单试一试。"
+                            : "AI 建议、提醒排序和辅助提问逐次确认。图片识别需另开权限，预览并确认后才发送这一批图片。"
                     )
                     .font(.subheadline).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
