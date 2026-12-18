@@ -5,24 +5,7 @@ import SwiftUI
 struct FundingChoices: View {
     let plan: FundingPlan
     let basis: FundingBasis
-    let snapshot: LedgerSnapshot
-    @Environment(\.scenePhase) private var phase
-    @Environment(LedgerSession.self) private var ledger
-    @State private var selection: Selection?
-
-    private enum Selection: Identifiable {
-        case savings(SavingsGoal, FundingOffer)
-        case wish(Wish, FundingOffer)
-        case newGoal(Int64)
-
-        var id: String {
-            switch self {
-            case .savings(let goal, _): "savings.\(goal.id)"
-            case .wish(let wish, _): "wish.\(wish.id)"
-            case .newGoal: "new"
-            }
-        }
-    }
+    let edit: (FundingEditor) -> Void
 
     var body: some View {
         FolioCard(padding: 17) {
@@ -33,7 +16,7 @@ struct FundingChoices: View {
                         let offer = FundingOffer(.savings(item.id), plan: plan, basis: basis)
                     {
                         Button {
-                            selection = .savings(goal, offer)
+                            edit(.savings(goal, offer))
                         } label: {
                             line("储蓄 · \(item.name)", amount: item.amountFen, icon: "banknote")
                         }
@@ -46,7 +29,7 @@ struct FundingChoices: View {
                         let offer = FundingOffer(.wish(item.id), plan: plan, basis: basis)
                     {
                         Button {
-                            selection = .wish(wish, offer)
+                            edit(.wish(wish, offer))
                         } label: {
                             line("心愿 · \(item.name)", amount: item.changeFen, icon: "heart")
                         }
@@ -58,27 +41,6 @@ struct FundingChoices: View {
                     .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             .buttonStyle(.plain)
-        }
-        .sheet(item: $selection) { target in
-            AmountVisibilityGate {
-                Group {
-                    switch target {
-                    case .savings(let goal, let offer):
-                        SavingsMoneyEditor(goal: goal, snapshot: snapshot, mode: .reserve, funding: offer)
-                    case .wish(let wish, let offer):
-                        WishMoneyEditor(wish: wish, snapshot: snapshot, releasing: false, funding: offer)
-                    case .newGoal(let amount):
-                        SavingsGoalEditor(suggestedTarget: amount)
-                    }
-                }
-                .privacySensitive()
-                .opacity(phase == .active ? 1 : 0)
-                .accessibilityHidden(phase != .active)
-            }
-        }
-        .onChange(of: phase) { if phase == .background { selection = nil } }
-        .onChange(of: ledger.analysisKey) {
-            if !ledger.saving && ledger.analysisKey?.revision != basis.revision { selection = nil }
         }
     }
 
@@ -99,7 +61,7 @@ struct FundingChoices: View {
         let goals = candidates
         if goals.isEmpty {
             Button {
-                selection = .newGoal(amount)
+                edit(.newGoal(amount))
             } label: {
                 line("新建储蓄目标", amount: amount, icon: "plus.circle")
             }
@@ -109,11 +71,11 @@ struct FundingChoices: View {
                 ForEach(goals) { goal in
                     if let offer = FundingOffer(.unassigned(goal.id), plan: plan, basis: basis) {
                         Button("\(goal.draft.name) · \(Yuan.format(offer.maximumFen))") {
-                            selection = .savings(goal, offer)
+                            edit(.savings(goal, offer))
                         }
                     }
                 }
-                Button("新建储蓄目标", systemImage: "plus") { selection = .newGoal(amount) }
+                Button("新建储蓄目标", systemImage: "plus") { edit(.newGoal(amount)) }
             } label: {
                 line("选择储蓄目标", amount: amount, icon: "banknote")
             }

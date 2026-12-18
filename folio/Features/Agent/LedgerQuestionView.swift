@@ -221,7 +221,8 @@ struct LedgerQuestionView: View {
         explanation = nil
         evidence = nil
         preview = nil
-        funding = nil
+        // On a ledger update the plan closes its own editor before returning here.
+        if hidden || phase != .active { funding = nil }
         conversation.clear()
     }
 }

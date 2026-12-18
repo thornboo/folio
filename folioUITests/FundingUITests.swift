@@ -96,6 +96,26 @@ final class FundingUITests: LedgerAppTests {
         expectText("¥3,000.00", for: app.staticTexts["home.discretionary"])
     }
 
+    func testSettingLivingCostsFromChatDismissesTheEditorBeforeReturningToAFreshQuestion() {
+        let app = launch()
+        addAccount(app, name: "工资卡", balance: "2000")
+        tap(app.buttons["home.questions"])
+        ask("帮我做个资金计划", in: app)
+        let link = app.buttons["questions.plan"]
+        reveal(link, in: app)
+        tap(link)
+        tap(app.buttons["funding.setFloor"])
+        setFloor(app)
+        XCTAssertTrue(app.buttons["funding.close"].waitForNonExistence(timeout: 6))
+        XCTAssertTrue(app.buttons["questions.try.funding"].waitForExistence(timeout: 6))
+        XCTAssertFalse(link.exists)
+        XCTAssertFalse(app.staticTexts["questions.text"].exists)
+        ask("本期最多能存多少钱？", in: app)
+        expectText("¥500.00", for: app.staticTexts["questions.amount"])
+        tap(app.navigationBars.buttons.firstMatch)
+        expectCash("¥2,000.00", in: app)
+    }
+
     func testOneSavingsConfirmationKeepsCashAndRecomputesTheNextPlan() {
         let app = launch()
         addAccount(app, name: "工资卡", balance: "5000")
@@ -193,6 +213,7 @@ final class FundingUITests: LedgerAppTests {
         let target = app.textFields["savings.target"]
         XCTAssertTrue(target.waitForExistence(timeout: 6))
         XCTAssertEqual(target.value as? String, "500.00")
+        // Save with a live text focus, including when the keyboard has not been dismissed.
         input("备用资金", in: app.textFields["savings.name"])
         save(app)
         XCTAssertTrue(app.buttons["funding.close"].waitForNonExistence(timeout: 6))

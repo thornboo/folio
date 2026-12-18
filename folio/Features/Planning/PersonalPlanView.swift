@@ -6,6 +6,24 @@ struct FundingPresentation: Identifiable {
     let intent: FundingIntent
 }
 
+enum FundingEditor {
+    case settings
+    case newGoal(Int64)
+    case savings(SavingsGoal, FundingOffer)
+    case wish(Wish, FundingOffer)
+
+    @MainActor @ViewBuilder func form(in snapshot: LedgerSnapshot) -> some View {
+        switch self {
+        case .settings: PlanningEditor(plan: snapshot.plan)
+        case .newGoal(let amount): SavingsGoalEditor(suggestedTarget: amount)
+        case .savings(let goal, let offer):
+            SavingsMoneyEditor(goal: goal, snapshot: snapshot, mode: .reserve, funding: offer)
+        case .wish(let wish, let offer):
+            WishMoneyEditor(wish: wish, snapshot: snapshot, releasing: false, funding: offer)
+        }
+    }
+}
+
 struct PersonalPlanView: View {
     let item: FundingPresentation
     @Environment(LedgerSession.self) private var ledger
@@ -15,13 +33,30 @@ struct PersonalPlanView: View {
     @AppStorage("smallExpenseLimitFen") private var smallLimit = SmallSpending.defaultLimit
     @State private var basis: FundingBasis?
     @State private var failed = false
+    @State private var editor: (target: FundingEditor, snapshot: LedgerSnapshot)?
+    @State private var showingEditor = false
+
+    // A save replaces the snapshot while an editor can still own keyboard focus.
+    // Keep its presenter alive until SwiftUI finishes dismissing that editor.
+    private func retireIfStale() {
+        guard !ledger.saving, ledger.analysisKey != item.key else { return }
+        if editor != nil {
+            showingEditor = false
+        } else {
+            dismiss()
+        }
+    }
 
     var body: some View {
         NavigationStack {
             Group {
                 if !hidden, case .ready(let snapshot) = ledger.state, snapshot.revision == item.key.revision {
                     if let basis {
-                        FundingCalculator(initial: item.intent, basis: basis, snapshot: snapshot)
+                        FundingCalculator(initial: item.intent, basis: basis) { target in
+                            guard editor == nil, ledger.analysisKey == item.key, phase == .active else { return }
+                            editor = (target, snapshot)
+                            showingEditor = true
+                        }
                     } else if failed {
                         ContentUnavailableView(
                             "暂时无法试算", systemImage: "calendar.badge.exclamationmark",
@@ -61,9 +96,23 @@ struct PersonalPlanView: View {
                 failed = true
             }
         }
-        .onChange(of: ledger.analysisKey) {
-            if !ledger.saving && ledger.analysisKey != item.key { dismiss() }
+        .sheet(
+            isPresented: $showingEditor,
+            onDismiss: {
+                editor = nil
+                retireIfStale()
+            }
+        ) {
+            if let editor {
+                let visible = phase == .active && !hidden && (ledger.saving || ledger.analysisKey == item.key)
+                AmountVisibilityGate { editor.target.form(in: editor.snapshot) }
+                    .privacySensitive()
+                    .opacity(visible ? 1 : 0)
+                    .accessibilityHidden(!visible)
+                    .allowsHitTesting(visible)
+            }
         }
+        .onChange(of: ledger.analysisKey) { retireIfStale() }
         .onChange(of: hidden) { if hidden { dismiss() } }
         .onChange(of: smallLimit) { dismiss() }
         .onChange(of: phase) { if phase == .background { dismiss() } }
@@ -82,17 +131,16 @@ private struct FundingCalculator: View {
     }
 
     let basis: FundingBasis
-    let snapshot: LedgerSnapshot
+    let edit: (FundingEditor) -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var mode: Mode
     @State private var savings = ""
     @State private var spending = ""
-    @State private var settings = false
     @FocusState private var editing: Bool
 
-    init(initial: FundingIntent, basis: FundingBasis, snapshot: LedgerSnapshot) {
+    init(initial: FundingIntent, basis: FundingBasis, edit: @escaping (FundingEditor) -> Void) {
         self.basis = basis
-        self.snapshot = snapshot
+        self.edit = edit
         switch initial {
         case .balanced: _mode = State(initialValue: .balanced)
         case .maximum: _mode = State(initialValue: .maximum)
@@ -158,7 +206,7 @@ private struct FundingCalculator: View {
                     if plan.needsLivingCost {
                         Button {
                             editing = false
-                            settings = true
+                            edit(.settings)
                         } label: {
                             Label("设置基本生活费", systemImage: "slider.horizontal.3")
                                 .frame(maxWidth: .infinity, minHeight: 34)
@@ -167,7 +215,10 @@ private struct FundingCalculator: View {
                         .accessibilityIdentifier("funding.setFloor")
                     }
                     if plan.canAllocate && (plan.savingsFen > 0 || plan.wishesFen > 0) {
-                        FundingChoices(plan: plan, basis: basis, snapshot: snapshot)
+                        FundingChoices(plan: plan, basis: basis) { target in
+                            editing = false
+                            edit(target)
+                        }
                     }
                     FundingDetails(plan: plan, basis: basis)
                 }
@@ -188,7 +239,6 @@ private struct FundingCalculator: View {
                 }
             }
         }
-        .sheet(isPresented: $settings) { PlanningEditor(plan: snapshot.plan) }
     }
 
     private var modes: some View {
