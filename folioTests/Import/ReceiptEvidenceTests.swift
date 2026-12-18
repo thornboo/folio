@@ -30,6 +30,18 @@ struct ReceiptEvidenceTests {
         #expect(!String(describing: result).contains(number))
     }
 
+    @Test func incomingLabelsCannotBeUsedAsProofOfPayment() throws {
+        let expense = try payment()
+        for label in ["收款方式", "收款时间", "到账时间", "收款账户"] {
+            let other = image.map {
+                $0.replacingOccurrences(of: label.contains("时间") ? "付款时间" : "付款方式", with: label)
+            }
+            let result = ReceiptEvidence(text: other)
+            #expect(result.blocksPosting)
+            #expect(!result.verifiesExpense(expense))
+        }
+    }
+
     @Test func acceptsSplitFieldsAndChineseCalendarLabels() throws {
         let result = ReceiptEvidence(text: [
             "交易状态：已付款", "支付平台", "支付宝", "商户名称：", "蓝湾咖啡", "实付金额: ￥23.50 元",

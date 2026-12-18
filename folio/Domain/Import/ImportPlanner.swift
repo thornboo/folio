@@ -8,6 +8,7 @@ struct ImportPlanner {
     let bills: [PlannedBill]
     let evidence: [ImportEvidence]
     var ruleSources: Set<String> = []
+    var imageBatches: Set<String> = []
 
     func preview(options: ImportOptions, now: Date = Date()) throws -> ImportPreview {
         let known = evidence.filter { $0.source == document.source && $0.scope == document.scope }
@@ -33,7 +34,8 @@ struct ImportPlanner {
         let collision = Set(
             Dictionary(grouping: selected.filter { $0.identity != nil }, by: { $0.identity ?? "" })
                 .filter { Set($0.value.map(\.id)).count > 1 }.keys)
-        var matcher = Matcher(entries: entries, evidence: evidence, source: document.source, lines: selected)
+        var matcher = Matcher(
+            entries: entries, evidence: evidence, source: document.source, lines: selected, imageBatches: imageBatches)
         func selection(_ line: StatementLine) -> ImportAccount? {
             (options.rowAccounts[line.row] ?? mapping[line.method]).flatMap { byID[$0] }
         }
@@ -162,7 +164,7 @@ struct ImportPlanner {
             }
         }
         for method in document.methods where methods[method] == nil && method != "未注明方式" {
-            for account in accounts where account.name == method || (method == "花呗" && account.kind == .payLater) {
+            for account in accounts where account.matches(method: method) {
                 methods[method, default: []].insert(account.id)
             }
         }
@@ -174,6 +176,11 @@ struct ImportPlanner {
 }
 
 extension StatementLine {
+    func resemblesReceipt(_ other: StatementLine) -> Bool {
+        amountFen == other.amountFen && id != other.id
+            && (abs(seconds - other.seconds) <= 120 || ((dateOnly || other.dateOnly) && day == other.day))
+    }
+
     fileprivate var identity: String? {
         externalID.map { (kind == .refund ? "refund:" : "transaction:") + $0 }
     }
@@ -191,10 +198,18 @@ private struct Matcher {
     let byAmount: [Key: [LedgerEntry]]
     let links: [String: [ImportEvidence]]
     let counts: [Key: Int]
+    let imagesByAmount: [Int64: [StatementLine]]
     private var pendingLegs: [Key: [StatementLine.Direction: Set<String>]] = [:]
 
-    init(entries: [LedgerEntry], evidence: [ImportEvidence], source: StatementSource, lines: [StatementLine]) {
+    init(
+        entries: [LedgerEntry], evidence: [ImportEvidence], source: StatementSource, lines: [StatementLine],
+        imageBatches: Set<String>
+    ) {
         self.source = source
+        let images = evidence.filter {
+            !$0.undone && $0.state != "ignored" && imageBatches.contains($0.batchID)
+        }
+        imagesByAmount = Dictionary(grouping: images.map(\.line), by: \.amountFen)
         byAmount = Dictionary(grouping: entries.filter { !$0.isReversed }) {
             Key(day: $0.businessDay, amount: $0.amountFen)
         }
@@ -213,6 +228,11 @@ private struct Matcher {
     }
 
     func check(_ line: StatementLine, account: ImportAccount) -> ImportProposal.Decision? {
+        // OCR may misread one digit of an order number. A subsequent statement
+        // should flag a nearby photo, even if that photo still awaits review.
+        if imagesByAmount[line.amountFen]?.contains(where: line.resemblesReceipt) == true {
+            return .review(.candidate)
+        }
         let accountID = account.id
         let key = Key(day: line.day, amount: line.amountFen)
         if !account.kind.isCredit, let direction = line.direction, let cards = pendingLegs[key]?[direction],

@@ -58,7 +58,8 @@ extension ReceiptBatch {
         let proposed = plans.flatMap(\.preview.items).sorted { $0.id < $1.id }
         var remaining = limits?.totalFen ?? Int64.max
         var cards = [String: Int64]()
-        for account in plans.first?.planner.accounts ?? [] { cards[account.id] = account.availableCredit }
+        let accounts = plans.first?.planner.accounts ?? []
+        for account in accounts { cards[account.id] = account.availableCredit }
         var checks: [Int: ImportReason] = [:]
         for item in proposed {
             if item.isMatch, limits != nil {
@@ -69,7 +70,11 @@ extension ReceiptBatch {
             let amount = item.line.amountFen
             if let limits {
                 guard drafts[item.id]?.verified == true else { throw ImportError.invalidChoice }
-                guard limits.accounts.contains(account) else {
+                // A previous manual override is not permission to ignore a
+                // different, explicitly named account on this receipt.
+                guard limits.accounts.contains(account),
+                    !accounts.contains(where: { $0.id != account && $0.matches(method: item.line.method) })
+                else {
                     checks[item.id] = .imageAccount
                     continue
                 }
@@ -119,17 +124,15 @@ extension ReceiptBatch {
         planner: ImportPlanner, reimport: Bool
     ) -> ImportReason? {
         guard line.kind.ordinary != nil, line.reason == nil else { return nil }
-        let close: (StatementLine) -> Bool = {
-            $0.amountFen == line.amountFen && $0.id != line.id
-                && (abs($0.seconds - line.seconds) <= 120 || (($0.dateOnly || line.dateOnly) && $0.day == line.day))
-        }
         let paired = siblings.contains {
-            close($0)
+            line.resemblesReceipt($0)
                 || (byRow[$0.row]?.reading.source != draft.reading.source
                     && $0.day == line.day && $0.amountFen == line.amountFen)
         }
         if paired
-            || planner.evidence.contains(where: { !$0.undone && $0.state != "ignored" && close($0.line) })
+            || planner.evidence.contains(where: {
+                !$0.undone && $0.state != "ignored" && line.resemblesReceipt($0.line)
+            })
             || planner.entries.contains(where: {
                 !$0.isReversed && $0.amountFen == line.amountFen
                     && abs($0.occurredAt.timeIntervalSince(line.date)) <= 120

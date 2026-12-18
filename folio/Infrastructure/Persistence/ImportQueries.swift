@@ -30,7 +30,13 @@ enum ImportQueries {
             bills: try PlanningQueries.outstandingBills(db, before: window.endExclusive),
             evidence: try evidence(db, includeUndone: true),
             ruleSources: Set(
-                sources.map { RuleSource.key($0["account_id"], document.source, document.scope, $0["merchant"]) }))
+                sources.map { RuleSource.key($0["account_id"], document.source, document.scope, $0["merchant"]) }),
+            imageBatches: try Set(
+                String.fetchAll(
+                    db,
+                    sql: """
+                        SELECT operation_id FROM change_log WHERE entity='import_batches' AND field='image_import'
+                        """)))
     }
 
     static func evidence(_ db: Database, id: String? = nil, transaction: String? = nil, includeUndone: Bool = false)

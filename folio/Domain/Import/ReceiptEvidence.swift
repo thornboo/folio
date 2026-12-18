@@ -66,7 +66,7 @@ private struct PrintedReceipt {
         (.transaction, ["交易订单号", "交易流水号", "支付流水号", "银行流水号", "交易单号", "支付单号", "交易号"]),
         (.source, ["支付平台", "付款平台", "支付渠道", "交易平台", "交易渠道", "平台"]),
         (.merchant, ["商户名称", "商家名称", "交易对方", "对方名称", "收款商户", "收款方", "商户", "商家"]),
-        (.method, ["支付方式", "付款方式", "扣款方式", "付款账户", "扣款账户", "收款方式", "退款去向", "退款方式"]),
+        (.method, ["支付方式", "付款方式", "扣款方式", "付款账户", "扣款账户", "收款方式", "收款账户", "到账账户", "退款去向", "退款方式"]),
         (.status, ["交易状态", "当前状态", "付款状态", "支付状态", "交易结果", "状态"]),
         (.currency, ["记账币种", "交易币种", "币种", "币别"]),
         (
@@ -156,7 +156,7 @@ private struct PrintedReceipt {
             event = .repayment
         } else if ["转账", "转出", "转入", "红包", "充值", "提现"].contains(where: text.contains) {
             event = .transfer
-        } else if ["收入", "已收款", "收款成功", "到账成功"].contains(where: text.contains) {
+        } else if ["收入", "已收款", "收款成功", "收款方式", "收款时间", "收款账户", "收款金额", "到账"].contains(where: text.contains) {
             event = .income
         }
 

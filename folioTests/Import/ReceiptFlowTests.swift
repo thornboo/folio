@@ -274,6 +274,36 @@ struct ReceiptFlowTests {
         #expect(paid.imports.pending.isEmpty)
     }
 
+    @Test func aLaterStatementMustNotChargeAnImageWithOneDifferentDigitAgain() async throws {
+        let f = try await RulesFixture()
+        defer { f.finish() }
+        _ = try await local([image(1)], fixture: f, authorize: limits(f))
+        let before = try f.data
+        let csv = try await f.preview(
+            [f.bill("202501070123456782", "23.50", at: "2025-01-07 09:42:15", merchant: "蓝湾咖啡")], source: .alipay)
+        #expect(csv.items.first?.decision == .review(.candidate))
+        try await f.ledger.commitImport(csv)
+        let after = try f.data
+        #expect(after.cashFen == before.cashFen && after.entries.count == before.entries.count)
+        #expect(after.imports.pending.count == 1)
+    }
+
+    @Test func aPastCorrectionCannotOverrideThePrintedAccountInAutomaticMode() async throws {
+        let f = try await RulesFixture()
+        defer { f.finish() }
+        let other = try #require(f.data.accounts.first(where: { $0.name == "备用卡" })?.id)
+        let manual = try await local([image(1)], fixture: f)
+        var row = try #require(manual.plan?.batch.rows.first)
+        row.accountID = other
+        try await manual.update(row, in: f.ledger)
+        try await manual.confirm(try #require(manual.plan?.id), in: f.ledger)
+        let before = try f.data
+        let permission = ReceiptLimits(accounts: [other], singleFen: 3000, totalFen: 3000)
+        let flow = try await local([image(2, amount: 1800)], fixture: f, authorize: permission)
+        #expect(flow.plan?.pendingCount == 1)
+        #expect(try f.data.cashFen == before.cashFen)
+    }
+
     @Test func originalStatementAndChangedPhotoIDsCannotProduceTwoCharges() async throws {
         let f = try await RulesFixture()
         defer { f.finish() }
