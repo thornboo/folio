@@ -24,6 +24,8 @@ struct ModelPermission: Codable, Equatable, Sendable {
     let fields: ModelFields
     /// Saved permissions from earlier versions have no consent for financial topics.
     var allowsFinancialTopics: Bool? = nil
+    /// Neither a ledger grant nor permission to rank alerts includes question keywords.
+    var allowsQuestionTopics: Bool? = nil
 }
 
 struct ModelPreferences: Sendable {

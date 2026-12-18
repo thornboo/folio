@@ -136,6 +136,7 @@ struct ModelResultView: View {
         switch choice.topic {
         case .small, .repeated: "查看消费明细"
         case .financial: "查看\(choice.signal?.page.rawValue ?? "财务分析")"
+        case .question: "查看本机答案"
         case .refund: choice.count == 1 ? "核对退款" : "核对 \(choice.count) 笔退款"
         case .duplicate: choice.count == 1 ? "对照两份凭证" : "核对 \(choice.count) 笔疑似重复"
         case .review, .incoming: choice.count == 1 ? "查看原流水" : "逐笔核对"

@@ -142,4 +142,90 @@ struct ModelPromptTests {
         #expect(try ModelPrompt.probe.selected(by: #"{"picks":["ready"]}"#).isEmpty)
         #expect(throws: RemoteModelError.invalidReply) { try ModelPrompt.probe.selected(by: reply) }
     }
+
+    @Test func onlyClosedKeywordsAndTheCompleteReadOnlyTaxonomyAreEncoded() throws {
+        let sketch = try #require(QuestionSketch("2026年1月张三的工资卡尾号 7654 在云朵咖啡消费超过 123.45 元几笔？"))
+        let first = try ModelPrompt(sketch: sketch)
+        let other = try ModelPrompt(sketch: #require(QuestionSketch("昨天支出多少？")))
+        #expect(first.canClassifyQuestion && !first.canRankSignals && first.fields.isEmpty)
+        #expect(first.choices.allSatisfy { $0.topic == .question && $0.signal == nil })
+        #expect(first.choices.compactMap(\.intent) == QuestionIntent.allCases)
+        #expect(Set(first.choices.map(\.id)).isDisjoint(with: other.choices.map(\.id)))
+        #expect(first.query.instruction == other.query.instruction)
+        for item in [first, other] {
+            let data = Data(item.query.payload.utf8)
+            let payload = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+            #expect(Set(payload.keys) == ["words", "choices"])
+            #expect(payload["words"] as? [String] == ["支出"])
+            let rows = try #require(payload["choices"] as? [[String: String]])
+            #expect(rows.map { $0["id"] } == item.choices.map(\.id))
+            #expect(rows.map { $0["intent"] } == QuestionIntent.allCases.map(\.rawValue))
+            #expect(rows.allSatisfy { Set($0.keys) == ["id", "intent"] })
+        }
+        #expect(throws: RemoteModelError.privacy) {
+            try ModelPrompt(
+                goal: .question, fields: .allowed, refunds: 2, duplicates: 0, review: 0, incoming: 0,
+                small: 3, repeatCounts: [], totalBand: .high)
+        }
+    }
+
+    @Test func questionsRequireExactlyOneFreshAliasAndCannotSupplyAnAnswerOrAction() throws {
+        let sketch = try #require(QuestionSketch("最近咖啡花了多少？"))
+        let first = try ModelPrompt(sketch: sketch)
+        let other = try ModelPrompt(sketch: sketch)
+        let review = try prompt(.allowed)
+        let analysis = try ModelPrompt(signals: [.cashGap, .payerGap])
+        let id = try #require(first.choices.first { $0.intent == .expenses }?.id)
+        let unclear = try #require(first.choices.first { $0.intent == .unclear }?.id)
+        let reply = #"{"picks":["\#(id)"]}"#
+        #expect(try first.selected(by: reply).first?.intent == .expenses)
+        #expect(try first.selected(by: #"{"picks":["\#(unclear)"]}"#).first?.intent == .unclear)
+        for item in [other, review, analysis, .probe, try ModelPrompt.example()] {
+            #expect(throws: RemoteModelError.invalidReply) { try item.selected(by: reply) }
+        }
+        for invalid in [
+            #"{"picks":[]}"#, #"{"picks":["expenses"]}"#, #"{"picks":["ready"]}"#,
+            #"{"picks":["\#(id)","\#(unclear)"]}"#, #"{"picks":["\#(id)","\#(id)"]}"#,
+            #"{"picks":["\#(id)"],"picks":["\#(unclear)"]}"#,
+            #"{"picks":["\#(id)"],"tool":"confirm"}"#, #"{"picks":["\#(id)"],"amount":18}"#,
+            #"{"picks":["\#(id)"],"period":"yesterday"}"#, reply + "OK",
+            #"{"picks":["\#(review.choices[0].id)"]}"#, #"{"picks":["\#(analysis.choices[0].id)"]}"#,
+        ] {
+            #expect(throws: RemoteModelError.invalidReply) { try first.selected(by: invalid) }
+        }
+    }
+
+    @Test func keywordConsentIsIndependentOfEveryPriorGrantAndRequestPurpose() throws {
+        let profile = UUID()
+        let binding = UUID()
+        let old = """
+            {"profileID":"\(profile)","binding":"\(binding)","fields":15,"allowsFinancialTopics":true}
+            """
+        var permission = try JSONDecoder().decode(ModelPermission.self, from: Data(old.utf8))
+        let question = try ModelPrompt(sketch: #require(QuestionSketch("上个月收入多少？")))
+        let key = FinancialAnalysis.Key(revision: UUID(), day: "2026-01-01", limitFen: 3000)
+        let purpose = ModelPreview.Purpose.question(key: key, binding: binding)
+        let review = ModelPreview.Purpose.ledger(revision: key.revision, binding: binding, report: UUID())
+        let ranking = ModelPreview.Purpose.analysis(revision: key.revision, binding: binding, analysis: UUID())
+        let financial = try ModelPrompt(signals: [.livingGap, .wishGap])
+        func allows(_ prompt: ModelPrompt, _ use: ModelPreview.Purpose) -> Bool {
+            ModelVault.permits(prompt, for: use, profileID: profile, permission: permission)
+        }
+
+        #expect(permission.allowsQuestionTopics == nil)
+        #expect(!allows(question, purpose) && allows(financial, ranking))
+        permission.allowsQuestionTopics = false
+        #expect(!allows(question, purpose))
+        permission.allowsQuestionTopics = true
+        #expect(allows(question, purpose) && allows(financial, ranking))
+        for other in [review, ranking, .example, .connection] { #expect(!allows(question, other)) }
+        for other in [financial, try prompt(.allowed), try ModelPrompt.example(), .probe] {
+            #expect(!allows(other, purpose))
+        }
+        permission.allowsFinancialTopics = false
+        #expect(allows(question, purpose) && !allows(financial, ranking))
+        #expect(!allows(question, .question(key: key, binding: UUID())))
+        #expect(!ModelVault.permits(question, for: purpose, profileID: UUID(), permission: permission))
+        #expect(!ModelVault.permits(question, for: purpose, profileID: profile, permission: nil))
+    }
 }

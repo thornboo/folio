@@ -1,11 +1,11 @@
 import Foundation
 
 enum ModelGoal: String, CaseIterable, Encodable, Sendable {
-    case reconcile, spending, analysis
+    case reconcile, spending, analysis, question
 }
 
 enum ModelTopic: String, Encodable, Sendable {
-    case refund, duplicate, review, incoming, small, repeated, financial
+    case refund, duplicate, review, incoming, small, repeated, financial, question
 }
 
 extension AgentFinding.Kind {
@@ -39,6 +39,7 @@ struct ModelPrompt: Sendable {
         let window: String?
         let band: SpendingBand?
         let signal: FinancialSignal?
+        let intent: QuestionIntent?
 
         fileprivate init(_ topic: ModelTopic, count: Int, window: Bool, band: SpendingBand?) {
             id = String(UUID().uuidString.prefix(8))
@@ -47,6 +48,7 @@ struct ModelPrompt: Sendable {
             self.window = window ? "last_30_days" : nil
             self.band = band
             signal = nil
+            intent = nil
         }
 
         fileprivate init(signal: FinancialSignal) {
@@ -57,13 +59,29 @@ struct ModelPrompt: Sendable {
             window = nil
             band = nil
             self.signal = signal
+            intent = nil
         }
 
-        private enum CodingKeys: String, CodingKey { case id, topic, count, window, band, signal }
+        fileprivate init(intent: QuestionIntent) {
+            // Question aliases are disjoint from review and reminder aliases.
+            id = String(UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(24))
+            topic = .question
+            count = 0
+            window = nil
+            band = nil
+            signal = nil
+            self.intent = intent
+        }
+
+        private enum CodingKeys: String, CodingKey { case id, topic, count, window, band, signal, intent }
 
         func encode(to encoder: Encoder) throws {
             var row = encoder.container(keyedBy: CodingKeys.self)
             try row.encode(id, forKey: .id)
+            if let intent {
+                try row.encode(intent, forKey: .intent)
+                return
+            }
             if let signal {
                 try row.encode(signal, forKey: .signal)
                 return
@@ -91,6 +109,11 @@ struct ModelPrompt: Sendable {
     var canRankSignals: Bool {
         goal == .analysis && fields.isEmpty && choices.count >= 2
             && choices.allSatisfy { $0.topic == .financial && $0.signal != nil }
+    }
+
+    var canClassifyQuestion: Bool {
+        goal == .question && fields.isEmpty && choices.allSatisfy { $0.topic == .question && $0.intent != nil }
+            && choices.compactMap(\.intent) == QuestionIntent.allCases
     }
 
     /// No data from an account or an actual review is needed to verify credentials.
@@ -137,11 +160,36 @@ struct ModelPrompt: Sendable {
             choices: choices, goal: .analysis, fields: [])
     }
 
+    /// The same public taxonomy is offered even when a ledger has no matching records.
+    /// Only a fixed vocabulary can reach this initializer, never the original sentence.
+    init(sketch: QuestionSketch) throws {
+        struct QuestionPayload: Encodable {
+            let words: [String]
+            let choices: [Choice]
+        }
+        let choices = QuestionIntent.allCases.map { Choice(intent: $0) }
+        guard Set(choices.map(\.id)).count == choices.count else { throw RemoteModelError.privacy }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        let payload = try encoder.encode(QuestionPayload(words: sketch.words, choices: choices))
+        let instruction = """
+            Classify these unordered Chinese keywords as one read-only finance question. \
+            Choose available for spendable funds, balance for money held, due for upcoming payments, \
+            debt for outstanding debt, pending for records awaiting review. Choose unclear if ambiguous. \
+            Return ONLY one JSON object {"picks":["ID_FROM_CHOICES"]} with exactly one offered id. \
+            Do not answer the question, calculate, supply parameters, use tools or add prose.
+            """
+        self.init(
+            query: ModelQuery(
+                instruction: instruction, payload: String(decoding: payload, as: UTF8.self), maxOutputTokens: 512),
+            choices: choices, goal: .question, fields: [])
+    }
+
     init(
         goal: ModelGoal, fields: ModelFields, refunds: Int, duplicates: Int, review: Int, incoming: Int,
         small: Int, repeatCounts: [Int], totalBand: SpendingBand?
     ) throws {
-        guard goal != .analysis, fields.valid else { throw RemoteModelError.privacy }
+        guard goal == .reconcile || goal == .spending, fields.valid else { throw RemoteModelError.privacy }
         var choices: [Choice] = []
         func add(_ topic: ModelTopic, _ count: Int, band: SpendingBand? = nil) {
             guard count > 0 else { return }
@@ -186,7 +234,8 @@ struct ModelPrompt: Sendable {
         let compact = text.utf8.filter { ![9, 10, 13, 32].contains($0) }
         guard compact.count <= 128, compact.filter({ $0 == 91 }).count == 1,
             let selection = try? JSONDecoder().decode(Picks.self, from: Data(text.utf8)),
-            (1...3).contains(selection.picks.count), Set(selection.picks).count == selection.picks.count,
+            (1...(goal == .question ? 1 : 3)).contains(selection.picks.count),
+            Set(selection.picks).count == selection.picks.count,
             let encoded = try? JSONEncoder().encode(selection), encoded.elementsEqual(compact)
         else { throw RemoteModelError.invalidReply }
         if goal == nil {

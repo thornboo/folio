@@ -8,6 +8,7 @@ struct ModelPreview: Identifiable, Sendable {
         case example
         case ledger(revision: UUID, binding: UUID, report: UUID)
         case analysis(revision: UUID, binding: UUID, analysis: UUID)
+        case question(key: FinancialAnalysis.Key, binding: UUID)
     }
 
     let id = UUID()
@@ -70,6 +71,7 @@ final class ModelSession {
     private var owner: UUID?
     private var reportID: UUID?
     private var analysisID: UUID?
+    private var question: (key: FinancialAnalysis.Key, binding: UUID, expires: ContinuousClock.Instant)?
     private var focuses: [String: AgentFocus] = [:]
     @ObservationIgnored private let vault: ModelVault
     @ObservationIgnored private let transport: any ModelTransport
@@ -85,6 +87,7 @@ final class ModelSession {
         owner = nil
         reportID = nil
         analysisID = nil
+        question = nil
         focuses.removeAll()
         generation = UUID()
         worker?.cancel()
@@ -98,6 +101,10 @@ final class ModelSession {
     /// A window must never borrow another window's preview, result or cancellation.
     func owns(_ id: UUID, in ledger: LedgerSession) -> Bool {
         guard id == owner else { return false }
+        if let question {
+            return question.key == ledger.analysisKey && question.binding == ledger.modelBinding
+                && settings?.permission?.allowsQuestionTopics == true && .now < question.expires
+        }
         if let analysisID { return ledger.currentAnalysis?.id == analysisID }
         guard let reportID else { return true }
         guard case .ready(_, let report) = ledger.agent.state else { return false }
@@ -111,6 +118,14 @@ final class ModelSession {
     func financialSignal(for choice: String, owner: UUID, in ledger: LedgerSession) -> FinancialSignal? {
         guard analysisID != nil, owns(owner, in: ledger) else { return nil }
         return result?.choices.first { $0.id == choice }?.signal
+    }
+
+    func questionIntent(owner: UUID, in ledger: LedgerSession) -> QuestionIntent? {
+        guard let question, owns(owner, in: ledger), UIApplication.shared.applicationState == .active,
+            let result, result.choices.count == 1,
+            (try? ledger.verifyActionScope(revision: question.key.revision, binding: question.binding)) != nil
+        else { return nil }
+        return result.choices.first?.intent
     }
 
     func focus(for choice: String, owner: UUID, in ledger: LedgerSession) -> AgentFocus? {
@@ -196,6 +211,21 @@ final class ModelSession {
         analysisID = report.id
     }
 
+    func prepareQuestion(in ledger: LedgerSession, sketch: QuestionSketch) throws {
+        guard !busy else { throw RemoteModelError.busy }
+        clear()
+        guard let settings, let key = ledger.analysisKey else { throw RemoteModelError.changed }
+        let scope = try ledger.reviewWorkspace(for: key.revision)
+        guard let profile = settings.active(in: scope.binding), settings.permission?.allowsQuestionTopics == true
+        else { throw RemoteModelError.privacy }
+        let item = try ModelPreview(
+            profile: profile, version: settings.version, purpose: .question(key: key, binding: scope.binding),
+            prompt: ModelPrompt(sketch: sketch))
+        preview = item
+        owner = item.id
+        question = (key, scope.binding, item.expires)
+    }
+
     private func validate(_ item: ModelPreview, in ledger: LedgerSession, generation token: UUID) throws {
         guard generation == token, settings?.version == item.version, .now < item.expires,
             !Task.isCancelled, UIApplication.shared.isProtectedDataAvailable,
@@ -216,6 +246,11 @@ final class ModelSession {
                 settings?.permission?.allowsFinancialTopics == true
             else { throw RemoteModelError.changed }
             _ = try ledger.verifyActionScope(revision: revision, binding: binding)
+        case .question(let key, let binding):
+            guard item.prompt.canClassifyQuestion else { throw RemoteModelError.privacy }
+            guard question?.key == key, question?.binding == binding, owns(item.id, in: ledger)
+            else { throw RemoteModelError.changed }
+            _ = try ledger.verifyActionScope(revision: key.revision, binding: binding)
         }
     }
 

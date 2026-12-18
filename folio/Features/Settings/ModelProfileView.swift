@@ -56,7 +56,7 @@ struct ModelProfileView: View {
                 .disabled(hidden && permission == nil)
                 .accessibilityIdentifier("models.enable")
                 if let permission {
-                    ModelFieldToggles(allowed: .allowed, selected: permission.fields, onChange: grant)
+                    ModelFieldToggles(allowed: .allowed, selected: permission.fields) { grant($0) }
                         .disabled(hidden)
                     Toggle(
                         "允许分享财务提醒类型",
@@ -67,6 +67,15 @@ struct ModelProfileView: View {
                     )
                     .disabled(hidden)
                     .accessibilityIdentifier("models.finance.enable")
+                    Toggle(
+                        "允许分享问句关键词",
+                        isOn: Binding(
+                            get: { permission.allowsQuestionTopics == true },
+                            set: { grant(permission.fields, question: $0) }
+                        )
+                    )
+                    .disabled(hidden)
+                    .accessibilityIdentifier("models.question.enable")
                 }
                 if let error { Text(error).font(.footnote).foregroundStyle(FolioTheme.danger) }
             } header: {
@@ -78,6 +87,7 @@ struct ModelProfileView: View {
                     Text("同一时间仅启用一个服务。每次发送前可进一步缩小范围。商户名、备注、账户、订单号和精确金额始终留在本机。")
                     if permission != nil {
                         Text("财务提醒类型会透露你是否存在资金缺口等情况。仅在「财务分析」中逐次确认后发送，本机预警无需开启。")
+                        Text("关键词会透露你关注的主题。确认后只发送预览中的关键词和意图选项，原句与账本留在本机。")
                     }
                 }
             }
@@ -104,11 +114,7 @@ struct ModelProfileView: View {
         .accessibilityHidden(phase != .active)
     }
 
-    private func grant(_ fields: ModelFields) {
-        grant(fields, financial: permission?.allowsFinancialTopics == true)
-    }
-
-    private func grant(_ fields: ModelFields, financial: Bool) {
+    private func grant(_ fields: ModelFields, financial: Bool? = nil, question: Bool? = nil) {
         guard case .ready(let snapshot) = ledger.state,
             let scope = try? ledger.reviewWorkspace(for: snapshot.revision)
         else {
@@ -118,7 +124,9 @@ struct ModelProfileView: View {
         change(
             .permission(
                 ModelPermission(
-                    profileID: profile.id, binding: scope.binding, fields: fields, allowsFinancialTopics: financial)))
+                    profileID: profile.id, binding: scope.binding, fields: fields,
+                    allowsFinancialTopics: financial ?? permission?.allowsFinancialTopics,
+                    allowsQuestionTopics: question ?? permission?.allowsQuestionTopics)))
     }
 
     private func change(_ edit: ModelVault.Edit) {

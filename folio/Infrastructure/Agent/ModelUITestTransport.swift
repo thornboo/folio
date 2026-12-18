@@ -14,7 +14,12 @@
             if text.hasPrefix("{") {
                 let payload = try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any]
                 guard let rows = payload?["choices"] as? [[String: Any]] else { throw RemoteModelError.invalidReply }
-                picks = rows.prefix(3).compactMap { $0["id"] as? String }
+                if let words = payload?["words"] as? [String] {
+                    let topic = words.contains("收入") ? "income" : "expenses"
+                    picks = rows.filter { $0["intent"] as? String == topic }.compactMap { $0["id"] as? String }
+                } else {
+                    picks = rows.prefix(3).compactMap { $0["id"] as? String }
+                }
             }
             let selection = try JSONEncoder().encode(["picks": picks])
             let answer =

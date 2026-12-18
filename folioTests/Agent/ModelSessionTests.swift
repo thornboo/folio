@@ -29,7 +29,12 @@ private actor ModelRecorder: ModelTransport {
         if content.hasPrefix("{") {
             let data = try JSONSerialization.jsonObject(with: Data(content.utf8)) as? [String: Any]
             let choices = data?["choices"] as? [[String: Any]]
-            ref = try #require(choices?.last?["id"] as? String)
+            if data?["words"] != nil {
+                let match = choices?.first { $0["intent"] as? String == "expenses" }
+                ref = try #require(match?["id"] as? String)
+            } else {
+                ref = try #require(choices?.last?["id"] as? String)
+            }
         }
         let answer = behavior == .invalid ? #"{"tool":"confirm","picks":["ready"]}"# : #"{"picks":["\#(ref)"]}"#
         return try ModelWireFixture.reply(answer, wire: wire, usage: ModelUsage(input: 230, output: 14))
@@ -600,5 +605,113 @@ struct ModelSessionTests {
         #expect(ledger.models.result == nil && ledger.models.settings?.month.measured == 1)
         let book = try await ledger.actionBook()
         #expect(book.history.isEmpty)
+    }
+
+    private func questionPreview(_ ledger: LedgerSession) async throws -> ModelPreview {
+        let session = ledger.models
+        let sketch = try #require(QuestionSketch("2026年1月张三用薪资卡尾号 7654 在云朵咖啡花了多少？"))
+        var permission = try #require(session.settings?.permission)
+        #expect(throws: RemoteModelError.privacy) { try session.prepareQuestion(in: ledger, sketch: sketch) }
+        permission.allowsQuestionTopics = true
+        permission.allowsFinancialTopics = false
+        try await session.edit(.permission(permission))
+        #expect(throws: RemoteModelError.privacy) {
+            try session.prepareAnalysis(in: ledger, signals: [.cashGap, .payerGap])
+        }
+        // Classifying keywords doesn't require a report, an imported batch or a local model turn.
+        ledger.finances.clear()
+        try session.prepareQuestion(in: ledger, sketch: sketch)
+        return try #require(session.preview)
+    }
+
+    @Test(arguments: ModelWire.allCases)
+    func questionConsentOnlySendsPublicKeywordsOnceAndNeverWrites(_ wire: ModelWire) async throws {
+        let fixture = try ModelFixture()
+        let recorder = ModelRecorder(wire: wire)
+        let ledger = try await financialLedger(fixture, recorder)
+        defer { fixture.finish(ledger) }
+        guard case .ready(let before) = ledger.state else { throw AgentFailure.stale }
+        let session = ledger.models
+        let preview = try await questionPreview(ledger)
+        #expect(preview.prompt.canClassifyQuestion)
+        #expect(await recorder.bodies.isEmpty)
+        #expect(session.questionIntent(owner: preview.id, in: ledger) == nil)
+        try await session.send(preview.id, in: ledger)
+        let choice = try #require(session.result?.choices.first)
+        #expect(session.questionIntent(owner: preview.id, in: ledger) == .expenses)
+        #expect(session.questionIntent(owner: UUID(), in: ledger) == nil)
+        #expect(session.focus(for: choice.id, owner: preview.id, in: ledger) == nil)
+        #expect(session.financialSignal(for: choice.id, owner: preview.id, in: ledger) == nil)
+        let body = try #require(await recorder.bodies.first)
+        let query = try ModelWireFixture.query(body, wire: wire)
+        #expect(query == preview.prompt.query)
+        let payload = try #require(try JSONSerialization.jsonObject(with: Data(query.payload.utf8)) as? [String: Any])
+        #expect(payload["words"] as? [String] == ["支出"])
+        let forbidden =
+            [
+                "finance-offline", "张三", "薪资卡", "私人账单", "生日礼物", "云朵咖啡", "2026年", "花了多少",
+                "cashGap", "payerGap", "wishGap", before.revision.uuidString, preview.id.uuidString,
+            ] + before.accounts.map(\.id) + before.wishes.map(\.id)
+        let content = String(decoding: body, as: UTF8.self)
+        for token in forbidden { #expect(!content.contains(token)) }
+        await #expect(throws: RemoteModelError.changed) { try await session.send(preview.id, in: ledger) }
+        #expect(await recorder.bodies.count == 1)
+        let settings = try await fixture.vault.preferences()
+        #expect(settings.month.attempts == 1 && settings.month.measured == 1)
+        #expect(settings.month.input == 230 && settings.month.output == 14)
+        guard case .ready(let after) = ledger.state else { throw AgentFailure.stale }
+        #expect(before.revision == after.revision && before.cashFen == after.cashFen)
+        #expect(try await ledger.actionBook().history.isEmpty)
+        ledger.preferences.set(true, forKey: "maskAmounts")
+        #expect(session.questionIntent(owner: preview.id, in: ledger) == nil)
+    }
+
+    enum InvalidateQuestion: CaseIterable { case edit, hide, threshold, replace, discard, binding, revoke }
+
+    @Test(arguments: InvalidateQuestion.allCases)
+    func questionInvalidationStopsDispatchBeforeMetering(_ reason: InvalidateQuestion) async throws {
+        let fixture = try ModelFixture()
+        let recorder = ModelRecorder()
+        let ledger = try await financialLedger(fixture, recorder)
+        defer { fixture.finish(ledger) }
+        let session = ledger.models
+        let preview = try await questionPreview(ledger)
+        switch reason {
+        case .edit: try await ledger.save { try await $0.savePlanning(.init(emergencyFen: 1)) }
+        case .hide: ledger.preferences.set(true, forKey: "maskAmounts")
+        case .threshold: ledger.preferences.set(100, forKey: "smallExpenseLimitFen")
+        case .replace:
+            try session.prepareQuestion(in: ledger, sketch: #require(QuestionSketch("收入多少？")))
+            session.discard(preview.id)
+            #expect(session.preview?.id != nil)
+        case .discard: session.discard(preview.id)
+        case .binding: try AgentWorkspace.invalidate(beside: fixture.file)
+        case .revoke:
+            var permission = try #require(session.settings?.permission)
+            permission.allowsQuestionTopics = false
+            try await session.edit(.permission(permission))
+        }
+        await #expect(throws: (any Error).self) { try await session.send(preview.id, in: ledger) }
+        #expect(!session.owns(preview.id, in: ledger))
+        #expect(session.questionIntent(owner: preview.id, in: ledger) == nil)
+        #expect(await recorder.bodies.isEmpty)
+        #expect(try await fixture.vault.preferences().month.attempts == 0)
+    }
+
+    @Test func lateQuestionIntentCannotOutliveItsLimitOrBecomeAnAction() async throws {
+        let fixture = try ModelFixture()
+        let recorder = ModelRecorder(.late)
+        let ledger = try await financialLedger(fixture, recorder)
+        defer { fixture.finish(ledger) }
+        let session = ledger.models
+        let preview = try await questionPreview(ledger)
+        let task = Task { try await session.send(preview.id, in: ledger) }
+        try await recorder.started()
+        ledger.preferences.set(1600, forKey: "smallExpenseLimitFen")
+        await recorder.unblock()
+        if case .success = await task.result { Issue.record("Stale question intent was published") }
+        #expect(session.result == nil && session.questionIntent(owner: preview.id, in: ledger) == nil)
+        #expect(try await fixture.vault.preferences().month.attempts == 1)
+        #expect(try await ledger.actionBook().history.isEmpty)
     }
 }
