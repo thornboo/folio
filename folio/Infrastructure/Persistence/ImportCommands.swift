@@ -30,14 +30,15 @@ extension LedgerStore {
     /// Recheck every posting while holding the transaction. The caller owns the
     /// outer transaction so a mixed-platform photo selection can roll back as one.
     static func writeImport(
-        _ db: Database, preview: ImportPreview, requestID: UUID, grant: RulePermit.ImportGrant?
+        _ db: Database, preview: ImportPreview, requestID: UUID, grant: RulePermit.ImportGrant?,
+        postingTime: Int64? = nil
     ) throws -> ImportRulePlan {
         let payload = preview.fingerprint
         let current = try ImportQueries.preview(db, document: preview.document, options: preview.options)
         guard current.items == preview.items, current.accounts == preview.accounts else { throw ImportError.stale }
         guard current.importCount > 0 else { throw ImportError.noChanges }
         let rules = try ImportRulePlan(
-            db, requestID: requestID, current: current, shown: preview, grant: grant)
+            db, requestID: requestID, current: current, shown: preview, grant: grant, postingTime: postingTime)
         let batch = rules.batch
         // One timestamp for the batch, its evidence and any rule receipts, even when queued.
         try db.execute(

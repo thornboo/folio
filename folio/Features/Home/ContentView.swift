@@ -93,7 +93,9 @@ struct ContentView: View {
     }
 
     private var inboxRequest: [UUID]? {
-        guard phase == .active, !hidden, !session.saving, session.acceptsShares else { return nil }
+        guard phase == .active, !hidden, session.acceptsShares else { return nil }
+        if let active = session.inbox.activeRequest { return active }
+        guard !session.saving else { return nil }
         return [snapshot.revision, session.inbox.refreshID]
     }
 

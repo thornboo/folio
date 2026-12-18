@@ -55,7 +55,7 @@ struct ImportRulePlan {
 
     init(
         _ db: Database, requestID: UUID, current: ImportPreview, shown: ImportPreview,
-        grant: RulePermit.ImportGrant?
+        grant: RulePermit.ImportGrant?, postingTime: Int64? = nil
     ) throws {
         if let grant {
             guard shown.ruleScope == grant.scope, shown.automaticCount > 0 else { throw ImportError.stale }
@@ -71,7 +71,10 @@ struct ImportRulePlan {
             batch = try LedgerCommand(requestID, date: Date(timeIntervalSince1970: TimeInterval(now)))
         } else {
             guard shown.automaticCount == 0 else { throw ImportError.stale }
-            batch = try LedgerCommand(requestID, date: Date())
+            // Use the same execution instant for the quota and the audit even
+            // when the expense has no independent automatic category rule.
+            let date = postingTime.map { Date(timeIntervalSince1970: TimeInterval($0)) } ?? Date()
+            batch = try LedgerCommand(requestID, date: date)
             matches = [:]
             expires = nil
         }

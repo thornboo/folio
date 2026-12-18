@@ -64,16 +64,25 @@ final class ShareInbox {
     private(set) var issue: String?
     private(set) var refreshID = UUID()
     private(set) var scanning = false
+    private(set) var activeRequest: [UUID]?
+    private(set) var enabledRules = 0
+    @ObservationIgnored private var cleanupFailures = Set<String>()
     @ObservationIgnored private var generation = UUID()
     @ObservationIgnored private var images = [String: ReceiptImage]()
     @ObservationIgnored private var folder: ShareFolder?
 
     var count: Int { batches.reduce(0) { $0 + $1.files.count } }
 
-    func refresh() { refreshID = UUID() }
+    func refresh() {
+        cleanupFailures.removeAll()
+        refreshID = UUID()
+    }
 
     func clear() {
         generation = UUID()
+        enabledRules = 0
+        activeRequest = nil
+        cleanupFailures.removeAll()
         batches = []
         summaries = [:]
         errors = [:]
@@ -95,7 +104,12 @@ final class ShareInbox {
         let token = UUID()
         generation = token
         scanning = true
-        defer { if generation == token { scanning = false } }
+        defer {
+            if generation == token {
+                activeRequest = nil
+                scanning = false
+            }
+        }
         do {
             let (location, shares) = try await Self.scan(at: ledger.shareRoot)
             guard !Task.isCancelled, token == generation else { return }
@@ -107,10 +121,37 @@ final class ShareInbox {
             let current = Set(shares.flatMap { $0.files.map(\.digest) })
             images = images.filter { current.contains($0.key) }
             guard !snapshot.isEmpty else { return }
+            // Keep the view task stable during its own save and snapshot refresh.
+            // A mask, lock, background transition or explicit stop still cancels it.
+            do {
+                let workspace = try ledger.reviewWorkspace(for: snapshot.revision)
+                let policy = try PostingPolicy.read(in: workspace)
+                let time = ledger.ruleClock.read()
+                let accounts = ImportAccount.choices(snapshot.accounts, snapshot.creditAccounts)
+                let enabled = policy.rules.filter { rule in
+                    rule.active(at: time.seconds)
+                        && accounts.contains {
+                            $0.id == rule.draft.accountID && $0.name == rule.accountName
+                        }
+                }
+                enabledRules = enabled.count
+                if policy.rules.contains(where: \.enabled) && (!time.reliable || time.seconds < policy.changed) {
+                    enabledRules = 0
+                    issue = "请核对设备时间，自动入账已暂停。"
+                } else if !enabled.isEmpty && !shares.isEmpty {
+                    activeRequest = [snapshot.revision, refreshID]
+                    try await process(
+                        shares, policy: policy, rules: enabled, location: location, ledger: ledger, token: token)
+                }
+            } catch {
+                guard !Task.isCancelled, token == generation else { return }
+                issue = "自动入账暂不可用，共享副本仍可手动核对。"
+            }
+            guard !Task.isCancelled, token == generation else { return }
             // Surface overlap even when neither source has been imported yet.
             // Only collect image event digests. File history stays in the ledger.
             var imageEvents = Set<String>()
-            for batch in shares.filter(\.photos) + shares.filter({ !$0.photos }) {
+            for batch in batches.filter(\.photos) + batches.filter({ !$0.photos }) {
                 guard !Task.isCancelled, token == generation else { return }
                 do {
                     let summary = try await summarize(batch, in: ledger, imageEvents: &imageEvents)
@@ -124,6 +165,65 @@ final class ShareInbox {
         } catch {
             guard !Task.isCancelled, token == generation else { return }
             issue = Self.message(error)
+        }
+    }
+
+    private func process(
+        _ shares: [SharedBatch], policy: PostingPolicy, rules: [StandingRule], location: ShareFolder,
+        ledger: LedgerSession, token: UUID
+    ) async throws {
+        var remaining = shares.flatMap(\.files)
+        for batch in shares {
+            try Task.checkCancellation()
+            guard generation == token, activeRequest?.last == refreshID else { return }
+            guard let first = batch.files.first else { continue }
+            let received = Int64(first.received.timeIntervalSince1970)
+            let now = ledger.ruleClock.read()
+            guard now.reliable else { throw ImportError.stale }
+            let matching = rules.filter { $0.accepts(received: received, photos: batch.photos, now: now.seconds) }
+            guard !matching.isEmpty else { continue }
+            if cleanupFailures.contains(batch.id) {
+                issue = "共享副本未能移除，账本已保留处理记录。请刷新后重试。"
+                continue
+            }
+            do {
+                let delivery: StandingDelivery
+                if batch.photos {
+                    let prepared = try await pictures(batch)
+                    let rows = prepared.enumerated().compactMap { index, image -> ReceiptDraft? in
+                        guard image.inspected, let reading = ReceiptEvidence(text: image.text).localReading else {
+                            return nil
+                        }
+                        return ReceiptDraft(row: index + 1, image: image, reading: reading)
+                    }
+                    guard rows.contains(where: { row in matching.contains { $0.draft.provider == row.reading.source } })
+                    else { continue }
+                    delivery = .pictures(batch.files, rows)
+                } else {
+                    let document = try await statement(batch, source: nil, alias: "")
+                    guard !document.requiresManualReview,
+                        matching.contains(where: { $0.draft.provider == document.source })
+                    else { continue }
+                    delivery = .statement(first, document)
+                }
+                guard generation == token, activeRequest?.last == refreshID else { return }
+                let handled = try await ledger.postShared(delivery, policy: policy)
+                do {
+                    try await Self.delete(handled, from: location)
+                } catch {
+                    cleanupFailures.insert(batch.id)
+                    throw error
+                }
+                guard generation == token else { return }
+                let ids = Set(handled.map(\.id))
+                remaining.removeAll { ids.contains($0.id) }
+                for file in handled { images.removeValue(forKey: file.digest) }
+                batches = SharedBatch.group(remaining)
+            } catch {
+                try Task.checkCancellation()
+                guard generation == token else { return }
+                issue = "有共享账单未能自动处理，请在收件箱核对。"
+            }
         }
     }
 

@@ -18,7 +18,7 @@ extension LedgerStore {
             let plan = try ImportUndoPlan(db, batchID: batchID)
             if let expectedRetained, plan.retained != expectedRetained { throw ImportError.stale }
             try undo.start(db, action: "undo", undoOf: plan.operation)
-            // Only the automatic annotation created by this image import can
+            // Only the automatic annotation proven to belong to this import can
             // be unwound. Check its proof while the original link is intact.
             for id in plan.reversals {
                 guard let rule = plan.imageRules[id] else { continue }
@@ -86,7 +86,8 @@ private struct ImportUndoPlan {
                 LEFT JOIN agent_rule_receipts rule ON rule.source_id=o.event_id
                     AND rule.transaction_id=o.transaction_id AND EXISTS (
                         SELECT 1 FROM change_log h WHERE h.operation_id=? AND h.entity='source_events'
-                            AND h.entity_id=o.event_id AND h.field='receipt_digest' AND length(h.new_value)=64
+                            AND h.entity_id=o.event_id AND h.field IN ('receipt_digest','standing_expense')
+                            AND length(h.new_value)=64
                     )
                 LEFT JOIN posting_details owned ON owned.posting_id=rule.posting_id
                     AND owned.operation_id=rule.request_id AND owned.category_id=rule.category_id

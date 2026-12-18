@@ -22,6 +22,26 @@ extension LedgerSession {
         try stopPosting(nil, in: book)
     }
 
+    /// Revalidate scope after local OCR or file decoding, and again inside
+    /// the write transaction. No cached summary is a posting authorization.
+    func postShared(_ delivery: StandingDelivery, policy: PostingPolicy) async throws -> [ShareFile] {
+        guard acceptsShares else { throw ImportError.stale }
+        let scope = try currentRuleScope()
+        let workspace = try reviewWorkspace(for: scope.revision)
+        guard policy.binding == scope.binding, try PostingPolicy.read(in: workspace) == policy else {
+            throw ImportError.stale
+        }
+        var handled = [ShareFile]()
+        do {
+            try await withRulePermission(scope) { store, permit in
+                handled = try await store.queue.write { db in
+                    try delivery.commit(db, permit: permit, queue: store.queue, expected: policy, workspace: workspace)
+                }
+            }
+        } catch let replay as StandingDelivery.Replay { return replay.files }
+        return handled
+    }
+
     private func stopPosting(_ rule: StandingRule?, in book: PostingBook) throws {
         guard acceptsShares, case .ready(let snapshot) = state else { throw ImportError.stale }
         let workspace = try reviewWorkspace(for: snapshot.revision)

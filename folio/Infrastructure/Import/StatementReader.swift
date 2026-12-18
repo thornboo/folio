@@ -68,6 +68,12 @@ enum StatementReader {
     }
 }
 
+extension StatementDocument {
+    /// Known failed payments are safe to skip. Preserve any other unreadable rows
+    /// in the original statement for explicit review before importing the file.
+    var requiresManualReview: Bool { skipped.contains { $0.reason != InvalidLine.failed.rawValue } }
+}
+
 private enum InvalidLine: String, Error {
     case date = "交易时间无效"
     case amount = "金额或收支方向无效"
