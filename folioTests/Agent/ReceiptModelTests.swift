@@ -11,10 +11,14 @@ private actor ReceiptRecorder: ModelTransport {
         case delayed
     }
     let replies: [Response]
+    let wire: ModelWire
     private(set) var requests: [URLRequest] = []
     private var resume: CheckedContinuation<Void, Never>?
 
-    init(_ replies: [Response] = [.success]) { self.replies = replies }
+    init(_ replies: [Response] = [.success], wire: ModelWire = .chat) {
+        self.replies = replies
+        self.wire = wire
+    }
 
     func send(_ request: URLRequest) async throws -> Data {
         let index = requests.count
@@ -34,7 +38,7 @@ private actor ReceiptRecorder: ModelTransport {
                  "merchant":"蓝湾咖啡","method":"工资卡","date":"2026-01-16","time":"09:42:15","category":"餐饮"}
                 """
         }
-        return try ModelWireFixture.reply(answer, wire: .chat, usage: ModelUsage(input: 120, output: 48))
+        return try ModelWireFixture.reply(answer, wire: wire, usage: ModelUsage(input: 120, output: 48))
     }
 
     func started() async throws {
@@ -62,7 +66,7 @@ struct ReceiptModelTests {
     private func ready(_ fixture: ModelFixture, _ recorder: ReceiptRecorder, images: Bool? = true) async throws
         -> LedgerSession
     {
-        _ = try await fixture.add(key: "dummy-credential")
+        _ = try await fixture.add(key: "dummy-credential", wire: recorder.wire)
         let ledger = LedgerSession(file: fixture.file, modelTransport: recorder)
         await ledger.load()
         let models = ledger.models
@@ -98,6 +102,30 @@ struct ReceiptModelTests {
         #expect(!ModelCodec.validReceiptJPEG(Data("https://untrusted.invalid".utf8)))
         #expect(!ModelCodec.validReceiptJPEG(Data(repeating: 0, count: ReceiptImageProcessor.maximumJPEGBytes + 1)))
         #expect(session.settings?.month.attempts == 0)
+    }
+
+    @Test(arguments: ModelWire.allCases)
+    func eachWireSendsJustTheApprovedJPEGAndReceivesASingleReading(_ wire: ModelWire) async throws {
+        let fixture = try ModelFixture()
+        let recorder = ReceiptRecorder(wire: wire)
+        let ledger = try await ready(fixture, recorder)
+        defer { fixture.finish(ledger) }
+        let photo = image(7)
+        let preview = try ledger.models.prepareReceipts(in: ledger, images: [photo])
+        let results = try await ledger.models.sendReceipts(preview.id, in: ledger) { _ in }
+        let reading = try #require(results.first).get()
+        #expect(results.count == 1 && reading.amountFen == 2350)
+        let requests = await recorder.requests
+        let request = try #require(requests.first)
+        #expect(requests.count == 1 && request.url == preview.profile.endpoint.url)
+        let data = try #require(request.httpBody)
+        let body = String(decoding: data, as: UTF8.self)
+        for local in photo.text + [
+            photo.fingerprint, photo.id.uuidString, "dummy-credential", preview.binding.uuidString,
+        ] {
+            #expect(!body.contains(local))
+        }
+        #expect(ledger.models.settings?.month.attempts == 1)
     }
 
     @Test func unsupportedEndpointsCannotReceiveTheGrantOrEncodeAnImage() async throws {

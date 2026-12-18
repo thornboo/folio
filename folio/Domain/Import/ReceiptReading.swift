@@ -51,7 +51,7 @@ struct ReceiptReading: Equatable, Sendable {
     static let prompt = """
         严格按这个 JSON 样例的字段输出，样例仅示格式，不得用样例值补全。
         {"event":"expense","status":"success","amount_fen":2830,"currency":"CNY","platform":"alipay",\
-        "merchant":"蓝湾咖啡","method":"花呗","date":"2026-01-16","time":"09:42:15","category":"餐饮"}
+        "merchant":"示例面馆","method":"花呗","date":"2025-04-02","time":"12:35:41","category":"餐饮"}
         event 只能选 expense、income、refund、transfer、repayment、unknown。红包和充值归 transfer。
         status 为 success 或 uncertain。金额是本次实际收付的正整数分，忽略原价和优惠，退款只取本次退款额。
         platform 只能选 alipay、wechat、unionPay、bank，method 是实际扣款或收款方式，不能用支付平台代替。

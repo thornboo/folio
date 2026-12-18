@@ -15,6 +15,53 @@ struct ModelCodecTests {
     }
 
     @Test(arguments: ModelWire.allCases)
+    func receiptImagesUseInlineJPEGOnlyAndPreserveTheFixedPrompt(_ wire: ModelWire) throws {
+        let endpoint = try ModelEndpoint(wire: wire, baseURL: "https://gateway.example/prefix", model: "example-model")
+        let jpeg = Data([0xff, 0xd8, 1, 2, 3, 0xff, 0xd9])
+        let data = jpeg.base64EncodedString()
+        let uri = "data:image/jpeg;base64," + data
+        let post = try ModelCodec.receipt(endpoint: endpoint, key: key, jpeg: jpeg)
+        let json = try body(post)
+        #expect(json["tools"] == nil)
+        let container =
+            switch wire {
+            case .chat, .messages: "messages"
+            case .gemini: "contents"
+            case .responses: "input"
+            }
+        let turns = try #require(json[container] as? [Object])
+        #expect(turns.count == (wire == .chat ? 2 : 1))
+        #expect(turns.last?["role"] as? String == "user")
+        let parts = try #require(turns.last?[wire == .gemini ? "parts" : "content"] as? [Object])
+        try #require(parts.count == 2)
+        switch wire {
+        case .chat:
+            #expect(turns.first?["content"] as? String == ReceiptReading.instruction)
+            #expect(parts[0] as? [String: String] == ["type": "text", "text": ReceiptReading.prompt])
+            #expect(parts[1]["type"] as? String == "image_url")
+            #expect(parts[1]["image_url"] as? [String: String] == ["url": uri])
+        case .responses:
+            #expect(json["instructions"] as? String == ReceiptReading.instruction)
+            #expect(json["store"] as? Bool == false)
+            #expect(parts[0] as? [String: String] == ["type": "input_text", "text": ReceiptReading.prompt])
+            #expect(parts[1] as? [String: String] == ["type": "input_image", "image_url": uri])
+        case .messages:
+            #expect(json["system"] as? String == ReceiptReading.instruction)
+            #expect(parts[0]["type"] as? String == "image")
+            #expect(
+                parts[0]["source"] as? [String: String] == ["type": "base64", "media_type": "image/jpeg", "data": data])
+            #expect(parts[1] as? [String: String] == ["type": "text", "text": ReceiptReading.prompt])
+        case .gemini:
+            #expect(
+                (json["systemInstruction"] as? Object)?["parts"] as? [[String: String]] == [
+                    ["text": ReceiptReading.instruction]
+                ])
+            #expect(parts[0]["inlineData"] as? [String: String] == ["mimeType": "image/jpeg", "data": data])
+            #expect(parts[1] as? [String: String] == ["text": ReceiptReading.prompt])
+        }
+    }
+
+    @Test(arguments: ModelWire.allCases)
     func onlyTheProtocolCredentialHeaderReceivesTheKey(_ wire: ModelWire) throws {
         let endpoint = try ModelEndpoint(wire: wire, baseURL: "https://gateway.example/prefix", model: "example-model")
         let request = try ModelCodec.request(endpoint: endpoint, key: key, query: query)

@@ -107,14 +107,14 @@ struct ModelProfileView: View {
                         .disabled(hidden)
                         .accessibilityIdentifier("models.images.enable")
                     } else {
-                        Text("请使用 DeepSeek Flash 或支持图片输入的 Chat Completions 服务。")
+                        Text("请使用支持识图的 DeepSeek Flash 并选择 Chat Completions 协议。")
                             .font(.subheadline).foregroundStyle(.secondary)
                     }
                 } header: {
                     Text("图片识别")
                 } footer: {
                     if profile.endpoint.supportsReceiptImages {
-                        Text("每批预览确认后逐张发送，每张占用一次请求。服务商能看到预览图中的金额、商户和其他未遮挡信息。此开关不授权自动入账。")
+                        Text("请确认所选模型能识图。每批预览确认后逐张发送，每张占用一次请求。服务商能看到预览图中的金额、商户和其他未遮挡信息。此开关不授权自动入账。")
                     }
                 }
                 .listRowBackground(FolioTheme.card)

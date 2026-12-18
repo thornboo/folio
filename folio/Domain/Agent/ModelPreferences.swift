@@ -19,10 +19,11 @@ struct ModelProfile: Identifiable, Sendable, Equatable {
 }
 
 extension ModelEndpoint {
-    /// Other Chat gateways are user-configured and must support image_url.
+    /// Check the known DeepSeek route. Elsewhere users select a vision model
+    /// on the configured protocol, without any background discovery requests.
     var supportsReceiptImages: Bool {
-        guard wire == .chat else { return false }
         guard url.host?.lowercased() == "api.deepseek.com" else { return true }
+        guard wire == .chat else { return false }
         return ["deepseek-flash", "deepseek-v4-flash", "deepseek-v4-flash-vision-exp"].contains(model)
     }
 }

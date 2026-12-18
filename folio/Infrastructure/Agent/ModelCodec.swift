@@ -63,7 +63,16 @@ enum ModelCodec {
         case .responses:
             request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
             body["instructions"] = query.instruction
-            body["input"] = query.payload
+            if let jpeg {
+                let parts: [Object] = [
+                    ["type": "input_text", "text": query.payload],
+                    ["type": "input_image", "image_url": "data:image/jpeg;base64," + jpeg.base64EncodedString()],
+                ]
+                user["content"] = parts
+                body["input"] = [user]
+            } else {
+                body["input"] = query.payload
+            }
             body["max_output_tokens"] = query.maxOutputTokens
             body["text"] = ["format": ["type": "json_object"]]
             body["store"] = false
@@ -71,13 +80,26 @@ enum ModelCodec {
             request.setValue(key, forHTTPHeaderField: "x-api-key")
             request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
             body["system"] = query.instruction
+            if let jpeg {
+                let source = ["type": "base64", "media_type": "image/jpeg", "data": jpeg.base64EncodedString()]
+                let parts: [Object] = [
+                    ["type": "image", "source": source],
+                    ["type": "text", "text": query.payload],
+                ]
+                user["content"] = parts
+            }
             body["messages"] = [user]
             body["max_tokens"] = query.maxOutputTokens
         case .gemini:
             request.setValue(key, forHTTPHeaderField: "x-goog-api-key")
+            var parts: [Object] = []
+            if let jpeg {
+                parts.append(["inlineData": ["mimeType": "image/jpeg", "data": jpeg.base64EncodedString()]])
+            }
+            parts.append(["text": query.payload])
             body = [
                 "systemInstruction": ["parts": [["text": query.instruction]]],
-                "contents": [["role": "user", "parts": [["text": query.payload]]]],
+                "contents": [["role": "user", "parts": parts]],
                 "generationConfig": ["responseMimeType": "application/json", "maxOutputTokens": query.maxOutputTokens],
             ]
         }
