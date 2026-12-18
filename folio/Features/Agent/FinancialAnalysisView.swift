@@ -113,6 +113,7 @@ struct FinancialAnalysisView: View {
                         case .wishes:
                             WishImpactPanel(snapshot: snapshot, initial: report.purchase?.wish)
                         }
+                        AnalysisLink("问 folio", to: .questions, id: "finance.questions")
                     }
                     .frame(maxWidth: 640).padding(.horizontal, 16)
                     .padding(.top, 4).padding(.bottom, 32).frame(maxWidth: .infinity)

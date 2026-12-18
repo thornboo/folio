@@ -38,6 +38,39 @@ struct QuestionSessionTests {
         return ledger
     }
 
+    @Test func askingAgainAfterAPostAndReversalRecomputesBothMoneyAndEvidence() async throws {
+        let fixture = try ModelFixture()
+        let ledger = try await ready(fixture)
+        defer { fixture.finish(ledger) }
+        let conversation = QuestionSession()
+        guard case .ready(let initial) = ledger.state else { throw AgentFailure.stale }
+        let bank = try #require(initial.accounts.first)
+        let coffee = try #require(initial.entries.first)
+        func check(_ total: Int64, _ ids: Set<String>) async throws {
+            #expect(conversation.history(in: ledger).isEmpty)
+            await conversation.ask("我今天用测试卡花了多少钱？", in: ledger)
+            let exchanges = conversation.history(in: ledger)
+            #expect(exchanges.count == 1 && exchanges.first?.assisted == false)
+            guard case .answer(let response) = exchanges.last?.response else {
+                Issue.record("Could not answer against the refreshed ledger")
+                return
+            }
+            #expect(response.amountFen == total)
+            #expect(Set(response.evidence.flatMap(\.entryIDs)) == ids)
+        }
+        try await check(2499, [coffee.id])
+        try await ledger.save { store in
+            try await store.record(
+                .init(kind: .expense, amountFen: 1680, accountID: bank.id, channel: "支付宝", memo: "加餐"))
+        }
+        guard case .ready(let posted) = ledger.state else { throw AgentFailure.stale }
+        let meal = try #require(posted.entries.first { $0.id != coffee.id })
+        try await check(4179, [coffee.id, meal.id])
+        try await ledger.save { store in _ = try await store.reverse(transactionID: meal.id) }
+        try await check(2499, [coffee.id])
+        #expect(try await fixture.vault.preferences().month.attempts == 0)
+    }
+
     @Test func transcriptIsPerViewBoundedAndDoesNotSurviveANewRead() async throws {
         let fixture = try ModelFixture()
         let ledger = try await ready(fixture)

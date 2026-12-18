@@ -84,11 +84,13 @@ struct ModelProfileView: View {
                 if hidden {
                     Text("金额已隐藏，显示金额后才能修改分享范围。可以随时停用。")
                 } else {
-                    Text("同一时间仅启用一个服务。每次发送前可进一步缩小范围。商户名、备注、账户、订单号和精确金额始终留在本机。")
-                    if permission != nil {
-                        Text("财务提醒类型会透露你是否存在资金缺口等情况。仅在「财务分析」中逐次确认后发送，本机预警无需开启。")
-                        Text("关键词会透露你关注的主题。确认后只发送预览中的关键词和意图选项，原句与账本留在本机。")
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text("同一时间仅启用一个服务。商户、备注、账户和精确金额留在本机。")
+                        if permission != nil {
+                            Text("财务提醒可能透露资金缺口，问句关键词可能透露关注点。两项都要在发送前逐次确认。")
+                        }
                     }
+                    .fixedSize(horizontal: false, vertical: true)
                 }
             }
             .listRowBackground(FolioTheme.card)

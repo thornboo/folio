@@ -32,6 +32,10 @@ final class LedgerSession {
     let finances = FinancialAnalysisSession()
     @ObservationIgnored private(set) lazy var models = ModelSession(vault: ModelVault(ledger: file))
 
+    #if DEBUG
+        @ObservationIgnored private(set) var isolatedFixture: UUID?
+    #endif
+
     var modelBinding: UUID? {
         guard case .ready = state, !saving else { return nil }
         return workspace?.binding
@@ -48,6 +52,7 @@ final class LedgerSession {
                 // Relaunches keep a fixture's mask setting without touching the app's standard defaults.
                 preferences = UserDefaults(suiteName: "folio.tests.\(id.uuidString)") ?? .standard
                 models = ModelSession(vault: ModelVault(ledger: file), transport: ModelUITestTransport())
+                isolatedFixture = id
                 return
             }
         #endif

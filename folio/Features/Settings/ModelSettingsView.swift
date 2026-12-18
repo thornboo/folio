@@ -55,9 +55,11 @@ struct ModelSettingsView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(current == nil ? "仅在本机整理" : "每次发送前确认")
                         .font(.headline).accessibilityIdentifier("models.status")
-                    Text(current == nil ? "记账和自动核对都能离线使用。添加服务后，你可以先用虚构账单试一试。" : "自动整理始终在本机完成。进入「账单整理」点「AI 建议」，核对后才会发送。")
-                        .font(.subheadline).foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
+                    Text(
+                        current == nil ? "记账、自动核对和问答都能离线使用。添加服务后，可用虚构账单试一试。" : "日常整理和查询在本机完成。AI 建议、提醒排序和辅助提问都需确认后才会发送。"
+                    )
+                    .font(.subheadline).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
                 }
             }
             .padding(.vertical, 6)

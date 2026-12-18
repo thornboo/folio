@@ -7,6 +7,7 @@ enum LedgerDestination: Hashable {
     case wish(String)
     case imports
     case agent
+    case questions
     case analysis(FinancialPage)
     case wishImpact(String)
     case agentDemo
@@ -252,6 +253,10 @@ struct ContentView: View {
             }
         case .imports:
             ImportCenter(snapshot: snapshot, hidden: $hidden)
+        case .questions:
+            AmountVisibilityGate {
+                LedgerQuestionView(snapshot: snapshot, hidden: $hidden)
+            }
         case .analysis(let page):
             AmountVisibilityGate {
                 FinancialAnalysisView(snapshot: snapshot, hidden: $hidden, page: page)

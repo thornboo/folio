@@ -169,6 +169,59 @@ final class ModelUITests: LedgerAppTests {
         XCTAssertEqual(XCTWaiter.wait(for: [change], timeout: 5), .completed)
     }
 
+    func testQuestionKeywordsRequireANewPreviewAndNeverLeakTheLocalQuestion() {
+        let app = launch()
+        addAccount(app, name: "工资卡", balance: "1200")
+        tap(app.buttons["home.newEntry"])
+        tapKeypad("23.50", in: app)
+        tap(app.buttons["entry.category.餐饮"])
+        tap(app.buttons["editor.save"])
+        expectText("¥23.50", for: app.staticTexts["home.spent"])
+        tap(app.buttons["home.questions"])
+        tap(show(app.buttons["questions.settings"], app))
+        add(app)
+        tap(profile(app))
+        flip("models.enable", app)
+        let grant = show(app.switches["models.question.enable"].firstMatch, app)
+        XCTAssertEqual(grant.value as? String, "0")
+        flip("models.question.enable", app)
+        XCTAssertEqual(app.switches["models.finance.enable"].firstMatch.value as? String, "0")
+        capture(app, "D17-Permission")
+        tap(app.navigationBars.buttons.firstMatch)
+        tap(app.navigationBars.buttons.firstMatch)
+
+        let question = "今天工资卡超过10元的消费"
+        typeQuestion(question, in: app)
+        let assist = app.buttons["questions.preview"]
+        XCTAssertTrue(assist.waitForExistence(timeout: 6))
+        capture(app, "D18-Composer")
+        tap(assist)
+        expectText("支出", for: app.staticTexts["questions.preview.words"])
+        tap(app.buttons["questions.preview.close"])
+        XCTAssertTrue(assist.waitForExistence(timeout: 6))
+        XCTAssertFalse(app.staticTexts["questions.amount"].exists)
+        tap(assist)
+        let send = app.buttons["questions.preview.send"]
+        XCTAssertTrue(send.waitForExistence(timeout: 6))
+        XCTAssertTrue(app.staticTexts["本月已占用 0 / 30 次 · 本次可能计费"].exists)
+        capture(app, "D19-Preview")
+        tap(show(app.buttons["查看发送原文"], app))
+        let payload = show(app.staticTexts["questions.preview.payload"], app).label
+        XCTAssertTrue(payload.contains("expenses") && payload.contains("words"))
+        for item in ["工资卡", "今天", "10元", "23.50", "餐饮", "¥", "test-only", today] {
+            XCTAssertFalse(payload.contains(item))
+        }
+        tap(send)
+        expectText("¥23.50", for: app.staticTexts["questions.amount"])
+        XCTAssertTrue(app.staticTexts["questions.assisted"].exists)
+        expectText(question, for: app.staticTexts["questions.text"])
+        capture(app, "D20-Assisted")
+        tap(app.buttons["questions.reset"])
+        tap(show(app.buttons["questions.settings"], app))
+        let attempts = show(app.staticTexts["models.attempts"], app)
+        XCTAssertTrue(attempts.label.contains("1 / 30") || (attempts.value as? String)?.contains("1 / 30") == true)
+    }
+
     func testFinancialRankingRequiresItsOwnGrantAndNeverSendsBalances() {
         let app = launch()
         addAccount(app, name: "工资卡", balance: "1200")

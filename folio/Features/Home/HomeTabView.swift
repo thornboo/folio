@@ -1,6 +1,10 @@
 import SwiftUI
 
 struct OnboardingHomeView: View {
+    #if DEBUG
+        @Environment(LedgerSession.self) private var ledger
+    #endif
+
     let snapshot: LedgerSnapshot
     let present: (LedgerSheet) -> Void
     let push: (LedgerDestination) -> Void
@@ -20,6 +24,9 @@ struct OnboardingHomeView: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("home.backup")
+                    #if DEBUG
+                        .accessibilityValue(ledger.isolatedFixture?.uuidString ?? "")
+                    #endif
                 }
 
                 BalanceCard(snapshot: snapshot, hidden: false, showPlan: { push(.plan) }) {
@@ -119,15 +126,27 @@ struct HomeTabView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                HStack(alignment: .firstTextBaseline) {
+                HStack(spacing: 10) {
                     Text("folio")
                         .font(.system(size: 22, weight: .bold, design: .rounded))
                         .tracking(-0.7)
                         .accessibilityAddTraits(.isHeader)
-                    Spacer()
                     Text(headerSubtitle)
                         .font(.caption.weight(.medium))
                         .foregroundStyle(.secondary)
+                    Spacer(minLength: 0)
+                    Button {
+                        push(.questions)
+                    } label: {
+                        Label("问 folio", systemImage: "text.bubble.fill")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(FolioTheme.accent)
+                            .padding(.horizontal, 13).padding(.vertical, 8)
+                            .background(FolioTheme.accentSoft, in: Capsule())
+                            .frame(minHeight: 44).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("home.questions")
                 }
                 .padding(.horizontal, 4)
 

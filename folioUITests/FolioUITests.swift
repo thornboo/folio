@@ -11,9 +11,18 @@ class LedgerAppTests: XCTestCase {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
-        app.launchEnvironment["FOLIO_TEST_LEDGER"] = UUID().uuidString
+        let fixture = UUID().uuidString
+        app.launchEnvironment["FOLIO_TEST_LEDGER"] = fixture
         if let statement { app.launchEnvironment["FOLIO_TEST_STATEMENT"] = Data(statement.utf8).base64EncodedString() }
         app.launch()
+        // No test may enter credentials or write to a normal installation if
+        // a launch configuration drops the isolated ledger and mock transport.
+        let marker = app.buttons["home.backup"]
+        guard marker.waitForExistence(timeout: 8), marker.value as? String == fixture else {
+            app.terminate()
+            XCTFail("Refusing to operate outside the isolated test ledger")
+            return app
+        }
         return app
     }
 

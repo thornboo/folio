@@ -56,6 +56,30 @@ final class QuestionSession {
         return exchanges
     }
 
+    func followUps(in ledger: LedgerSession) -> [String] {
+        guard let key, key == ledger.analysisKey else { return [] }
+        guard let previous else { return ["本月收支", "最近小额消费", "还能花多少？"] }
+        guard let period = previous.period else {
+            switch previous.intent {
+            case .available: return ["账户余额", "有哪些待付账单？", "本月收支"]
+            case .due, .debt: return ["每天还能花多少？", "本月还款", "本月收支"]
+            default: return ["本月收支", "每天还能花多少？", "有哪些待付账单？"]
+            }
+        }
+        var options = [String]()
+        if period.label == "本月" { options.append("那上个月呢？") }
+        if previous.comparison == nil { options.append("和上期比呢？") }
+        if previous.filter.channel != nil {
+            options.append("全部渠道呢？")
+        } else if previous.filter.byChannel == nil && [.expenses, .small, .income, .refunds].contains(previous.intent) {
+            options.append("按渠道看")
+        } else {
+            options.append("只看支付宝")
+        }
+        if previous.intent == .expenses, previous.filter.byChannel == nil { options.append("最大的一笔呢？") }
+        return Array(options.prefix(3))
+    }
+
     func clear() {
         request = nil
         key = nil
