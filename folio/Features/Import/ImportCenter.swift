@@ -10,6 +10,7 @@ struct ImportCenter: View {
     @State private var showPicker = false
     @State private var showReceipts = false
     @State private var showPostingRules = false
+    @State private var showReconciliation = false
     @State private var reading: Task<Void, Never>?
     @State private var preview: ImportPreview?
     @State private var review: ImportEvidence?
@@ -17,7 +18,7 @@ struct ImportCenter: View {
     @State private var issue: String?
 
     private var inbox: ImportInbox { snapshot.imports }
-    private static let types: [UTType] = [
+    static let types: [UTType] = [
         .commaSeparatedText, .tabSeparatedText, UTType(filenameExtension: "xlsx"),
     ].compactMap { $0 }
 
@@ -42,6 +43,31 @@ struct ImportCenter: View {
                                 }
                             }
                         }.buttonStyle(.plain).privacySensitive().accessibilityIdentifier("posting.todayReport")
+                    }
+                    if session.acceptsShares {
+                        Button {
+                            showReconciliation = true
+                        } label: {
+                            FolioCard(padding: 16) {
+                                HStack(spacing: 12) {
+                                    FolioIconBadge(symbol: "arrow.triangle.2.circlepath", color: FolioTheme.accent)
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text("批量对账").font(.headline).foregroundStyle(.primary)
+                                        if !hidden,
+                                            let due = session.reconciliation.due(
+                                                on: BusinessDay.local(.now), inbox: inbox)
+                                        {
+                                            Text("\(due.period.label) · \(due.sources.count) 个来源待核对")
+                                                .font(.caption).foregroundStyle(FolioTheme.accent)
+                                        } else {
+                                            Text("多份账单一起查重，补录漏记收支").font(.caption).foregroundStyle(.secondary)
+                                        }
+                                    }
+                                    Spacer(minLength: 4)
+                                    Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(.tertiary)
+                                }
+                            }
+                        }.buttonStyle(.plain).disabled(hidden).accessibilityIdentifier("imports.reconcile")
                     }
                     ShareInboxView(snapshot: snapshot, hidden: hidden)
                     if !inbox.pending.isEmpty {
@@ -133,6 +159,9 @@ struct ImportCenter: View {
         }
         .sheet(isPresented: $showReceipts) {
             AmountVisibilityGate { ReceiptImportView(snapshot: snapshot, alias: alias) }
+        }
+        .sheet(isPresented: $showReconciliation) {
+            AmountVisibilityGate { ReconciliationView() }
         }
         .sheet(item: $review) { event in
             AmountVisibilityGate { ImportReviewView(event: event, snapshot: snapshot) }
@@ -436,7 +465,7 @@ private struct ImportBatchCard: View {
                                     ? "将冲销本批独立新增的账单，已有账单只解除本批来源。"
                                     : "将保留清单中的 \(ids.count) 笔，冲销其余独立新增的账单，并解除本批来源。"
                                 Text(
-                                    (batch.fromImages || batch.standing != nil)
+                                    (batch.fromImages || batch.standing != nil || batch.reconciliationID != nil)
                                         ? action + "被冲销账单的同批自动分类也会撤销，已用额度不退回。"
                                         : action)
                             }
@@ -446,7 +475,9 @@ private struct ImportBatchCard: View {
                 HStack {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(batch.source.name).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
-                        if batch.standing != nil {
+                        if batch.reconciliationID != nil {
+                            Text("批量对账").font(.caption2).foregroundStyle(FolioTheme.accent)
+                        } else if batch.standing != nil {
                             Text(batch.fromImages ? "凭证图片 · 持续授权" : "账单文件 · 持续授权")
                                 .font(.caption2).foregroundStyle(FolioTheme.accent)
                         } else if batch.fromImages {

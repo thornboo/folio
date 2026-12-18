@@ -29,6 +29,7 @@ final class LedgerSession {
     private let practice: AgentDemo?
     let preferences: UserDefaults
     let inbox = ShareInbox()
+    private(set) var reconciliation = ReconciliationSchedule()
     let agent = AgentSession()
     let habits = HabitSession()
     let finances = FinancialAnalysisSession()
@@ -163,6 +164,17 @@ final class LedgerSession {
         }
     }
 
+    func updateReconciliation(_ change: (inout ReconciliationSchedule, ImportInbox) throws -> Void) throws {
+        guard acceptsShares, case .ready(let snapshot) = state else { throw ImportError.stale }
+        let scope = try currentRuleScope()
+        let location = try reviewWorkspace(for: scope.revision)
+        var next = reconciliation
+        try change(&next, snapshot.imports)
+        guard next.cadence == .off || !next.sources.isEmpty else { throw ImportError.invalidChoice }
+        try next.persist(in: location)
+        reconciliation = next
+    }
+
     func prepareInboxStatement(_ document: StatementDocument, limits: ReceiptLimits) async throws -> InboxStatementPlan
     {
         let scope = try currentRuleScope()
@@ -273,6 +285,7 @@ final class LedgerSession {
         // cache must never prevent opening or saving the user's ledger.
         if workspace == nil {
             workspace = try? AgentWorkspace.current(beside: file, existing: data.imports.batches)
+            reconciliation = workspace.map(ReconciliationSchedule.load) ?? .init()
         }
         state = .ready(data)
     }
@@ -404,6 +417,7 @@ final class LedgerSession {
     @discardableResult
     func lock() -> Task<Void, Never> {
         inbox.clear()
+        reconciliation = .init()
         finances.clear()
         invalidateRules()
         models.clear(forgetSettings: true)

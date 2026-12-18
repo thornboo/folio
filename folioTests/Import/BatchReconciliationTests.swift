@@ -6,6 +6,30 @@ import Testing
 @MainActor struct BatchReconciliationTests {
     private final class Resources: NSObject {}
 
+    @Test func missedPeriodsStayOpenPerSourceAndUndoReopensThePeriod() async throws {
+        let f = try await RulesFixture()
+        defer { f.finish() }
+        let inbox = try f.data.imports
+        let first = ReconciliationPeriod(start: "2024-12-30", end: "2025-01-05")
+        let second = ReconciliationPeriod(start: "2025-01-06", end: "2025-01-12")
+        let source = try #require(inbox.batches.first?.source)
+        let other: StatementSource = source == .alipay ? .wechat : .alipay
+        var schedule = ReconciliationSchedule()
+        schedule.configure(.weekly, sources: [source, other], today: "2025-01-06")
+        let today = "2025-01-23"
+        let due = try #require(schedule.due(on: today, inbox: inbox))
+        #expect(due.period == first)
+        try schedule.complete(due, sources: [source], inbox: inbox, today: today)
+        let remaining = try #require(schedule.due(on: today, inbox: inbox))
+        #expect(remaining.period == first && remaining.sources == [other])
+        try schedule.complete(remaining, sources: [other], inbox: inbox, today: today)
+        #expect(schedule.due(on: today, inbox: inbox)?.period == second)
+        try await f.ledger.save { try await $0.undoImport(inbox.batches[0].id) }
+        let reopened = try #require(schedule.due(on: today, inbox: f.data.imports))
+        #expect(reopened.period == first && reopened.sources == [source])
+        #expect(ReconciliationCadence.monthly.lastClosed(on: "2024-03-01")?.end == "2024-02-29")
+    }
+
     @Test func fourExportsCommitOnceRegardlessOfSelectionOrder() async throws {
         let f = try await RulesFixture()
         defer { f.finish() }

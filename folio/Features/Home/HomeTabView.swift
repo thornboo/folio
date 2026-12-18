@@ -199,6 +199,23 @@ struct HomeTabView: View {
 
     @ViewBuilder
     private var alertsSection: some View {
+        if !hidden, ledger.acceptsShares,
+            let due = ledger.reconciliation.due(on: BusinessDay.local(.now), inbox: snapshot.imports)
+        {
+            Button {
+                push(.imports)
+            } label: {
+                HStack(spacing: 12) {
+                    FolioIconBadge(symbol: "calendar.badge.clock", color: FolioTheme.accent, size: 36)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("到对账时间了").font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
+                        Text("\(due.period.label) · \(due.names)").font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.right").font(.footnote).foregroundStyle(.tertiary)
+                }.padding(14).background(FolioTheme.card, in: RoundedRectangle(cornerRadius: 18))
+            }.buttonStyle(.plain).privacySensitive().accessibilityIdentifier("home.reconciliation")
+        }
         let incoming = hidden ? 0 : ledger.inbox.count
         let report = hidden ? nil : snapshot.imports.postedToday()
         let pending = snapshot.imports.pending.count

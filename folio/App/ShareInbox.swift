@@ -276,6 +276,25 @@ final class ShareInbox {
         return try await Self.decode(file, folder: folder, source: source, alias: alias)
     }
 
+    func statements(_ selected: [SharedBatch]) async throws -> [StatementDocument] {
+        let token = generation
+        guard !selected.isEmpty, selected.count <= ShareWriter.maximumCount,
+            selected.flatMap(\.files).reduce(0, { $0 + $1.size }) <= 96 * 1024 * 1024
+        else { throw ShareFailure.size }
+        var result = [StatementDocument]()
+        var count = 0
+        for batch in selected {
+            guard !batch.photos, batch.files.count == 1, batches.contains(where: { $0.id == batch.id })
+            else { throw ShareFailure.changed }
+            let document = try await statement(batch, source: nil, alias: "")
+            guard token == generation else { throw ShareFailure.changed }
+            count += document.lines.count + document.skipped.count
+            guard count <= 10_000 else { throw ImportError.size }
+            result.append(document)
+        }
+        return result
+    }
+
     @concurrent
     private static func picture(_ file: ShareFile, in folder: ShareFolder) async throws -> ReceiptImage {
         try Task.checkCancellation()
