@@ -10,6 +10,10 @@ extension LedgerStore {
 
 enum ImportQueries {
     static func preview(_ db: Database, document: StatementDocument, options: ImportOptions) throws -> ImportPreview {
+        try planner(db, document: document).preview(options: options)
+    }
+
+    static func planner(_ db: Database, document: StatementDocument) throws -> ImportPlanner {
         let today = BusinessDay.local(Date())
         guard let window = PlanningWindow(today: today, cadence: try PlanningQueries.settings(db).cadence) else {
             throw PlanningError.invalidDate
@@ -19,7 +23,7 @@ enum ImportQueries {
         let sources = try Row.fetchAll(
             db, sql: "SELECT DISTINCT account_id,merchant FROM agent_rule_versions WHERE provider=? AND scope=?",
             arguments: [document.source.rawValue, document.scope])
-        let planner = ImportPlanner(
+        return ImportPlanner(
             document: document,
             accounts: try ImportAccount.choices(LedgerStore.cashAccounts(db), CreditQueries.accounts(db)),
             entries: try ManualJournal.entries(db),
@@ -27,7 +31,6 @@ enum ImportQueries {
             evidence: try evidence(db, includeUndone: true),
             ruleSources: Set(
                 sources.map { RuleSource.key($0["account_id"], document.source, document.scope, $0["merchant"]) }))
-        return try planner.preview(options: options)
     }
 
     static func evidence(_ db: Database, id: String? = nil, transaction: String? = nil, includeUndone: Bool = false)
@@ -116,7 +119,10 @@ enum ImportQueries {
         let batches = try Row.fetchAll(
             db,
             sql: """
-                SELECT b.*,o.created_at FROM import_batches b JOIN operations o ON o.id=b.operation_id
+                SELECT b.*,o.created_at,
+                    (SELECT new_value FROM change_log h WHERE h.operation_id=b.id AND h.entity='import_batches'
+                       AND h.entity_id=b.id AND h.field='image_import') AS image_import
+                FROM import_batches b JOIN operations o ON o.id=b.operation_id
                 WHERE b.payload_hash IS NOT NULL ORDER BY o.created_at DESC, b.rowid DESC
                 """
         ).map { row -> ImportBatch in
@@ -124,12 +130,14 @@ enum ImportQueries {
             let id: String = row["id"]
             let items = groups[id] ?? []
             let time: Int64 = row["created_at"]
+            let origin: String? = row["image_import"]
             return ImportBatch(
                 id: id, source: source, createdAt: Date(timeIntervalSince1970: TimeInterval(time)),
                 undone: (row["undone_by"] as String?) != nil, added: items.count { $0.createdEntry },
                 matched: items.count { $0.transactionID != nil && !$0.createdEntry },
                 pending: items.count { $0.isPending }, ignored: items.count { $0.state == "ignored" },
-                duplicate: row["duplicate_count"], skipped: row["skipped_count"], retained: row["retained_count"])
+                duplicate: row["duplicate_count"], skipped: row["skipped_count"], retained: row["retained_count"],
+                fromImages: origin != nil, authorizedImages: origin == "authorized")
         }
         return ImportInbox(pending: rows.filter(\.isPending), batches: batches, linked: links)
     }

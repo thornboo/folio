@@ -147,6 +147,14 @@ extension LedgerSession {
         }
     }
 
+    func commitReceipts(_ approval: ReceiptApproval) async throws {
+        let plan = try approval.consume()
+        guard plan.batch.valid, plan.importCount > 0 else { throw ImportError.stale }
+        try await withRulePermission(plan.batch.scope) { store, permit in
+            try await store.commitReceipts(plan, permit: permit)
+        }
+    }
+
     func commitImport(_ preview: ImportPreview, requestID: UUID = UUID()) async throws {
         guard preview.automaticCount > 0 else {
             try await save { try await $0.commitImport(preview, requestID: requestID) }

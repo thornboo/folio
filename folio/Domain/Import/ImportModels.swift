@@ -3,6 +3,10 @@ import Foundation
 struct ImportOptions: Equatable, Sendable {
     // Missing means "suggest". An empty ID explicitly clears a suggestion.
     var accounts: [String: String] = [:]
+    // A receipt batch can contain two similarly labelled cards. A correction
+    // to one image must not silently change the rest of the batch.
+    var rowAccounts: [Int: String] = [:]
+    var reviewReasons: [Int: ImportReason] = [:]
     var categories: [Int: String] = [:]
     var deferred: Set<Int> = []
     var excluded: Set<Int> = []
@@ -89,6 +93,8 @@ struct ImportBatch: Identifiable, Sendable {
     let duplicate: Int
     let skipped: Int
     let retained: Int
+    var fromImages = false
+    var authorizedImages = false
 }
 
 struct ImportInbox: Sendable {

@@ -34,9 +34,12 @@ struct ImportPlanner {
             Dictionary(grouping: selected.filter { $0.identity != nil }, by: { $0.identity ?? "" })
                 .filter { Set($0.value.map(\.id)).count > 1 }.keys)
         var matcher = Matcher(entries: entries, evidence: evidence, source: document.source, lines: selected)
+        func selection(_ line: StatementLine) -> ImportAccount? {
+            (options.rowAccounts[line.row] ?? mapping[line.method]).flatMap { byID[$0] }
+        }
         if document.source == .bank {
             for line in selected where !active.contains(line.id) {
-                matcher.noteTransfer(line, account: mapping[line.method].flatMap { byID[$0] })
+                matcher.noteTransfer(line, account: selection(line))
             }
             for item in evidence where item.source == .bank && item.isPending {
                 matcher.noteTransfer(item.line, account: item.accountID.flatMap { byID[$0] })
@@ -51,7 +54,7 @@ struct ImportPlanner {
         var income: Int64 = 0
 
         for line in document.lines {
-            let account = mapping[line.method].flatMap { byID[$0] }
+            let account = selection(line)
             let category: String?
             if let explicit = options.categories[line.row] {
                 category = cleaned(explicit)
@@ -84,6 +87,8 @@ struct ImportPlanner {
                     proposal.decision = .review(.candidate)
                 } else if let key = line.identity, collision.contains(key) || revised.contains(key) {
                     proposal.decision = .review(.conflict)
+                } else if let reason = options.reviewReasons[line.row] {
+                    proposal.decision = .review(reason)
                 } else {
                     proposal.decision = Self.decide(
                         line, account: account, now: now, matcher: matcher,

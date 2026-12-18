@@ -28,6 +28,7 @@ enum EvidenceKind: String, Sendable {
 enum ImportReason: String, Sendable {
     case missingAccount, beforeOpening, future, uncertainDate, unclearStatus, missingID, conflict
     case candidate, transfer, repayment, refund, refundNotice, unclearFlow, overLimit, bill, manual, reversed
+    case imageCheck, imageLimit, imageAccount
 
     var title: String {
         switch self {
@@ -48,6 +49,9 @@ enum ImportReason: String, Sendable {
         case .bill: "有同额待付"
         case .manual: "已留待核对"
         case .reversed: "原关联已解除"
+        case .imageCheck: "凭证信息需要核对"
+        case .imageLimit: "超出本次自动入账额度"
+        case .imageAccount: "该账户未获本次入账授权"
         }
     }
 }

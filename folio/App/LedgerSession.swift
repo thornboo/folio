@@ -125,6 +125,16 @@ final class LedgerSession {
         return preview
     }
 
+    func previewReceipts(_ batch: ReceiptBatch) async throws -> ReceiptPlan {
+        guard let store, try currentRuleScope() == batch.scope else { throw ImportError.stale }
+        let time = ruleClock.read()
+        guard time.reliable else { throw ImportError.stale }
+        let plan = try await store.queue.read { db in try batch.plan(in: db, now: time.seconds) }
+        try Task.checkCancellation()
+        guard try currentRuleScope() == batch.scope, batch.valid else { throw ImportError.stale }
+        return plan
+    }
+
     func ruleBook() async throws -> RuleBook {
         guard let store, case .ready(let snapshot) = state else { throw AgentFailure.stale }
         let scope = try currentRuleScope()
