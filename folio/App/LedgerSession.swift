@@ -23,6 +23,7 @@ final class LedgerSession {
     @ObservationIgnored var agentApproval: AgentApproval?
     @ObservationIgnored var ruleSessionID = UUID()
     @ObservationIgnored var rulePermit: RulePermit?
+    @ObservationIgnored weak var postingPermit: RulePermit?
     @ObservationIgnored var ruleClock = RuleClock()
     private let file: URL
     private let practice: AgentDemo?
@@ -261,6 +262,17 @@ final class LedgerSession {
             workspace = try AgentWorkspace.current(beside: file, existing: current.imports.batches)
         }
         guard let workspace else { throw AgentFailure.invalidCheckpoint }
+        return workspace
+    }
+
+    /// Stopping a rule must stay possible during a long import. Use the
+    /// already-bound device directory only, without starting a second write.
+    func postingWorkspaceToStop(binding: UUID) throws -> AgentWorkspace {
+        guard acceptsShares, case .ready(let snapshot) = state, let workspace,
+            workspace.binding == binding, UIApplication.shared.isProtectedDataAvailable,
+            !preferences.bool(forKey: "maskAmounts"),
+            try AgentWorkspace.current(beside: file, existing: snapshot.imports.batches) == workspace
+        else { throw ImportError.stale }
         return workspace
     }
 

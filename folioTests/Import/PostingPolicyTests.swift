@@ -22,7 +22,12 @@ import Testing
         let rule = try #require(loaded.rules.first)
         #expect(rule.expires == nil && loaded.status(rule) == .active)
         #expect(!rule.accepts(received: rule.granted, photos: true, now: rule.granted + 3))
-        try await other.pausePosting(rule, in: loaded)
+        // Revoking a grant remains available while the ledger is busy.
+        try await other.withRulePermission(loaded.scope) { store, permit in
+            other.postingPermit = permit
+            try await other.pausePosting(rule, in: loaded)
+            #expect(throws: AgentFailure.self) { try permit.consume(on: store.queue) }
+        }
         let paused = try await other.postingBook()
         #expect(paused.status(try #require(paused.rules.first)) == .paused)
         try await other.enablePosting(draft, in: paused)

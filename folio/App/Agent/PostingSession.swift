@@ -34,6 +34,8 @@ extension LedgerSession {
         var handled = [ShareFile]()
         do {
             try await withRulePermission(scope) { store, permit in
+                postingPermit = permit
+                defer { if postingPermit === permit { postingPermit = nil } }
                 handled = try await store.queue.write { db in
                     try delivery.commit(db, permit: permit, queue: store.queue, expected: policy, workspace: workspace)
                 }
@@ -43,10 +45,9 @@ extension LedgerSession {
     }
 
     private func stopPosting(_ rule: StandingRule?, in book: PostingBook) throws {
-        guard acceptsShares, case .ready(let snapshot) = state else { throw ImportError.stale }
-        let workspace = try reviewWorkspace(for: snapshot.revision)
-        guard workspace.binding == book.scope.binding else { throw ImportError.stale }
+        let workspace = try postingWorkspaceToStop(binding: book.scope.binding)
         let current = try PostingPolicy.read(in: workspace)
+        postingPermit?.invalidate()
         try current.pause(rule, now: ruleClock.read().seconds, in: workspace)
         inbox.refresh()
     }
