@@ -173,15 +173,14 @@ private struct StatementRow {
         let identifier = value(["交易订单号", "交易单号", "交易号", "交易流水号", "流水号", "银行流水号", "交易序号"])
         let external = StatementValues.externalID(identifier)
         let (kind, reason) = classify(trade: trade, party: party, item: item, status: status, flow: direction)
-        let fields = [
-            header.source.rawValue, scope, kind.rawValue, external ?? file + "#" + String(number),
-            direction?.rawValue ?? "", String(fen), String(Int64(stamp.time.timeIntervalSince1970)),
-            String(stamp.dayOnly),
-            merchant, method, reason?.rawValue ?? "",
-        ]
+        let id = StatementValues.eventID(
+            source: header.source, scope: scope, kind: kind, reference: external ?? file + "#" + String(number),
+            direction: direction, fen: fen, date: stamp.time, dayOnly: stamp.dayOnly, merchant: merchant,
+            method: method,
+            reason: reason)
         let category = StatementValues.suggestedCategory(for: kind, text: trade + " " + merchant + " " + item)
         return StatementLine(
-            id: StatementValues.digest(fields), row: number, kind: kind, direction: direction, amountFen: fen,
+            id: id, row: number, kind: kind, direction: direction, amountFen: fen,
             date: stamp.time, dateOnly: stamp.dayOnly, merchant: merchant.isEmpty ? header.source.name : merchant,
             method: method.isEmpty ? "未注明方式" : method, category: category, externalID: external, reason: reason,
             identifiedMerchant: !party.isEmpty && merchant.utf8.elementsEqual(value(StatementHeader.parties).utf8),

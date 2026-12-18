@@ -14,6 +14,19 @@ enum StatementValues {
         hash(Data(fields.map { "\($0.utf8.count):\($0)" }.joined().utf8))
     }
 
+    /// Exports and images with the same platform reference must identify the same
+    /// event. A file digest or image digest only deduplicates that input.
+    static func eventID(
+        source: StatementSource, scope: String, kind: EvidenceKind, reference: String,
+        direction: StatementLine.Direction?, fen: Int64, date: Date, dayOnly: Bool, merchant: String,
+        method: String, reason: ImportReason?
+    ) -> String {
+        digest([
+            source.rawValue, scope, kind.rawValue, reference, direction?.rawValue ?? "", String(fen),
+            String(Int64(date.timeIntervalSince1970)), String(dayOnly), merchant, method, reason?.rawValue ?? "",
+        ])
+    }
+
     static func externalID(_ value: String) -> String? {
         var id = value
         if id.hasPrefix("=\""), id.hasSuffix("\""), id.count > 3 {

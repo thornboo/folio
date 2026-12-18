@@ -20,75 +20,86 @@ extension LedgerStore {
                 }
                 return requestID.uuidString
             }
-            let current = try ImportQueries.preview(db, document: preview.document, options: preview.options)
-            guard current.items == preview.items, current.accounts == preview.accounts else { throw ImportError.stale }
-            guard current.importCount > 0 else { throw ImportError.noChanges }
-            let rules = try ImportRulePlan(
-                db, queue: queue, requestID: requestID, current: current, shown: preview, permit: permit)
-            let batch = rules.batch
-            // One timestamp for the batch, its evidence and any rule receipts, even when queued.
-            try db.execute(
-                sql: "INSERT INTO operations(id,actor,action,created_at) VALUES (?,'user','import',?)",
-                arguments: [batch.id, batch.seconds])
-            try db.execute(
-                sql: """
-                    INSERT INTO import_batches(id,operation_id,provider,payload_hash,duplicate_count,skipped_count)
-                    VALUES (?,?,?,?,?,?)
-                    """,
-                arguments: [
-                    batch.id, batch.id, current.document.source.rawValue, payload, current.duplicates, current.skipped,
-                ])
-            try ImportPostings.validate(db) { postings in
-                var seen: Set<String> = []
-                for item in current.items where item.decision != .excluded {
-                    let line = item.line
-                    guard seen.insert(line.id).inserted else { continue }
-                    let disposition: String
-                    var posted: String?
-                    switch item.decision {
-                    case .excluded: continue
-                    case .duplicate: disposition = "duplicate"
-                    case .review(let reason):
-                        try batch.storeEvidence(db, item: item, document: current.document, reason: reason)
-                        disposition = reason == .conflict ? "conflict" : "added"
-                    case .match(let id):
-                        try batch.storeEvidence(db, item: item, document: current.document, reason: nil)
-                        try batch.linkSource(db, eventID: line.id, transactionID: id, batch: batch.id, created: false)
-                        disposition = "matched"
-                    case .post:
-                        guard let kind = line.kind.ordinary, let account = item.accountID else {
-                            throw ImportError.invalidChoice
-                        }
-                        let command = try LedgerCommand(UUID(), date: line.date)
-                        let draft = EntryDraft(
-                            kind: kind, amountFen: line.amountFen, accountID: account,
-                            channel: current.document.source.name, memo: line.merchant, category: item.category)
-                        let explicit = current.options.categories[line.row] != nil
-                        try Self.postEntry(
-                            db, command: command, input: draft, batch: postings, historical: item.historical,
-                            categoryInput: explicit ? .explicitChoice : .importHint)
-                        if explicit || item.category != line.category {
-                            // Keep the file's original label even when the preview selected a different one.
-                            try command.log(
-                                db, entity: "source_events", key: line.id,
-                                field: explicit ? "chosen_category" : "suggested_category",
-                                old: line.category, new: item.category)
-                        }
-                        try batch.storeEvidence(db, item: item, document: current.document, reason: nil)
-                        try command.linkSource(
-                            db, eventID: line.id, transactionID: command.id, batch: batch.id, created: true)
-                        posted = command.id
-                        disposition = "added"
-                    }
-                    try db.execute(
-                        sql: "INSERT INTO batch_events(batch_id,event_id,disposition) VALUES (?,?,?)",
-                        arguments: [batch.id, line.id, disposition])
-                    if let posted { try rules.classify(db, item: item, transaction: posted) }
-                }
-            }
-            try permit?.finish(started: batch.seconds, expires: rules.expires)
-            return batch.id
+            let grant = try permit?.claimImport(on: queue)
+            let rules = try Self.writeImport(db, preview: preview, requestID: requestID, grant: grant)
+            try permit?.finish(started: rules.batch.seconds, expires: rules.expires)
+            return rules.batch.id
         }
+    }
+
+    /// Recheck every posting while holding the transaction. The caller owns the
+    /// outer transaction so a mixed-platform photo selection can roll back as one.
+    static func writeImport(
+        _ db: Database, preview: ImportPreview, requestID: UUID, grant: RulePermit.ImportGrant?
+    ) throws -> ImportRulePlan {
+        let payload = preview.fingerprint
+        let current = try ImportQueries.preview(db, document: preview.document, options: preview.options)
+        guard current.items == preview.items, current.accounts == preview.accounts else { throw ImportError.stale }
+        guard current.importCount > 0 else { throw ImportError.noChanges }
+        let rules = try ImportRulePlan(
+            db, requestID: requestID, current: current, shown: preview, grant: grant)
+        let batch = rules.batch
+        // One timestamp for the batch, its evidence and any rule receipts, even when queued.
+        try db.execute(
+            sql: "INSERT INTO operations(id,actor,action,created_at) VALUES (?,'user','import',?)",
+            arguments: [batch.id, batch.seconds])
+        try db.execute(
+            sql: """
+                INSERT INTO import_batches(id,operation_id,provider,payload_hash,duplicate_count,skipped_count)
+                VALUES (?,?,?,?,?,?)
+                """,
+            arguments: [
+                batch.id, batch.id, current.document.source.rawValue, payload, current.duplicates, current.skipped,
+            ])
+        try ImportPostings.validate(db) { postings in
+            var seen: Set<String> = []
+            for item in current.items where item.decision != .excluded {
+                let line = item.line
+                guard seen.insert(line.id).inserted else { continue }
+                let disposition: String
+                var posted: String?
+                switch item.decision {
+                case .excluded: continue
+                case .duplicate: disposition = "duplicate"
+                case .review(let reason):
+                    try batch.storeEvidence(db, item: item, document: current.document, reason: reason)
+                    disposition = reason == .conflict ? "conflict" : "added"
+                case .match(let id):
+                    try batch.storeEvidence(db, item: item, document: current.document, reason: nil)
+                    try batch.linkSource(db, eventID: line.id, transactionID: id, batch: batch.id, created: false)
+                    disposition = "matched"
+                case .post:
+                    guard let kind = line.kind.ordinary, let account = item.accountID else {
+                        throw ImportError.invalidChoice
+                    }
+                    let command = try LedgerCommand(UUID(), date: line.date)
+                    let draft = EntryDraft(
+                        kind: kind, amountFen: line.amountFen, accountID: account,
+                        channel: current.document.source.name, memo: line.merchant, category: item.category)
+                    let explicit = current.options.categories[line.row] != nil
+                    try Self.postEntry(
+                        db, command: command, input: draft, batch: postings, historical: item.historical,
+                        categoryInput: explicit ? .explicitChoice : .importHint)
+                    if explicit || item.category != line.category {
+                        // Keep the file's original label even when the preview selected a different one.
+                        try command.log(
+                            db, entity: "source_events", key: line.id,
+                            field: explicit ? "chosen_category" : "suggested_category",
+                            old: line.category, new: item.category)
+                    }
+                    try batch.storeEvidence(db, item: item, document: current.document, reason: nil)
+                    try command.linkSource(
+                        db, eventID: line.id, transactionID: command.id, batch: batch.id, created: true)
+                    posted = command.id
+                    disposition = "added"
+                }
+                try db.execute(
+                    sql: "INSERT INTO batch_events(batch_id,event_id,disposition) VALUES (?,?,?)",
+                    arguments: [batch.id, line.id, disposition])
+                if let posted { try rules.classify(db, item: item, transaction: posted) }
+            }
+        }
+        return rules
     }
 }
 

@@ -47,6 +47,22 @@ final class RulePermit: @unchecked Sendable {
 
     func invalidate() { lock.withLock { state = .invalid } }
 
+    /// A single foreground approval can cover several provider groups in one
+    /// database write. Its clock and scope stay fixed across those groups.
+    struct ImportGrant {
+        let scope: RuleScope
+        let now: Int64
+
+        fileprivate init(scope: RuleScope, now: Int64) {
+            self.scope = scope
+            self.now = now
+        }
+    }
+
+    func claimImport(on target: DatabaseQueue) throws -> ImportGrant {
+        try ImportGrant(scope: scope, now: consume(on: target))
+    }
+
     func consume(on target: DatabaseQueue, stopping: Bool = false) throws -> Int64 {
         try lock.withLock {
             guard state == .ready, queue == ObjectIdentifier(target), .now < deadline, !Task.isCancelled else {

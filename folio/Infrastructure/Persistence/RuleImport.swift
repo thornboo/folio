@@ -54,14 +54,14 @@ struct ImportRulePlan {
     private let matches: [Int: ImportRuleNotice]
 
     init(
-        _ db: Database, queue: DatabaseQueue, requestID: UUID, current: ImportPreview, shown: ImportPreview,
-        permit: RulePermit?
+        _ db: Database, requestID: UUID, current: ImportPreview, shown: ImportPreview,
+        grant: RulePermit.ImportGrant?
     ) throws {
-        if let permit {
-            guard shown.ruleScope == permit.scope, shown.automaticCount > 0 else { throw ImportError.stale }
-            let now = try permit.consume(on: queue)
+        if let grant {
+            guard shown.ruleScope == grant.scope, shown.automaticCount > 0 else { throw ImportError.stale }
+            let now = grant.now
             let registry = try RuleRegistry(db, now: now)
-            let notices = try registry.notices(for: current, binding: permit.scope.binding, in: db)
+            let notices = try registry.notices(for: current, binding: grant.scope.binding, in: db)
             guard notices == shown.ruleNotices else { throw ImportError.stale }
             matches = notices.filter { $0.value.applies }
             let grants = Set(matches.values.map(\.grantID))
