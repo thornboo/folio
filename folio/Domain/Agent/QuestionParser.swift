@@ -25,15 +25,29 @@ enum QuestionParser {
         let dates = try periods(&terms, today: today)
         let wording = terms
         let perDay = terms.take(["平均每天", "平均一天", "每天平均", "每一天", "日均", "每天", "一天"])
-        let perEntry = terms.take(["平均每笔", "每笔平均", "每笔", "笔均", "单笔平均", "平均一笔"])
+        let perEntry = terms.take(["平均每笔", "每笔平均", "笔均", "单笔平均", "平均一笔"])
         let single = terms.has("单笔", "一笔", "哪笔")
         let gap = terms.has("缺口", "差多少钱", "够不够用", "够不够花", "够用", "够花", "撑到")
         let remaining = terms.has("还差", "差多少")
-        let needsPayment = terms.has("要还", "需还", "该还", "应还", "还款日", "什么时候还")
+        let needsPayment = terms.has("要还", "需还", "该还", "应还", "还款日", "什么时候还", "哪天还")
         let wage = terms.has("工资收入", "发了多少工资", "工资多少", "工资有多少", "工资一共")
+        let paydayDistance = terms.has("还有几天", "还有多少天", "还剩几天", "还剩多少天")
         let payday = terms.take([
-            "下次发工资之前", "下次发工资前", "发工资之前", "发工资前", "下次发薪前", "下个发薪日", "发薪之前", "发薪前", "发薪日", "发薪", "工资到账前",
+            "下次发工资之前", "下次发工资前", "发工资之前", "发工资前", "下次发薪前", "下个发薪日", "下次发薪日", "下次发薪", "发薪之前", "发薪前", "发薪日", "发薪",
+            "工资到账前",
         ])
+        let asksDays = paydayDistance && (payday || terms.take(["下次发工资", "发工资"]))
+        if asksDays { terms.take(["还有几天", "还有多少天", "还剩几天", "还剩多少天", "距离", "离"]) }
+        let buying =
+            wish != nil && terms.has("买")
+            && terms.has(
+                "还剩", "能花", "买得起", "能买", "能买吗", "能不能买", "如果", "现在买", "买完", "买后", "买了以后", "影响", "假如", "可支配")
+        if buying {
+            terms.take([
+                "如果", "假如", "会不会影响", "影响", "下次还款", "现在就买", "购买", "买了以后", "买得起", "能不能买", "能买", "买了", "买完", "买后", "买",
+                "以后", "后", "还能花", "能花", "可支配金额", "可支配", "还剩",
+            ])
+        }
         let available = terms.take([
             "可支配金额", "可支配", "每天可以花", "还能花", "可以花", "能花", "可花", "能用", "可用", "够不够用", "够不够花", "够花", "够用", "能撑", "资金缺口",
             "缺口",
@@ -45,7 +59,8 @@ enum QuestionParser {
             terms.take(["现金余额", "现金总额", "手头现金", "手上现金", "账户余额", "余额", "手头", "手上", "账上", "卡里", "账户里"])
             || (asksCash && wish == nil && saving == nil)
         let due = terms.take([
-            "待付账单", "待付款", "待付", "到期", "要交", "应付", "要付", "要还", "该还", "应还", "需还", "还款日", "什么时候还", "逾期", "待缴", "应缴",
+            "待付账单", "待付款", "待付", "到期", "要交", "应付", "要付", "要还", "该还", "应还", "需还", "还款日", "什么时候还款", "什么时候还", "哪天还款",
+            "哪天还", "逾期", "待缴", "应缴",
             "还要付",
         ])
         let debt = terms.take(["信用欠款", "负债", "欠款", "欠了", "欠", "未还", "没还", "债务", "已出账", "未出账"])
@@ -76,7 +91,7 @@ enum QuestionParser {
             if wishes { return .wishes }
             if debt || needsPayment || (credit && (due || balance)) { return .debt }
             if due { return .due }
-            if available || payday { return .available }
+            if available || payday || asksDays { return .available }
             if balance { return .balance }
             if refunds { return .refunds }
             if transfers { return .transfers }
@@ -92,7 +107,7 @@ enum QuestionParser {
 
         let matched = [
             pending, wish != nil || (wishes && saving == nil && !savings), saving != nil || (savings && wish == nil),
-            due || debt, available || (payday && !due && !debt),
+            due || debt, available || asksDays || (payday && !due && !debt && !buying),
             balance && !available && !payday && !debt && !due,
         ]
         let flows = [
@@ -104,8 +119,12 @@ enum QuestionParser {
         else { throw QuestionClarification("这里有几个不同的问题，请先选一个，比如「本月收支」或「本月还款」。") }
 
         if largest { terms.take(["哪一笔", "哪笔", "一笔", "最多", "最高"]) }
-        if merchants || wording.has("哪类", "哪一类", "哪个分类", "哪个类别", "花在", "花哪") { terms.take(["最多", "最高"]) }
-        if due || debt { terms.take(["下一笔", "下笔", "下次", "下一次", "下一张", "本期", "下回"]) }
+        if merchants || filter.byChannel != nil || wording.has("分类", "哪类", "哪一类", "哪个类别", "花在", "花哪") {
+            terms.take(["最多", "最高"])
+        }
+        if due || debt { terms.take(["下一笔", "下笔", "下次", "下一次", "下一张", "本期", "下回", "哪天"]) }
+        if wish != nil || saving != nil { terms.take(["距离目标", "离目标", "距目标"]) }
+        if filter.minFen != nil || filter.maxFen != nil { terms.take(["每笔"]) }
         let keyword = try remainingKeyword(&terms, in: snapshot)
         if let keyword {
             guard filter.keyword == nil else { throw QuestionClarification("一次只查一个商户或备注关键词。") }
@@ -131,7 +150,10 @@ enum QuestionParser {
             filter.inherit(
                 from: prior.filter,
                 includingCategory: prior.intent == intent || (prior.intent != .income && intent != .income))
-            if clearChannel { filter.channel = nil }
+            if clearChannel {
+                filter.channel = nil
+                filter.byChannel = nil
+            }
             if clearCategory { filter.category = nil }
             if clearAccount {
                 filter.accountID = nil
@@ -168,19 +190,25 @@ enum QuestionParser {
                 query.comparison = baseline
             }
         } else {
-            let isToday = dates.current.map { $0.start == today && $0.end == today } ?? false
             let isMonth = ["本月", "这个月", "这月"].contains(dates.current?.label ?? "")
-            let monthly = isMonth && intent == .savings
+            let isToday = dates.current?.isSingleDay(today) == true
+            let monthly = isMonth && (intent == .savings || intent == .due || (intent == .debt && due))
             guard !dates.compare, !dates.recent, dates.current == nil || isToday || monthly else {
                 throw QuestionClarification("这项数据只反映当前账本。查历史时，可以问「上月支出」或「上月已还款」。")
             }
             if intent == .available && gap && !perDay { query.measure = .gap }
+            if intent == .available && asksDays && !perDay { query.measure = .daysToPayday }
             if intent == .savings && monthly { query.measure = .monthlySaved }
             if remaining && (intent == .wishes || intent == .savings) { query.measure = .remaining }
+            if buying {
+                guard !perDay, !perEntry, !remaining else { throw unknown }
+                query.measure = .afterPurchase
+            }
             if intent == .due || intent == .debt {
                 let scopes: [(Bool, QuestionMeasure)] = [
+                    (monthly, .dueThisMonth),
                     (isToday && (due || needsPayment), .todayDue),
-                    (wording.has("下次", "下笔", "下一次", "下一笔", "还款日", "什么时候还", "下一张"), .nextDue),
+                    (wording.has("下次", "下笔", "下一次", "下一笔", "还款日", "什么时候还", "哪天还", "下一张"), .nextDue),
                     (wording.has("逾期"), .overdue),
                     (wording.has("已出账"), .billed),
                     (wording.has("未出账"), .unbilled),
@@ -245,7 +273,7 @@ enum QuestionParser {
         terms.take([
             "帮我看一下", "帮我看看", "能不能告诉我", "告诉我", "我想知道", "我想查", "帮我查", "帮我算",
             "请问", "麻烦", "查一下", "看一下", "算一下", "看看", "查查", "查一查", "看一看", "统计一下", "统计",
-            "一共", "总共", "总计", "合计", "加起来", "分别", "多少次", "多少钱", "多少笔", "多少", "几笔", "几次",
+            "一共", "总共", "总计", "合计", "加起来", "分别", "多少次", "多少钱", "多少笔", "多少", "几笔", "几次", "到底", "是啥",
             "有哪些", "哪些", "怎么样", "如何", "是什么", "什么时候", "怎么回事", "在哪里", "哪里", "哪儿",
             "买了什么", "买什么", "在哪", "哪了", "怎么", "用途", "构成", "分布", "去向", "大头", "排行", "排名",
             "哪一类", "哪个分类", "哪个类别", "哪类", "什么", "多了", "少了", "变多", "变少", "多吗", "涨了",
@@ -257,7 +285,7 @@ enum QuestionParser {
             "还有", "还剩", "剩下", "剩余", "差了", "只有", "所有", "全部", "有没有", "是不是", "是否",
         ])
         let punctuation = CharacterSet(charactersIn: "。，、？！?.,!～~？：:；;")
-        let filler = CharacterSet(charactersIn: "那我请想看查算下从到在用走去买付钱有是了的吗呢啊呀吧共里上都和还多整给")
+        let filler = CharacterSet(charactersIn: "那我请想看查算下从到在用走去买付钱有是了的吗呢啊呀吧共里上都和还多整给喝跟与")
         let word = terms.text.trimmingCharacters(in: punctuation.union(filler))
         guard !word.isEmpty else { return nil }
         guard word.count >= 2,
@@ -280,7 +308,10 @@ extension QuestionFilter {
             accountID = previous.accountID
             accountKind = previous.accountKind
         }
-        channel = channel ?? previous.channel
+        if channel == nil && byChannel == nil {
+            channel = previous.channel
+            byChannel = previous.byChannel
+        }
         if includingCategory {
             category = category ?? previous.category
             keyword = keyword ?? previous.keyword

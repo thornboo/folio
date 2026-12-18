@@ -20,12 +20,21 @@ enum QuestionPlan {
             switch query.intent {
             case .balance where measure == .total: return try balance(filter, in: snapshot)
             case .available where [.total, .daily, .gap].contains(measure): return try available(snapshot.plan, measure)
-            case .due where [.total, .todayDue, .nextDue, .overdue].contains(measure):
+            case .available where measure == .daysToPayday:
+                let window = snapshot.plan.window
+                guard window.usesPayday else {
+                    return QuestionAnswer(
+                        title: "尚无下次发薪日", summary: "资金计划目前按未来 \(window.days) 天滚动计算，无法推算发薪日期。", destination: .plan)
+                }
+                return QuestionAnswer(
+                    title: "距离下次发薪还有 \(window.days) 天", summary: "按资金计划，下次发薪日是 \(window.endExclusive)。",
+                    note: "从 \(window.today) 算起，含今天，不含发薪当天。", destination: .plan)
+            case .due where [.total, .todayDue, .nextDue, .overdue, .dueThisMonth].contains(measure):
                 return try due(snapshot.plan, measure)
             case .debt: return try debt(filter, measure, in: snapshot)
             case .savings where [.total, .monthlySaved, .remaining].contains(measure):
                 return try savings(query.savingsID, measure, in: snapshot)
-            case .wishes where measure == .total || measure == .remaining:
+            case .wishes where [.total, .remaining, .afterPurchase].contains(measure):
                 return try wishes(query.wishID, measure, in: snapshot)
             case .pending where measure == .total: return pending(snapshot)
             default: throw QuestionClarification("暂不支持这种查询方式，请指定要查看的余额、欠款或资金计划。")
@@ -85,7 +94,7 @@ enum QuestionPlan {
 
     private static func horizon(_ window: PlanningWindow) -> String {
         if window.usesPayday { return "从 \(window.today) 到 \(window.endExclusive) 发薪前，共 \(window.days) 天" }
-        return "从 \(window.today) 起的 \(window.days) 天"
+        return "未设置有效发薪日，按 \(window.today) 起的 \(window.days) 天计算"
     }
 
     private static func available(_ plan: CashPlan, _ measure: QuestionMeasure) throws -> QuestionAnswer {
@@ -160,6 +169,10 @@ enum QuestionPlan {
             title = "今天到期"
             period = today
             selected = items.filter { $0.day == today }
+        case .dueThisMonth:
+            title = "本月到期未付"
+            period = "\(today.prefix(7))，含本月内已到期的未付款"
+            selected = items.filter { $0.day.prefix(7) == today.prefix(7) }
         case .nextDue:
             title = "下次到期"
             guard let next = items.lazy.map(\.day).filter({ $0 >= today }).min() else {
@@ -307,7 +320,7 @@ enum QuestionPlan {
     ) throws -> QuestionAnswer {
         let today = snapshot.plan.window.today
         guard let id else {
-            guard measure != .remaining else { throw QuestionClarification("请指定要查询的心愿名称。") }
+            guard measure == .total else { throw QuestionClarification("请指定要查询的心愿名称。") }
             let open = snapshot.wishes.filter { $0.status.isOpen }.sorted(by: Wish.ordered)
             let total = try open.reduce(Int64.zero) { try sumFen($0, $1.reservedFen) }
             let limit = open.count > 5 ? "明细按优先级列前 5 个。" : ""
@@ -321,7 +334,7 @@ enum QuestionPlan {
         }
         let price = Row("目标价", Yuan.format(wish.draft.targetFen))
         guard wish.status.isOpen, wish.purchaseID == nil else {
-            guard measure != .remaining else { throw QuestionClarification("请指定一个尚未完成的心愿。") }
+            guard measure == .total else { throw QuestionClarification("请指定一个尚未完成的心愿。") }
             let status = wish.status == .cancelled ? "已取消" : "已完成"
             return QuestionAnswer(
                 title: wish.draft.name, summary: "截至 \(today)，这个心愿\(status)。", rows: [price], destination: .wish(id))
@@ -334,10 +347,31 @@ enum QuestionPlan {
             amountFen: remaining ? wish.remainingFen : wish.reservedFen, summary: "截至 \(today) 的心愿预留。",
             rows: [price, progress], destination: .wish(id))
         guard let impact = try? WishImpact(wish: wish, in: snapshot) else {
+            if measure == .afterPurchase {
+                throw QuestionClarification("暂时无法试算，请先核对现金余额和资金计划。")
+            }
             answer.note = "暂时无法试算，请先核对现金余额和资金计划。"
             return answer
         }
-        answer.rows.append(Row("买后可支配", Yuan.format(impact.after.discretionaryFen)))
+        if measure == .afterPurchase {
+            answer.title = "\(wish.draft.name) · 买后可支配"
+            answer.amountFen = impact.after.discretionaryFen
+            answer.summary = horizon(impact.after.window) + "。"
+            answer.rows = [
+                price, Row("抵扣心愿预留", Yuan.format(impact.appliedFen)),
+                Row("买前可支配", Yuan.format(impact.before.discretionaryFen)),
+                Row("买后日均可用", Yuan.format(impact.after.dailyFen)),
+            ]
+            if let day = impact.after.firstCashGapDay {
+                answer.insight = "买入后，预计从 \(day) 起现金不足，本期现金缺口为 \(Yuan.format(impact.after.cashGapFen))。"
+            } else if let day = impact.after.firstBudgetGapDay {
+                answer.insight = "买入后，预计从 \(day) 起预算不足，本期预算缺口为 \(Yuan.format(impact.after.budgetGapFen))。"
+            } else {
+                answer.insight = "按已录入的本期计划，买后未发现新的资金缺口。"
+            }
+        } else {
+            answer.rows.append(Row("买后可支配", Yuan.format(impact.after.discretionaryFen)))
+        }
         if impact.additionalCashGapFen > 0 {
             answer.rows.append(Row("新增现金缺口", Yuan.format(impact.additionalCashGapFen)))
         }

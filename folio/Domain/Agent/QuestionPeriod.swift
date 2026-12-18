@@ -8,6 +8,10 @@ struct QuestionPeriod: Sendable, Equatable {
     let label: String
     private let unit: Calendar.Component?
 
+    func isSingleDay(_ day: String) -> Bool {
+        unit == nil && start == day && end == day
+    }
+
     init(start: String, end: String, label: String, unit: Calendar.Component? = nil) {
         self.start = start
         self.end = end

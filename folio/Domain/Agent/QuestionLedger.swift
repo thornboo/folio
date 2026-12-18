@@ -12,7 +12,7 @@ enum QuestionLedger {
             var answer = QuestionAnswer(
                 title: scope.measureName + query.intent.title, amountFen: current.amount,
                 summary: ([current.dates, current.count] + scope.labels).joined(separator: " · "),
-                note: scope.measureNote + scope.note)
+                note: scope.measureNote + scope.note, insight: current.insight)
             if let evidence = current.evidence { answer.evidence.append(evidence) }
             if let comparison = query.comparison {
                 guard comparison.start != period.start || comparison.end != period.end else {
@@ -25,11 +25,19 @@ enum QuestionLedger {
                     let (change, overflow) = amount.subtractingReportingOverflow(baseline)
                     guard !overflow else { throw SpendingPlan.Failure.amountOverflow }
                     let difference = (change > 0 ? "+" : "") + Yuan.format(change)
+                    let magnitude = Yuan.format(change).drop(while: { $0 == "−" })
+                    let trend = change > 0 ? "多" : "少"
+                    let verb = query.intent == .expenses || query.intent == .small ? "花" : ""
+                    answer.insight = change == 0 ? "和对比期持平。" : "本期\(scope.measureName)\(trend)\(verb)了 \(magnitude)。"
                     answer.rows.append(.init("\(scope.measureName)较对比期", change == 0 ? "持平" : difference))
                 }
                 if let evidence = prior.evidence { answer.evidence.append(evidence) }
             }
-            answer.rows += current.rows.prefix(5 - answer.rows.count)
+            let slots = 5 - answer.rows.count
+            answer.rows += current.rows.prefix(slots)
+            if current.rows.count > slots {
+                answer.note = (answer.note ?? "") + "明细仅列前 \(slots) 项，合计包含所有符合条件的流水。"
+            }
             return answer
         } catch is SpendingPlan.Failure {
             throw QuestionClarification("金额超出可计算范围，请缩短查询时段或增加筛选条件。")
@@ -86,6 +94,7 @@ enum QuestionLedger {
         let count: String
         let rows: [QuestionAnswer.Row]
         let ids: [String]
+        var insight: String?
 
         var evidence: QuestionAnswer.Evidence? {
             ids.isEmpty ? nil : .init(title: "\(dates) · \(ids.count) 笔", entryIDs: ids)
@@ -151,6 +160,13 @@ enum QuestionLedger {
                 else { throw QuestionClarification("请指定账本支持的支付渠道。") }
                 filter.channel = name
                 labels.append("渠道「\(name)」")
+            }
+            if let channels = filter.byChannel {
+                guard filter.channel == nil, [.expenses, .small, .income, .refunds].contains(query.intent),
+                    channels.count <= 5, Set(channels).count == channels.count,
+                    channels.allSatisfy({ ["支付宝", "微信支付", "云闪付", "银行", "现金"].contains($0) })
+                else { throw QuestionClarification("请按渠道查消费、收入或退款。") }
+                labels.append(channels.isEmpty ? "按支付渠道" : channels.joined(separator: "、"))
             }
             if let keyword = filter.keyword {
                 guard cleaned(keyword) != nil else { throw QuestionClarification("请输入商户名或备注关键词。") }
@@ -248,6 +264,7 @@ enum QuestionLedger {
             var unknown = 0
             var groups: [String: (amount: Int64, count: Int)] = [:]
             var largest: [QuestionAnswer.Row] = []
+            for channel in filter.byChannel ?? [] { groups[channel] = (0, 0) }
             for entry in snapshot.entries {
                 guard !entry.isReversed, days.contains(entry.businessDay), includes(entry.kind),
                     intent != .small || entry.amountFen <= limitFen, matches(entry, in: snapshot)
@@ -275,6 +292,10 @@ enum QuestionLedger {
 
                 let group: String
                 switch intent {
+                case _ where filter.byChannel != nil:
+                    let channel = paymentChannel(entry, in: snapshot) ?? "未注明渠道"
+                    if let channels = filter.byChannel, !channels.isEmpty, !channels.contains(channel) { continue }
+                    group = channel
                 case .merchants:
                     guard let name = merchant(for: entry, in: snapshot) else {
                         unknown += 1
@@ -317,24 +338,38 @@ enum QuestionLedger {
                     let b = groups[rhs]?.amount ?? 0
                     return a == b ? lhs < rhs : a > b
                 }
-            var rows = keys.prefix(5).map { name -> QuestionAnswer.Row in
+            var rows = keys.prefix(6).map { name -> QuestionAnswer.Row in
                 let item = groups[name, default: (0, 0)]
                 let suffix = measure == .total ? "" : "合计"
                 return .init("\(name)\(suffix) · \(item.count) 笔", Yuan.format(item.amount))
             }
             var amount: Int64? = intent == .summary ? income - total : total
+            var insight: String?
+            if !ids.isEmpty, intent == .summary {
+                insight = income == total ? "这段时间收支持平。" : (income > total ? "这段时间收入高于支出。" : "这段时间支出超过了收入。")
+            } else if let first = keys.first, let group = groups[first], measure == .total,
+                [.expenses, .small, .merchants].contains(intent)
+            {
+                if keys.count == 1 && ids.count > 1 {
+                    let average = try average(total, by: Int64(ids.count))
+                    insight = "这 \(ids.count) 笔平均每笔 \(Yuan.format(average))。"
+                } else if keys.count > 1 && group.amount > (groups[keys[1]]?.amount ?? 0) {
+                    insight = "「\(first)」的支出最多，共 \(Yuan.format(group.amount))。"
+                }
+            }
             if measure != .total {
                 if measure == .daily { count = "\(span + 1) 天 · \(count)" }
                 let divisor = Int64(measure == .daily ? span + 1 : ids.count)
                 rows.insert(.init("本期合计", Yuan.format(total)), at: 0)
-                amount = nil
-                if divisor > 0 {
-                    // Compare the remainder to the distance to the next fen without doubling it.
-                    let remainder = total % divisor
-                    amount = try sumFen(total / divisor, remainder >= divisor - remainder ? 1 : 0)
-                }
+                amount = divisor == 0 ? nil : try average(total, by: divisor)
             }
-            return Report(dates: dates, amount: amount, count: count, rows: rows, ids: ids)
+            return Report(dates: dates, amount: amount, count: count, rows: rows, ids: ids, insight: insight)
+        }
+
+        private func average(_ total: Int64, by divisor: Int64) throws -> Int64 {
+            // Compare the remainder to the distance to the next fen without doubling it.
+            let remainder = total % divisor
+            return try sumFen(total / divisor, remainder >= divisor - remainder ? 1 : 0)
         }
     }
 }

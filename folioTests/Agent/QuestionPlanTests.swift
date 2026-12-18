@@ -84,6 +84,9 @@ struct QuestionPlanTests {
             #expect(due.rows.contains { $0.label.contains("2025-01-03") && $0.value == Yuan.format(180_000) })
             #expect(try QuestionPlan.answer(.init(intent: .due, measure: .overdue), in: data).amountFen == 20_000)
             #expect(try QuestionPlan.answer(.init(intent: .due, measure: .todayDue), in: data).amountFen == 0)
+            let month = try await AgentCoordinator.answer("本月待付多少？", in: data)
+            #expect(month.query.measure == .dueThisMonth && month.answer.amountFen == 280_000)
+            #expect(month.answer.rows.count == 3)
             let next = try QuestionPlan.answer(.init(intent: .due, measure: .nextDue), in: data)
             #expect(next.amountFen == 180_000 && next.summary.contains("2025-01-03"))
             let daily = try QuestionPlan.answer(.init(intent: .available, measure: .daily), in: data)
@@ -235,11 +238,20 @@ struct QuestionPlanTests {
             #expect(!result.rows.contains { $0.label == "新增预算缺口" })
             let remaining = LedgerQuestion(intent: .wishes, wishID: id, measure: .remaining)
             #expect(try QuestionPlan.answer(remaining, in: data).amountFen == 0)
+            let purchase = try await AgentCoordinator.answer("如果现在买相机，还能花多少？", in: data)
+            #expect(purchase.answer.insight?.contains("2025-01-02") == true)
+            #expect(purchase.answer.rows.contains { $0.label == "新增现金缺口" && $0.value == Yuan.format(50_000) })
+            let days = try await AgentCoordinator.answer("还有几天发工资？", in: data)
+            #expect(days.answer.title.contains("尚无下次发薪日") && days.answer.amountFen == nil)
             let after = try await store.snapshot(on: start)
             #expect(after.entries.isEmpty && after.wishes == data.wishes && after.cashFen == 500_000)
             try await store.setWish(#require(after.wishes.first), status: .cancelled)
-            let closed = try QuestionPlan.answer(query, in: await store.snapshot(on: start))
+            let saved = try await store.snapshot(on: start)
+            let closed = try QuestionPlan.answer(query, in: saved)
             #expect(closed.amountFen == nil && closed.destination == .wish(id))
+            #expect(throws: QuestionClarification.self) {
+                _ = try QuestionPlan.answer(purchase.query, in: saved)
+            }
         }
     }
 

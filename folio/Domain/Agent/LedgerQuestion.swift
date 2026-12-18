@@ -40,6 +40,8 @@ struct QuestionFilter: Equatable, Sendable {
     var accountKind: AccountKind?
     var category: String?
     var channel: String?
+    /// nil keeps the usual grouping, an empty array requests every channel.
+    var byChannel: [String]?
     var keyword: String?
     /// Inclusive bounds on the amount actually counted, in fen.
     var minFen: Int64?
@@ -49,8 +51,8 @@ struct QuestionFilter: Equatable, Sendable {
 /// Only inferred locally. A date-qualified obligation or a daily figure cannot
 /// be replaced with the default full-period amount.
 enum QuestionMeasure: Equatable, Sendable {
-    case total, daily, perEntry, gap, todayDue, nextDue, overdue, billed, unbilled, dueThisWindow, monthlySaved,
-        remaining
+    case total, daily, perEntry, gap, todayDue, nextDue, overdue, billed, unbilled, dueThisWindow, dueThisMonth
+    case monthlySaved, remaining, afterPurchase, daysToPayday
 }
 
 struct LedgerQuestion: Equatable, Sendable {
@@ -95,6 +97,7 @@ struct QuestionAnswer: Sendable {
     var note: String?
     var evidence: [Evidence] = []
     var destination: Destination?
+    var insight: String?
 }
 
 struct QuestionClarification: LocalizedError, Sendable {

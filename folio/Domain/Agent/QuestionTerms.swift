@@ -35,6 +35,7 @@ struct QuestionTerms {
         for (phrase, operation) in [
             ("没有超过", "不超过"), ("没超过", "不超过"), ("不多于", "不超过"), ("没有分类", "未分类"), ("没分类", "未分类"),
             ("还没还", "未还"), ("已还款", "还款"), ("发薪日之前", "发薪前"),
+            ("总支出", "支出"), ("总收入", "收入"), ("总余额", "余额"), ("净赚了", "结余"),
         ] {
             text = text.replacingOccurrences(of: phrase, with: operation)
         }
@@ -124,7 +125,7 @@ struct QuestionTerms {
     }
 
     mutating func accounts(in snapshot: LedgerSnapshot, filter: inout QuestionFilter) throws {
-        let namedBalance = has("账户", "余额", "账上") || (has("有多少钱", "还有多少") && !has("消费", "支出", "花", "支付了"))
+        let namedBalance = has("账户", "余额", "账上") || (has("有多少钱", "还有多少", "还剩多少") && !has("消费", "支出", "花", "支付了"))
         // “支付宝” in a spending question denotes the payment channel, even
         // when the user has a wallet account with exactly the same name.
         let generic = ["信用卡", "银行卡", "银行", "钱包", "先用后付"]
@@ -159,9 +160,17 @@ struct QuestionTerms {
             ("微信支付", ["微信支付", "微信"]), ("支付宝", ["支付宝"]), ("云闪付", ["云闪付"]),
             ("银行", ["银行渠道", "银行支付"]), ("现金", ["现金支付", "用现金"]),
         ]
-        for (channel, words) in aliases where take(words) {
-            guard filter.channel == nil else { throw QuestionClarification("请一次查一个支付渠道。") }
-            filter.channel = channel
+        let breakdown = take(["按支付渠道", "按渠道", "按平台", "各支付渠道", "各个渠道", "各渠道", "各个平台", "各平台", "哪个平台", "哪个渠道"])
+        var selected: [String] = []
+        for (channel, words) in aliases where take(words) { selected.append(channel) }
+        if breakdown || selected.count > 1 {
+            guard !has("还是", "多于", "少于", "哪个多", "哪个少", "或者") else {
+                throw QuestionClarification("可以问「本月支付宝和微信分别花了多少」，再核对各渠道的支出。")
+            }
+            filter.byChannel = selected
+            if selected.count > 1 { take(["以及", "分别", "、"]) }
+        } else {
+            filter.channel = selected.first
         }
     }
 

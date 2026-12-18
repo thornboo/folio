@@ -4,11 +4,12 @@ import Testing
 
 struct QuestionSketchTests {
     @Test func ordinaryQuestionsUseAShortPublicVocabularyInCanonicalOrder() {
-        #expect(QuestionSketch("这个月钱都花哪了？")?.words == ["支出", "商户"])
+        #expect(QuestionSketch("这个月钱都花哪了？")?.words == ["支出"])
+        #expect(QuestionSketch("消费最多的是哪家店？")?.words == ["支出", "商户", "最多"])
         #expect(QuestionSketch("最近咖啡花了多少？")?.words == ["支出"])
         #expect(QuestionSketch("上个月收入多少？")?.words == ["收入"])
         #expect(QuestionSketch("发薪前每天还能花多少？")?.words == ["可支配"])
-        #expect(QuestionSketch("钱都去哪了")?.words == ["商户"])
+        #expect(QuestionSketch("钱都去哪了")?.words == ["支出"])
         #expect(QuestionSketch("每个月吃掉我多少钱")?.words == ["支出"])
         #expect(QuestionSketch("小额消费的支出算小额吗？")?.words == ["支出", "小额"])
         #expect(QuestionSketch("收到了多少退款？")?.words == ["收入", "退款"])
