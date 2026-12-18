@@ -164,6 +164,24 @@ final class LedgerSession {
         return plan
     }
 
+    func postingBook() async throws -> PostingBook {
+        guard acceptsShares, let store, case .ready(let snapshot) = state else { throw ImportError.stale }
+        let scope = try currentRuleScope()
+        let workspace = try reviewWorkspace(for: scope.revision)
+        let policy = try PostingPolicy.read(in: workspace)
+        let time = ruleClock.read()
+        let history = try await store.queue.read { db in try PostingHistory(db, now: time.seconds) }
+        try Task.checkCancellation()
+        guard try currentRuleScope() == scope, try PostingPolicy.read(in: workspace) == policy
+        else { throw ImportError.stale }
+        let familiar = FamiliarMerchants(
+            entries: snapshot.entries, evidence: snapshot.imports.linked.values.flatMap { $0 })
+        return PostingBook(
+            scope: scope, policy: policy, accounts: ImportAccount.choices(snapshot.accounts, snapshot.creditAccounts),
+            familiar: familiar, history: history, now: time.seconds,
+            trusted: time.reliable && time.seconds >= max(history.lastPosting, policy.changed))
+    }
+
     func ruleBook() async throws -> RuleBook {
         guard let store, case .ready(let snapshot) = state else { throw AgentFailure.stale }
         let scope = try currentRuleScope()

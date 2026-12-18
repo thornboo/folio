@@ -1,6 +1,6 @@
 import Foundation
 
-enum StatementSource: String, CaseIterable, Sendable {
+enum StatementSource: String, CaseIterable, Codable, Sendable {
     case alipay, wechat, unionPay, bank
 
     var name: String {
@@ -29,6 +29,7 @@ enum ImportReason: String, Sendable {
     case missingAccount, beforeOpening, future, uncertainDate, unclearStatus, missingID, conflict
     case candidate, transfer, repayment, refund, refundNotice, unclearFlow, overLimit, bill, manual, reversed
     case imageCheck, imageLimit, imageAccount
+    case postingMerchant, postingScope, postingDate, postingSingle, postingDaily, postingMonthly
 
     var title: String {
         switch self {
@@ -52,6 +53,12 @@ enum ImportReason: String, Sendable {
         case .imageCheck: "凭证信息需要核对"
         case .imageLimit: "超出本次自动入账额度"
         case .imageAccount: "该账户未获本次入账授权"
+        case .postingMerchant: "首次遇到该商户，请核对"
+        case .postingScope: "超出自动入账授权范围"
+        case .postingDate: "交易时间不在授权范围内"
+        case .postingSingle: "超出自动入账单笔上限"
+        case .postingDaily: "超出今日自动入账额度"
+        case .postingMonthly: "超出本月自动入账额度"
         }
     }
 }

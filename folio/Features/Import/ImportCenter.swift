@@ -9,6 +9,7 @@ struct ImportCenter: View {
     @State private var alias = ""
     @State private var showPicker = false
     @State private var showReceipts = false
+    @State private var showPostingRules = false
     @State private var reading: Task<Void, Never>?
     @State private var preview: ImportPreview?
     @State private var review: ImportEvidence?
@@ -74,7 +75,30 @@ struct ImportCenter: View {
         .navigationTitle("账单导入")
         .navigationBarTitleDisplayMode(.large)
         .scrollDismissesKeyboard(.interactively)
-        .toolbar { CreditVisibilityButton(hidden: $hidden).disabled(reading != nil || session.saving) }
+        .toolbar {
+            if session.acceptsShares {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("自动入账") { showPostingRules = true }
+                        .disabled(hidden || session.saving || reading != nil)
+                        .accessibilityIdentifier("imports.posting")
+                }
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                CreditVisibilityButton(hidden: $hidden).disabled(reading != nil || session.saving)
+            }
+        }
+        .sheet(isPresented: $showPostingRules) {
+            AmountVisibilityGate {
+                NavigationStack {
+                    PostingRulesView()
+                        .toolbar {
+                            ToolbarItem(placement: .confirmationAction) {
+                                Button("完成") { showPostingRules = false }.accessibilityIdentifier("posting.done")
+                            }
+                        }
+                }
+            }
+        }
         .disabled(reading != nil || session.saving)
         .fileImporter(isPresented: $showPicker, allowedContentTypes: Self.types) { result in
             switch result {
