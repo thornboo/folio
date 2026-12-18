@@ -35,6 +35,24 @@ private actor ReplayingModel: AgentModel {
 }
 
 struct AgentCoordinatorTests {
+    @Test func questionsOfferOnlyOneReadAndNeverReturnTheAnswerToTheModel() async throws {
+        let snapshot = try await AgentDemo.snapshot()
+        let spy = TraceModel()
+        let reply = try await AgentCoordinator.answer("最近30天的小额消费", in: snapshot, using: spy)
+        let call = try #require(await spy.calls.first)
+        #expect(await spy.calls == [call] && call.tool == .question)
+        #expect(await spy.observed == [.answered])
+        #expect(reply.answer.amountFen == 6000)
+        for bad in [AgentReply.finish, .request(call), .request(AgentCall(.proposeCategory, alias: call.alias))] {
+            await #expect(throws: AgentFailure.invalidRequest) {
+                try await AgentCoordinator.answer("本月支出", in: snapshot, using: BadModel(reply: bad))
+            }
+        }
+        await #expect(throws: AgentFailure.invalidRequest) {
+            try await AgentCoordinator.answer("本月支出", in: snapshot, using: ReplayingModel())
+        }
+    }
+
     @Test func financialRoundsOfferOnlyThreeOneUseReadCallsAndNoLedgerFacts() async throws {
         let snapshot = try await AgentDemo.snapshot()
         let spy = TraceModel()
