@@ -2,12 +2,15 @@
 
 从这些场景开始读。
 
+**[财务 Agent 第七阶段 7A](agent-questions.md)** 在「总览 → 问 folio」用中文查询实际账本，按日期、渠道、账户和分类追问，逐笔核对计算依据。默认本机运行，外部模型只能在逐次确认后帮助识别问题类型。
+
 **[财务 Agent 第六阶段](agent-finance.md)** 在「总览 → 财务分析」比较两期小额消费、预测发薪前的现金和预算缺口，试算心愿对后续付款的影响。预警在本机计算，外部排序需要单独授权。
 
 **[财务 Agent 第五阶段](agent-habits.md)** 可以从建议打开原账单、核对和撤销。可选的本机习惯学习会根据明确的分类选择推荐规则。用户确认后，[自动分类](agent-rules.md)才会对新导入的支出生效。可用[四份虚构账单](agent.md)和[练习账本](agent-actions.md)试用核对与撤销。联网和修改账本分别授权。
 
 | 想了解什么 | 对应设计 | 可运行的依据 |
 | --- | --- | --- |
+| 用中文查账、追问上个月和核对明细 | [问 folio](agent-questions.md) | [本机问答](../../folioTests/Agent/QuestionParserTests.swift) · [隐私与过期](../../folioTests/Agent/QuestionSessionTests.swift) · [界面流程](../../folioUITests/QuestionUITests.swift) |
 | 预测资金缺口、比较消费和试算心愿 | [财务分析与资金预警](agent-finance.md) | [本机分析](../../folioTests/Agent/FinancialAnalysisTests.swift) · [界面流程](../../folioUITests/FinanceUITests.swift) |
 | 从 AI 建议找到原流水，按手选习惯推荐分类规则 | [主动整理与分类习惯](agent-habits.md) | [建议对应的记录](../../folioTests/Agent/AgentFocusTests.swift) · [学习与撤回](../../folioTests/Agent/RuleSuggestionTests.swift) |
 | 如何限定商户、付款账户和月额度，撤销一次自动分类 | [自动分类](agent-rules.md) | [导入和撤销测试](../../folioTests/Agent/RuleSessionTests.swift) |

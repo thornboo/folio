@@ -41,6 +41,12 @@
 
 [财务提醒排序](../../folio/Domain/Agent/ModelPrompt.swift)需要另行授权。输入只有 `choices`，每项仅含本次随机 `id` 和 `signal`。类型固定为 `cashGap`、`payerGap`、`reserveGap`、`livingGap`、`spendingRise`、`repeatedSmall` 或 `wishGap`。没有金额、笔数、日期、原始账单或可执行工具。模型返回的 `picks` 只影响排序页，无法打开写操作。旧授权、账单整理预览、连接检查和虚构示例均不能用于发送这些数据。
 
+## 第七阶段 7A 的问答
+
+[本机查询](../../folio/App/Agent/QuestionSession.swift)每轮只提供一个带随机编号的 `ledger.question`。问题、日期、账户、交易和金额都由本机保管，模型只收到完成标记。伪造工具、重放编号或过早结束会丢弃整轮结果。
+
+[可选的问题识别](agent-questions.md)走另一条显式授权路径。输入只有 `words` 和 `choices`，选项只含 `id`、`intent`。外部服务只能返回 `picks` 中的一个本轮编号，不能给出时间范围、筛选条件、金额或工具调用。`unclear` 表示需要澄清。
+
 ## 后续的完整协议
 
 一轮整理有两条相互隔离的路径。**模型只能查询与提议**。App 从自己的账本生成卡片，处理用户确认或本地规则，签发内部命令。协议是 folio 自己的契约，不要求供应商直接理解账本或某一套 API。

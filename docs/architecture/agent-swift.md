@@ -37,6 +37,11 @@
 - [财务分析](../../folio/App/Agent/FinancialAnalysis.swift)独立于文件导入，绑定快照、业务日和单笔上限。退出前台或隐藏金额后清空，晚到的结果无法替换新的分析。
 - [现金预测](../../folio/Domain/Planning/CashForecast.swift)、[小额对比](../../folio/Domain/Agent/SmallSpendingAnalysis.swift)和[心愿影响](../../folio/Domain/Wishlist/WishImpact.swift)只读同一份账本。具体日期口径、试算示例和独立授权见[第六阶段说明](agent-finance.md)。
 
+## 已落地的第七阶段 7A
+
+- [问答入口](../../folio/Features/Agent/LedgerQuestionView.swift)持有独立的[只读会话](../../folio/App/Agent/QuestionSession.swift)。[日期解析](../../folio/Domain/Agent/QuestionPeriod.swift)和[问题解析](../../folio/Domain/Agent/QuestionParser.swift)保留明确条件，分别交给[流水汇总](../../folio/Domain/Agent/QuestionLedger.swift)和[计划查询](../../folio/Domain/Agent/QuestionPlan.swift)。
+- [问答说明](agent-questions.md)列出支持的问法和验证路径。原句只存在于当前页面，用户可单独授权外部服务识别关键词。当前会话没有持久化表或后台任务。
+
 ## 后续完整方案的文件职责
 
 | 建议位置 | 负责 | 不能做 |

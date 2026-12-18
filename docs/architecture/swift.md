@@ -42,6 +42,7 @@ folio/
 │   │   │   ├── FinancialAnalysis.swift
 │   │   │   ├── HabitSession.swift
 │   │   │   ├── ModelSession.swift
+│   │   │   ├── QuestionSession.swift
 │   │   │   └── RuleSession.swift
 │   │   ├── LedgerSession.swift
 │   │   └── FolioApp.swift
@@ -53,9 +54,16 @@ folio/
 │   │   │   ├── AgentModel.swift
 │   │   │   ├── AgentReadTools.swift
 │   │   │   ├── ClassificationRule.swift
+│   │   │   ├── LedgerQuestion.swift
 │   │   │   ├── ModelEndpoint.swift
 │   │   │   ├── ModelPreferences.swift
 │   │   │   ├── ModelPrompt.swift
+│   │   │   ├── QuestionLedger.swift
+│   │   │   ├── QuestionParser.swift
+│   │   │   ├── QuestionPeriod.swift
+│   │   │   ├── QuestionPlan.swift
+│   │   │   ├── QuestionSketch.swift
+│   │   │   ├── QuestionTerms.swift
 │   │   │   ├── RulePhrase.swift
 │   │   │   ├── RuleSuggestion.swift
 │   │   │   └── SmallSpendingAnalysis.swift
@@ -160,9 +168,13 @@ folio/
 │   │   │   ├── FinancialAnalysisView.swift
 │   │   │   ├── FinancialLabels.swift
 │   │   │   ├── HabitViews.swift
+│   │   │   ├── LedgerQuestionView.swift
 │   │   │   ├── ModelLabels.swift
 │   │   │   ├── ModelRequestView.swift
 │   │   │   ├── ModelResultView.swift
+│   │   │   ├── QuestionBubble.swift
+│   │   │   ├── QuestionEvidenceView.swift
+│   │   │   ├── QuestionPreviewView.swift
 │   │   │   ├── RuleConfirmation.swift
 │   │   │   ├── RuleEditor.swift
 │   │   │   └── SpendingComparisonView.swift
@@ -244,6 +256,12 @@ folio/
 │   │   ├── ModelSessionTests.swift
 │   │   ├── ModelTransportTests.swift
 │   │   ├── ModelVaultTests.swift
+│   │   ├── QuestionLedgerTests.swift
+│   │   ├── QuestionParserTests.swift
+│   │   ├── QuestionPeriodTests.swift
+│   │   ├── QuestionPlanTests.swift
+│   │   ├── QuestionSessionTests.swift
+│   │   ├── QuestionSketchTests.swift
 │   │   ├── RulePhraseTests.swift
 │   │   ├── RuleSchemaTests.swift
 │   │   ├── RuleSessionTests.swift
@@ -303,6 +321,7 @@ folio/
     ├── FolioUITests.swift
     ├── ImportUITests.swift
     ├── ModelUITests.swift
+    ├── QuestionUITests.swift
     ├── RuleUITests.swift
     ├── SavingsUITests.swift
     └── WishlistUITests.swift

@@ -386,6 +386,7 @@
 		52ED398FDB2329BF65D0CB1A /* WishAllocationStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WishAllocationStore.swift; sourceTree = "<group>"; };
 		5352EDAE261B8EE1B7D3D206 /* HabitViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HabitViews.swift; sourceTree = "<group>"; };
 		5692E31443C524801070B341 /* XLSXReaderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = XLSXReaderTests.swift; sourceTree = "<group>"; };
+		56CE1ED37110FDFEB078F454 /* agent-questions.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "agent-questions.md"; sourceTree = "<group>"; };
 		573EFC1C98D5825D744884F6 /* PlanningFlowTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlanningFlowTests.swift; sourceTree = "<group>"; };
 		5B1F6BFBB70A62B9D97B21B5 /* CreditStatements.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CreditStatements.swift; sourceTree = "<group>"; };
 		5C0829DBA41CD06ABEA89080 /* 007_agent_receipts.sql */ = {isa = PBXFileReference; path = 007_agent_receipts.sql; sourceTree = "<group>"; };
@@ -790,6 +791,7 @@
 				0B68BC85749A8E07F964C1D6 /* agent-finance.md */,
 				62C8AF39DA581B09AD0DF401 /* agent-habits.md */,
 				A56F23EC76BCD01DA5FDED09 /* agent-providers.md */,
+				56CE1ED37110FDFEB078F454 /* agent-questions.md */,
 				6FA6616EED968EDE769EAEAF /* agent-rules.md */,
 				1F41374FBA69B892CE55AA7F /* agent-storage.md */,
 				FF0CC1E16B83AA9B2FDB3E1C /* agent-swift.md */,
