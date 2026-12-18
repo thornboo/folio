@@ -18,12 +18,12 @@ enum QuestionParser {
         let clearAccount = terms.take(["所有账户", "全部账户", "不限账户"])
         let unfiltered = clearAll || clearCategory || clearChannel || clearAccount
         try terms.accounts(in: snapshot, filter: &filter)
-        let wish = try terms.entity(snapshot.wishes.map { ($0.draft.name, $0.id) })
-        let saving = try terms.entity(snapshot.savings.goals.map { ($0.draft.name, $0.id) })
+        let namedWish = try terms.entity(snapshot.wishes.map { ($0.draft.name, $0.id) })
+        let namedSaving = try terms.entity(snapshot.savings.goals.map { ($0.draft.name, $0.id) })
         let credit =
             filter.accountKind?.isCredit == true || snapshot.creditAccounts.contains { $0.id == filter.accountID }
         let dates = try periods(&terms, today: today)
-        let wording = terms
+        try terms.amount(in: &filter)
         let perDay = terms.take(["平均每天", "平均一天", "每天平均", "每一天", "日均", "每天", "一天"])
         let perEntry = terms.take(["平均每笔", "每笔平均", "笔均", "单笔平均", "平均一笔"])
         let single = terms.has("单笔", "一笔", "哪笔")
@@ -36,12 +36,20 @@ enum QuestionParser {
             "下次发工资之前", "下次发工资前", "发工资之前", "发工资前", "下次发薪前", "下个发薪日", "下次发薪日", "下次发薪", "发薪之前", "发薪前", "发薪日", "发薪",
             "工资到账前",
         ])
-        let asksDays = paydayDistance && (payday || terms.take(["下次发工资", "发工资"]))
-        if asksDays { terms.take(["还有几天", "还有多少天", "还剩几天", "还剩多少天", "距离", "离"]) }
-        let buying =
-            wish != nil && terms.has("买")
+        let asksDays =
+            (paydayDistance || terms.has("什么时候", "几号", "哪天"))
+            && (payday || terms.take(["下次发工资", "发工资", "工资什么时候发"]))
+        if asksDays { terms.take(["还有几天", "还有多少天", "还剩几天", "还剩多少天", "距离", "离", "哪天", "几号"]) }
+        // A reference to the next payday is not a request for only the next bill.
+        let wording = terms
+        let asksPurchase =
+            terms.has("买")
             && terms.has(
                 "还剩", "能花", "买得起", "能买", "能买吗", "能不能买", "如果", "现在买", "买完", "买后", "买了以后", "影响", "假如", "可支配")
+        let continueGoal = namedWish == nil && namedSaving == nil && last != nil && (followUp || asksPurchase)
+        let wish = namedWish ?? (continueGoal && (remaining || asksPurchase) ? last?.wishID : nil)
+        let saving = namedSaving ?? (continueGoal && remaining && !asksPurchase ? last?.savingsID : nil)
+        let buying = wish != nil && asksPurchase
         if buying {
             terms.take([
                 "如果", "假如", "会不会影响", "影响", "下次还款", "现在就买", "购买", "买了以后", "买得起", "能不能买", "能买", "买了", "买完", "买后", "买",
@@ -54,24 +62,25 @@ enum QuestionParser {
         ])
         let asksCash =
             terms.has("有多少钱", "还有多少钱", "还有多少", "还剩多少")
-            && !terms.has("收入", "支出", "消费", "还款", "退款", "花", "待", "欠", "没还", "未还", "储蓄", "心愿")
+            && !terms.has("收入", "支出", "消费", "结余", "还款", "退款", "花", "待", "欠", "没还", "未还", "储蓄", "心愿")
         let balance =
             terms.take(["现金余额", "现金总额", "手头现金", "手上现金", "账户余额", "余额", "手头", "手上", "账上", "卡里", "账户里"])
             || (asksCash && wish == nil && saving == nil)
         let due = terms.take([
-            "待付账单", "待付款", "待付", "到期", "要交", "应付", "要付", "要还", "该还", "应还", "需还", "还款日", "什么时候还款", "什么时候还", "哪天还款",
+            "待付账单", "待付款", "待付", "要到期", "到期", "要交", "应付", "要付", "要还", "该还", "应还", "需还", "还款日", "什么时候还款", "什么时候还",
+            "哪天还款",
             "哪天还", "逾期", "待缴", "应缴",
             "还要付",
         ])
         let debt = terms.take(["信用欠款", "负债", "欠款", "欠了", "欠", "未还", "没还", "债务", "已出账", "未出账"])
-        let savings = terms.take(["储蓄目标", "储蓄", "存钱", "存了", "存下", "攒了", "攒下", "攒钱", "预留"])
+        let savings = terms.take(["储蓄目标", "储蓄", "存钱", "存了", "存下", "已存", "攒了", "攒下", "攒钱", "预留"])
         let wishes = terms.take(["心愿单", "愿望单", "心愿", "愿望", "想买", "买得起", "能不能买", "能买吗", "买了以后", "买完", "还差"])
         let pending = terms.take(["待确认", "待处理", "待核对", "待审核", "需要确认", "未确认", "没确认", "疑似重复", "异常账单"])
         let small = terms.take(["小额消费", "小额", "小钱", "小笔", "零碎", "零散", "小开销"])
         let merchants = terms.take(["商户", "商家", "店家", "哪家店", "哪一家", "哪家", "哪间", "哪些店", "花给谁"])
         let top = terms.take(["最大的一笔", "最大一笔", "最贵的一笔", "最高的一笔", "最大", "最贵", "最狠"])
         let largest = top || (single && terms.has("最多", "最高"))
-        let refunds = terms.take(["收到的退款", "收到了多少退款", "收到多少退款", "退款到账", "退款", "退回了", "退回", "退了", "退钱", "返款"])
+        let refunds = terms.take(["收到的退款", "收到了多少退款", "收到多少退款", "退款到账", "退款", "退回了", "退回", "已退了", "退了", "退钱", "返款"])
         let transfers = terms.take(["转账", "互转", "转了", "划转"])
         let repayments = terms.take(["还款", "还了", "还过", "偿还", "还钱"])
         let summary = terms.take(["收支结余", "收支", "结余", "净收入", "盈余", "入不敷出"])
@@ -81,7 +90,6 @@ enum QuestionParser {
             "消费",
             "花了", "花掉", "花得", "花的", "花去", "花在", "花到", "用掉", "花出去", "花", "付款",
         ])
-        try terms.amount(in: &filter)
         filter.category = try terms.category(in: snapshot)
         let isSalary = wage || ["工资", "奖金", "兼职"].contains(filter.category ?? "")
         let requested: QuestionIntent? = {
@@ -120,10 +128,13 @@ enum QuestionParser {
 
         if largest { terms.take(["哪一笔", "哪笔", "一笔", "最多", "最高"]) }
         if merchants || filter.byChannel != nil || wording.has("分类", "哪类", "哪一类", "哪个类别", "花在", "花哪") {
-            terms.take(["最多", "最高"])
+            terms.take(["最多", "最高", "哪个", "更多", "主要", "哪"])
         }
+        if income && expenses { terms.take(["够覆盖", "能覆盖"]) }
+        if available || payday { terms.take(["本期"]) }
+        if filter.category != nil { terms.take(["方面"]) }
         if due || debt { terms.take(["下一笔", "下笔", "下次", "下一次", "下一张", "本期", "下回", "哪天"]) }
-        if wish != nil || saving != nil { terms.take(["距离目标", "离目标", "距目标"]) }
+        if wish != nil || saving != nil || savings { terms.take(["距离目标", "离目标", "距目标", "已经"]) }
         if filter.minFen != nil || filter.maxFen != nil { terms.take(["每笔"]) }
         let keyword = try remainingKeyword(&terms, in: snapshot)
         if let keyword {
@@ -160,6 +171,12 @@ enum QuestionParser {
                 filter.accountKind = nil
             }
         }
+        if let prior, intent == prior.intent, intent == .debt || intent == .balance,
+            filter.accountID == nil, filter.accountKind == nil, !clearAll, !clearAccount
+        {
+            filter.accountID = prior.filter.accountID
+            filter.accountKind = prior.filter.accountKind
+        }
         var query = LedgerQuestion(intent: intent, filter: filter, wishID: wish, savingsID: saving)
         if perDay && perEntry { throw unknown }
         if perDay {
@@ -192,7 +209,10 @@ enum QuestionParser {
         } else {
             let isMonth = ["本月", "这个月", "这月"].contains(dates.current?.label ?? "")
             let isToday = dates.current?.isSingleDay(today) == true
-            let monthly = isMonth && (intent == .savings || intent == .due || (intent == .debt && due))
+            let inherited = requested == nil && intent == prior?.intent ? prior?.measure : nil
+            let asksPayment =
+                due || needsPayment || [.dueThisMonth, .dueThisWindow, .todayDue, .nextDue].contains(inherited)
+            let monthly = isMonth && (intent == .savings || intent == .due || (intent == .debt && asksPayment))
             guard !dates.compare, !dates.recent, dates.current == nil || isToday || monthly else {
                 throw QuestionClarification("这项数据只反映当前账本。查历史时，可以问「上月支出」或「上月已还款」。")
             }
@@ -201,21 +221,28 @@ enum QuestionParser {
             if intent == .savings && monthly { query.measure = .monthlySaved }
             if remaining && (intent == .wishes || intent == .savings) { query.measure = .remaining }
             if buying {
-                guard !perDay, !perEntry, !remaining else { throw unknown }
-                query.measure = .afterPurchase
+                guard !perEntry, !remaining else { throw unknown }
+                query.measure = perDay ? .dailyAfterPurchase : .afterPurchase
+            } else if let prior, prior.measure.simulatesPurchase, let wish = prior.wishID,
+                followUp, !unfiltered, intent == .available || (requested == nil && perDay)
+            {
+                guard !asksDays, !gap, !perEntry, filter == QuestionFilter() else { throw unknown }
+                query = LedgerQuestion(
+                    intent: .wishes, wishID: wish, measure: perDay ? .dailyAfterPurchase : .afterPurchase)
             }
             if intent == .due || intent == .debt {
                 let scopes: [(Bool, QuestionMeasure)] = [
                     (monthly, .dueThisMonth),
-                    (isToday && (due || needsPayment), .todayDue),
-                    (wording.has("下次", "下笔", "下一次", "下一笔", "还款日", "什么时候还", "哪天还", "下一张"), .nextDue),
+                    (isToday && asksPayment, .todayDue),
+                    (wording.has("下次", "下笔", "下一次", "下一笔", "还款日", "什么时候还", "哪天还", "下一张", "什么时候到期", "哪天到期"), .nextDue),
                     (wording.has("逾期"), .overdue),
                     (wording.has("已出账"), .billed),
                     (wording.has("未出账"), .unbilled),
                 ]
                 let measures = scopes.filter { $0.0 }.map { $0.1 }
                 guard measures.count <= 1, !perDay, !perEntry else { throw unknown }
-                query.measure = measures.first ?? (intent == .debt && (due || needsPayment) ? .dueThisWindow : .total)
+                query.measure =
+                    measures.first ?? inherited ?? (intent == .debt && asksPayment ? .dueThisWindow : .total)
             }
         }
         return query
@@ -271,7 +298,7 @@ enum QuestionParser {
         // Remove conversational scaffolding after dates, money and ledger names.
         // Keep any unexplained text as a constraint, even if a topic is known.
         terms.take([
-            "帮我看一下", "帮我看看", "能不能告诉我", "告诉我", "我想知道", "我想查", "帮我查", "帮我算",
+            "帮我看一下", "帮我看看", "能不能告诉我", "告诉我", "我想知道", "我想查询", "我想查", "帮我查询", "帮我查", "帮我算", "查询", "顺便",
             "请问", "麻烦", "查一下", "看一下", "算一下", "看看", "查查", "查一查", "看一看", "统计一下", "统计",
             "一共", "总共", "总计", "合计", "加起来", "分别", "多少次", "多少钱", "多少笔", "多少", "几笔", "几次", "到底", "是啥",
             "有哪些", "哪些", "怎么样", "如何", "是什么", "什么时候", "怎么回事", "在哪里", "哪里", "哪儿",

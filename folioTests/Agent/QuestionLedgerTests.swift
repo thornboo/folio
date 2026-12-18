@@ -64,6 +64,7 @@ struct QuestionLedgerTests {
         let accepted = [link("平台扣款", .bank), link("Morning Brew", .alipay)]
         let data = try snapshot([manual], linked: [manual.id: accepted])
         #expect(QuestionLedger.merchant(for: manual, in: data) == "Morning Brew")
+        #expect(QuestionLedger.paymentChannel(manual, in: data) == "支付宝")
         let found = try answer(.expenses, data, filter: .init(channel: "支付宝", keyword: "BREW"))
         #expect(found.amountFen == 450 && found.evidence.first?.entryIDs == [manual.id])
         let discarded = [

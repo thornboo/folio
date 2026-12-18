@@ -15,6 +15,8 @@ struct QuestionTerms {
         }
         text = Self.normalized(input)
         guard !text.isEmpty else { throw QuestionClarification("先写下想查的问题。") }
+        text = text.replacingOccurrences(of: "取消筛选", with: "清除筛选")
+            .replacingOccurrences(of: "去掉筛选", with: "清除筛选")
         let letters = text.filter(\.isLetter)
         let actions = [
             "记账", "记一", "记下", "记笔", "记个", "记到", "补记", "录入", "入账一", "写入", "新增", "创建", "新建",
@@ -36,6 +38,7 @@ struct QuestionTerms {
             ("没有超过", "不超过"), ("没超过", "不超过"), ("不多于", "不超过"), ("没有分类", "未分类"), ("没分类", "未分类"),
             ("还没还", "未还"), ("已还款", "还款"), ("发薪日之前", "发薪前"),
             ("总支出", "支出"), ("总收入", "收入"), ("总余额", "余额"), ("净赚了", "结余"),
+            ("净支出", "支出"), ("发薪日前", "发薪前"), ("下一次发工资", "下次发工资"), ("再看看", "再看"),
         ] {
             text = text.replacingOccurrences(of: phrase, with: operation)
         }
@@ -160,15 +163,26 @@ struct QuestionTerms {
             ("微信支付", ["微信支付", "微信"]), ("支付宝", ["支付宝"]), ("云闪付", ["云闪付"]),
             ("银行", ["银行渠道", "银行支付"]), ("现金", ["现金支付", "用现金"]),
         ]
-        let breakdown = take(["按支付渠道", "按渠道", "按平台", "各支付渠道", "各个渠道", "各渠道", "各个平台", "各平台", "哪个平台", "哪个渠道"])
+        let breakdown = take([
+            "按支付渠道", "按渠道", "按平台", "按支付平台", "各个支付平台", "各支付平台", "各支付渠道", "各个渠道", "各渠道", "各个平台", "各平台", "哪个平台", "哪个渠道",
+        ])
         var selected: [String] = []
         for (channel, words) in aliases where take(words) { selected.append(channel) }
+        if selected.count == 1 && (filter.accountID != nil || filter.accountKind != nil) {
+            // A payment rail and a funding account can overlap. Never present
+            // their intersection as two separate totals or as their sum.
+            let conditions = text.replacingOccurrences(
+                of: #"(?:和|跟|与)(?:上|昨天|去年|\d+月)"#, with: "", options: .regularExpression)
+            if ["和", "跟", "与", "以及", "、", "或者", "分别", "各自"].contains(where: conditions.contains) {
+                throw QuestionClarification("支付渠道和扣款账户可能指向同一笔消费。请分开查询，或问「用花呗通过支付宝花了多少」。")
+            }
+        }
         if breakdown || selected.count > 1 {
             guard !has("还是", "多于", "少于", "哪个多", "哪个少", "或者") else {
                 throw QuestionClarification("可以问「本月支付宝和微信分别花了多少」，再核对各渠道的支出。")
             }
             filter.byChannel = selected
-            if selected.count > 1 { take(["以及", "分别", "、"]) }
+            if selected.count > 1 { take(["以及", "分别", "各自", "各", "、"]) }
         } else {
             filter.channel = selected.first
         }
@@ -188,6 +202,9 @@ struct QuestionTerms {
                 aliases.append((last, path))
                 aliases.append((first + last, path))
             }
+        }
+        if paths.contains("餐饮"), !aliases.contains(where: { $0.0 == "吃饭" }) {
+            aliases.append(("吃饭", "餐饮"))
         }
         return try entity(aliases.sorted { $0.0.count > $1.0.count })
     }

@@ -34,7 +34,7 @@ enum QuestionPlan {
             case .debt: return try debt(filter, measure, in: snapshot)
             case .savings where [.total, .monthlySaved, .remaining].contains(measure):
                 return try savings(query.savingsID, measure, in: snapshot)
-            case .wishes where [.total, .remaining, .afterPurchase].contains(measure):
+            case .wishes where measure == .total || measure == .remaining || measure.simulatesPurchase:
                 return try wishes(query.wishID, measure, in: snapshot)
             case .pending where measure == .total: return pending(snapshot)
             default: throw QuestionClarification("暂不支持这种查询方式，请指定要查看的余额、欠款或资金计划。")
@@ -347,20 +347,25 @@ enum QuestionPlan {
             amountFen: remaining ? wish.remainingFen : wish.reservedFen, summary: "截至 \(today) 的心愿预留。",
             rows: [price, progress], destination: .wish(id))
         guard let impact = try? WishImpact(wish: wish, in: snapshot) else {
-            if measure == .afterPurchase {
+            if measure.simulatesPurchase {
                 throw QuestionClarification("暂时无法试算，请先核对现金余额和资金计划。")
             }
             answer.note = "暂时无法试算，请先核对现金余额和资金计划。"
             return answer
         }
-        if measure == .afterPurchase {
-            answer.title = "\(wish.draft.name) · 买后可支配"
-            answer.amountFen = impact.after.discretionaryFen
+        if measure.simulatesPurchase {
+            let daily = measure == .dailyAfterPurchase
+            answer.title = "\(wish.draft.name) · \(daily ? "买后日均可用" : "买后可支配")"
+            answer.amountFen = daily ? impact.after.dailyFen : impact.after.discretionaryFen
             answer.summary = horizon(impact.after.window) + "。"
             answer.rows = [
                 price, Row("抵扣心愿预留", Yuan.format(impact.appliedFen)),
-                Row("买前可支配", Yuan.format(impact.before.discretionaryFen)),
-                Row("买后日均可用", Yuan.format(impact.after.dailyFen)),
+                daily
+                    ? Row("买前日均可用", Yuan.format(impact.before.dailyFen))
+                    : Row("买前可支配", Yuan.format(impact.before.discretionaryFen)),
+                daily
+                    ? Row("买后可支配", Yuan.format(impact.after.discretionaryFen))
+                    : Row("买后日均可用", Yuan.format(impact.after.dailyFen)),
             ]
             if let day = impact.after.firstCashGapDay {
                 answer.insight = "买入后，预计从 \(day) 起现金不足，本期现金缺口为 \(Yuan.format(impact.after.cashGapFen))。"

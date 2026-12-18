@@ -42,10 +42,17 @@ struct QuestionParserTests {
             let questions: [(String, QuestionIntent, Int64?)] = [
                 ("这个月钱都花哪了？", .expenses, 18985),
                 ("我这个月到底花了多少钱？", .expenses, 18985),
+                ("我这个月的钱主要花在哪了？", .expenses, 18985),
+                ("这个月我消费最多的分类是哪个？", .expenses, 18985),
+                ("这个月我在餐饮方面花费了多少钱？", .expenses, 2234),
+                ("我这个月吃饭花了多少？", .expenses, 2234),
+                ("本月净支出", .expenses, 18985),
                 ("这个月喝咖啡一共花了多少", .expenses, 2234),
                 ("本月总收入、总支出和结余？", .summary, 781015),
                 ("我这月净赚了多少钱？", .summary, 781015),
                 ("本月每笔超过10元的消费", .expenses, 17985),
+                ("本月单笔最多30元的消费", .expenses, 2234),
+                ("本月用花呗通过支付宝花了多少？", .expenses, 13001),
                 ("我这个月花了多少钱", .expenses, 18985),
                 ("请帮我看看今天的开销", .expenses, 13001),
                 ("昨天一共花了多少？", .expenses, 4750),
@@ -138,6 +145,8 @@ struct QuestionParserTests {
             let data = try await example(store)
             let days = try await AgentCoordinator.answer("距离下次发薪还有几天？", in: data)
             #expect(days.answer.title.contains("7 天") && days.answer.summary.contains("2025-03-25"))
+            let day = try await AgentCoordinator.answer("下次发工资是几号？", in: data)
+            #expect(day.answer.summary == days.answer.summary)
             let wish = try #require(data.wishes.first)
             let expected = try WishImpact(wish: wish, in: data)
             for text in ["如果现在买降噪耳机，发薪前还剩多少？", "买了降噪耳机会不会影响下次还款？", "我能买降噪耳机吗？"] {
@@ -153,6 +162,36 @@ struct QuestionParserTests {
             let after = try await store.snapshot(on: date("2025-03-18"))
             #expect(after.wishes == data.wishes && after.cashFen == data.cashFen)
             #expect(after.entries.map(\.id) == data.entries.map(\.id))
+        }
+    }
+
+    @Test func focusedFollowUpsCarryCardDeadlinesAndTheSelectedWishTrial() async throws {
+        try await AgentTestLedger.withLedger { store, _ in
+            let data = try await example(store)
+            let cards = try await AgentCoordinator.answer("本月信用卡到期多少", in: data)
+            let huabei = try await AgentCoordinator.answer("那花呗呢", in: data, following: cards.query)
+            #expect(huabei.query.measure == .dueThisMonth && huabei.answer.amountFen == 0)
+            let today = try await AgentCoordinator.answer("那今天呢", in: data, following: huabei.query)
+            #expect(today.query.measure == .todayDue && today.query.filter.accountID == huabei.query.filter.accountID)
+            #expect(today.answer.title.contains("花呗"))
+            let next = try await AgentCoordinator.answer("那什么时候还款？", in: data, following: today.query)
+            #expect(next.query.measure == .nextDue && next.answer.amountFen == 13001)
+            #expect(next.query.filter.accountID == huabei.query.filter.accountID)
+            let goal = try await AgentCoordinator.answer("降噪耳机还差多少？", in: data)
+            let trial = try await AgentCoordinator.answer("那买得起吗？", in: data, following: goal.query)
+            let impact = try WishImpact(wish: #require(data.wishes.first), in: data)
+            #expect(trial.answer.amountFen == impact.after.discretionaryFen)
+            for topic: QuestionIntent? in [nil, .available] {
+                let daily = try await AgentCoordinator.answer(
+                    "那每天还能花多少？", in: data, following: trial.query, suggested: topic)
+                #expect(daily.query.wishID == goal.query.wishID && daily.query.measure == .dailyAfterPurchase)
+                #expect(daily.answer.amountFen == impact.after.dailyFen && daily.answer.title.contains("买后日均"))
+                let original = try await AgentCoordinator.answer("本期可支配金额", in: data, following: daily.query)
+                #expect(original.query.wishID == nil && original.answer.amountFen == impact.before.discretionaryFen)
+            }
+            let saved = try await AgentCoordinator.answer("旅行基金已经存了多少？", in: data)
+            let gap = try await AgentCoordinator.answer("那离目标还差多少呢？", in: data, following: saved.query)
+            #expect(gap.query.savingsID == saved.query.savingsID && gap.answer.amountFen == 150000)
         }
     }
 
@@ -233,6 +272,7 @@ struct QuestionParserTests {
                 "SELECT * FROM entries", "请将收入改为0", "帮我确认退款", "从下周开始的消费",
                 "上个月的余额", "支付宝比微信多花多少", "近1000天的消费", "上季度花费", "超出预算了吗",
                 "本月花呗欠多少", "上个月到期多少", "如果花500元买降噪耳机呢", "本月支付宝或微信支出",
+                "本月微信和花呗分别花了多少", "本月支付宝和工资卡合计消费多少",
                 "今天会下雨吗", "除了餐饮花了多少", "星球书店消费", "东京旅行花了多少", "农行卡余额",
                 "消费超过1.001元", "支出超过10元不足50元", "最大一笔收入", "我的消费和退款", "支付宝待付款",
                 "消费环比去年同期", "今天比上月同期花了多少", "本月比上周同期花了多少", "本月没用支付宝的支出",

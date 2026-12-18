@@ -81,7 +81,7 @@ enum QuestionLedger {
         }
     }
 
-    private static func paymentChannel(_ entry: LedgerEntry, in snapshot: LedgerSnapshot) -> String? {
+    static func paymentChannel(_ entry: LedgerEntry, in snapshot: LedgerSnapshot) -> String? {
         let recorded = channel(entry.channel)
         guard recorded == nil || recorded == StatementSource.bank.name else { return recorded }
         let platforms = Set(sources(for: entry, in: snapshot).map(\.source).filter { $0 != .bank })

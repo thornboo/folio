@@ -52,7 +52,9 @@ struct QuestionFilter: Equatable, Sendable {
 /// be replaced with the default full-period amount.
 enum QuestionMeasure: Equatable, Sendable {
     case total, daily, perEntry, gap, todayDue, nextDue, overdue, billed, unbilled, dueThisWindow, dueThisMonth
-    case monthlySaved, remaining, afterPurchase, daysToPayday
+    case monthlySaved, remaining, afterPurchase, dailyAfterPurchase, daysToPayday
+
+    var simulatesPurchase: Bool { self == .afterPurchase || self == .dailyAfterPurchase }
 }
 
 struct LedgerQuestion: Equatable, Sendable {

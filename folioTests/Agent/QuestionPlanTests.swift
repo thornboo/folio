@@ -95,6 +95,8 @@ struct QuestionPlanTests {
             #expect(gap.amountFen == 50_000 && gap.rows.first?.value == Yuan.format(0))
             try await store.addBill(name: "维修", amountFen: 400_000, dueOn: "2025-01-04")
             let revised = try await store.snapshot(on: day)
+            let cycle = try await AgentCoordinator.answer("下次发工资前要付多少钱", in: revised, suggested: .due)
+            #expect(cycle.query.measure == .total && cycle.answer.amountFen == 600_000)
             let short = try QuestionPlan.answer(.init(intent: .available, measure: .gap), in: revised)
             #expect(short.amountFen == 450_000 && short.rows.first?.value == Yuan.format(100_000))
         }
