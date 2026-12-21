@@ -12,6 +12,7 @@ struct PaymentNoticeEntry: View {
         if inbox.pending > 0 { return "\(inbox.pending) 笔待核对" }
         let waiting = inbox.rows.count(where: \.awaitingStatement)
         if waiting > 0 { return "\(waiting) 笔已入账，待正式账单核销" }
+        if !inbox.rows.isEmpty, inbox.rows.allSatisfy(\.reversed) { return "通知入账已撤销" }
         return inbox.rows.isEmpty ? "查看通知和已允许的来源" : "已与账本核对"
     }
 
@@ -89,10 +90,11 @@ struct PaymentNoticeInboxView: View {
                     )
                     .listRowBackground(Color.clear)
                 } else {
-                    group("待核对", rows: inbox.rows.filter { !$0.recorded })
+                    group("待核对", rows: inbox.rows.filter(\.needsReview))
                     group("已入账，待正式账单核销", rows: inbox.rows.filter(\.awaitingStatement))
                     group("正式账单已核销", rows: inbox.rows.filter { !$0.settledBy.isEmpty })
                     group("账本已有记录", rows: inbox.rows.filter { $0.recorded && $0.noticeBatchID == nil })
+                    group("已撤销", rows: inbox.rows.filter(\.reversed))
                 }
             }
 

@@ -39,7 +39,11 @@ struct ImportPlanner {
             entries: entries, evidence: evidence, source: document.source, lines: selected, imageBatches: imageBatches)
         let notices = NoticeReconciliation(self)
         func selection(_ line: StatementLine) -> ImportAccount? {
-            if let id = options.rowAccounts[line.row] ?? mapping[line.method] { return byID[id] }
+            // An explicit empty value means "keep for review" even when a
+            // matching notification could supply an account for this order.
+            if let id = options.rowAccounts[line.row] ?? options.accounts[line.method] ?? mapping[line.method] {
+                return byID[id]
+            }
             return notices.account(for: line)
         }
         if document.source == .bank {
@@ -92,6 +96,10 @@ struct ImportPlanner {
                     proposal.decision = .review(.candidate)
                 } else if let key = line.identity, collision.contains(key) || revised.contains(key) {
                     proposal.decision = .review(.conflict)
+                } else if document.fromImage, options.reviewReasons[line.row] == .candidate,
+                    notices.decision(for: line, account: account, deferred: false, now: now) == .duplicate
+                {
+                    proposal.decision = .duplicate
                 } else if let reason = options.reviewReasons[line.row] {
                     proposal.decision = .review(reason)
                 } else if let decision = notices.decision(

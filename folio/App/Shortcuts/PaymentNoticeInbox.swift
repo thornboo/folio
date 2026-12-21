@@ -19,6 +19,8 @@ final class PaymentNoticeInbox {
         let settledBy: [StatementSource]
 
         var awaitingStatement: Bool { noticeBatchID != nil && settledBy.isEmpty }
+        var reversed: Bool { decision == .review(.noticeReversed) }
+        var needsReview: Bool { !recorded && !reversed }
 
         var recorded: Bool {
             if case .recorded = decision { return true }
@@ -70,7 +72,7 @@ final class PaymentNoticeInbox {
                 let result = try await Self.preview(journal.items, snapshot: snapshot)
                 try Task.checkCancellation()
                 self?.rows = result
-                self?.pending = result.count { !$0.recorded }
+                self?.pending = result.count(where: \.needsReview)
                 self?.matching = false
             } catch {
                 guard !Task.isCancelled else { return }

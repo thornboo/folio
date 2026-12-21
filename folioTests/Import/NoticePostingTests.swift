@@ -10,12 +10,20 @@ struct NoticePostingTests {
         let workspace: AgentWorkspace
         let account: String
         let ledger: LedgerSession
+        let cardType: String
 
-        init(_ f: RulesFixture, input: PostingInput = .notices) async throws {
+        init(_ f: RulesFixture, input: PostingInput = .notices, credit: Bool = false) async throws {
             ledger = f.ledger
+            cardType = credit ? "信用卡" : "储蓄卡"
             try await f.ledger.save { store in
                 let date = try #require(CreditCycle.date("2025-01-01"))
-                _ = try await store.addAccount(name: "招行 1234", kind: .bank, openingFen: 500_000, date: date)
+                if credit {
+                    _ = try await store.addCreditAccount(
+                        name: "招行 1234", kind: .creditCard, limitFen: 500_000,
+                        statementDay: 1, paymentDay: 9, date: date)
+                } else {
+                    _ = try await store.addAccount(name: "招行 1234", kind: .bank, openingFen: 500_000, date: date)
+                }
             }
             let prior = try await f.preview(
                 [f.bill("PRIOR-001", "9.9", at: "2025-01-02 10:00:00", account: "招行 1234", merchant: "云朵咖啡")],
@@ -44,8 +52,8 @@ struct NoticePostingTests {
             _ order: String = "001", amount: String = "16.80", merchant: String = "云朵咖啡",
             wallet: Bool = true, bank: Bool = true
         ) throws {
-            let app = "支付成功，金额：\(amount)元，商户：\(merchant)，支付方式：招行储蓄卡(1234)，交易时间：\(stamp)，交易单号：PAY-\(order)"
-            let card = "您尾号1234的储蓄卡于\(stamp)通过支付宝消费人民币\(amount)元，商户：\(merchant)，银行流水号：BANK-\(order)"
+            let app = "支付成功，金额：\(amount)元，商户：\(merchant)，支付方式：招行\(cardType)(1234)，交易时间：\(stamp)，交易单号：PAY-\(order)"
+            let card = "您尾号1234的\(cardType)于\(stamp)通过支付宝消费人民币\(amount)元，商户：\(merchant)，银行流水号：BANK-\(order)"
             if bank {
                 try ledger.receivePaymentNotice(from: .cmb, app: "招商银行", title: "交易提醒", body: card, deliveredAt: .now)
             }
@@ -151,11 +159,15 @@ struct NoticePostingTests {
         let posted = try f.data
         func preview(_ method: String) async throws -> ImportPreview {
             let line = f.bill("PAY-001", "16.80", at: sample.stamp, account: method, merchant: "云朵咖啡")
-            return try await f.preview([line], source: .alipay, options: .init(rowAccounts: [1: sample.account]))
+            return try await f.preview([line], source: .alipay, options: .init(accounts: [method: sample.account]))
         }
-        #expect(try await preview("招商银行信用卡(1234)").matchedCount == 0)
-        #expect(try await preview("建行储蓄卡(1234)").matchedCount == 0)
+        #expect(try await preview("招商银行信用卡(1234)").items.first?.decision == .review(.noticeConflict))
+        #expect(try await preview("建行储蓄卡(1234)").items.first?.decision == .review(.noticeConflict))
         #expect(try await preview("招商银行储蓄卡(1234)").matchedCount == 1)
+        let statement = try await sample.statement(f, bank: false)
+        let cleared = try await f.ledger.previewImport(
+            statement.document, options: .init(accounts: ["招行 1234": ""]))
+        #expect(cleared.items.first?.decision == .review(.missingAccount))
         let wrong = try await sample.statement(f, bank: true, amount: "18.80")
         #expect(wrong.items.first?.decision == .review(.noticeConflict))
         try await f.ledger.commitImport(wrong)
@@ -192,6 +204,29 @@ struct NoticePostingTests {
         let book = try await ledger.postingBook()
         let rule = try #require(book.rules.first)
         #expect(book.usage(for: rule).todayFen == 1250)
+    }
+
+    @Test func creditSpendingSettlesFromAnExportEvenAfterAnImageAndInboxCleanup() async throws {
+        let f = try await RulesFixture()
+        defer { f.finish() }
+        let sample = try await Sample(f, credit: true)
+        let before = try f.data
+        try sample.send()
+        try await f.ledger.processPaymentNotices()
+        try f.ledger.removePaymentNotices(Set(sample.queue.items.map(\.id)), binding: sample.workspace.binding)
+        let posted = try f.data
+        #expect(posted.cashFen == before.cashFen)
+        #expect(posted.creditDebtFen == before.creditDebtFen.map { $0 + 1680 })
+        let statement = try await sample.statement(f, bank: false)
+        var image = statement.document
+        image.fromImage = true
+        let line = try #require(image.lines.first)
+        let preview = try await f.ledger.previewImport(image, options: .init(reviewReasons: [line.row: .candidate]))
+        #expect(preview.duplicates == 1 && preview.importCount == 0)
+        let file = try await sample.statement(f, bank: false)
+        #expect(file.matchedCount == 1 && file.newCount == 0)
+        try await f.ledger.commitImport(file)
+        #expect(try f.data.creditDebtFen == posted.creditDebtFen)
     }
 
     @Test func afterUndoEitherExportGuardsTheOtherAgainstManualDoublePosting() async throws {

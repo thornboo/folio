@@ -55,7 +55,7 @@ struct ImportReviewView: View {
             if !matches.isEmpty { available.append(.match) }
             if !event.hasActiveEntry, event.line.kind == .refund && event.line.direction != .outgoing {
                 available.append(.post(.refund))
-            } else if !event.hasActiveEntry, event.line.kind == .repayment {
+            } else if !event.hasActiveEntry, event.noticeTargetID == nil, event.line.kind == .repayment {
                 available.append(.post(.repayment))
             } else if event.canRecord {
                 if event.line.kind == .transfer { available.append(.post(.transfer)) }
@@ -136,11 +136,18 @@ struct ImportReviewView: View {
                 if let reason = event.reason {
                     Label(reason.title, systemImage: "info.circle").foregroundStyle(.secondary)
                 }
+                if let id = event.noticeTargetID, let entry = snapshot.entries.first(where: { $0.id == id }) {
+                    LabeledContent("账本已有支出", value: Yuan.format(entry.amountFen))
+                    Text("相同订单已有记录。请核对实际扣款，避免重复记账。")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
             }
             if let accepted = event.acceptedVersionFen {
                 Section {
                     Text("同一流水号已有一笔 \(Yuan.format(accepted)) 的有效记录。请先核对原账单。如需采用本条，请先撤销原记录。")
                 }
+            } else if event.noticeTargetID != nil && actions.isEmpty {
+                Section { Text("正式流水与已有记录不一致。请先核对原交易，确认有误后再撤销原入账或忽略这条流水。") }
             } else if event.hasActiveEntry && actions.isEmpty {
                 Section { Text("原账单仍然有效。请先核对或撤销账单，再重新处理。") }
             } else if actions.isEmpty {

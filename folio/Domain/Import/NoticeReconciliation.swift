@@ -49,7 +49,8 @@ struct NoticeReconciliation {
     /// Only this exact order can use its saved card proof. Never promote a
     /// guessed mapping to all the other rows in the file.
     func account(for line: StatementLine) -> ImportAccount? {
-        guard let order = line.externalID, let owners = byOrder[order], owners.count == 1,
+        guard document.scope == FamiliarMerchants.defaultScope, line.kind.ordinary == .expense,
+            let order = line.externalID, let owners = byOrder[order], owners.count == 1,
             let owner = owners.first, !owner.undone, owner.notice != nil,
             let hint = NoticeFunding.parse(line.method), hint.agrees(with: NoticeFunding.parse(owner.line.method))
         else { return nil }
@@ -68,7 +69,7 @@ struct NoticeReconciliation {
         guard !owner.undone, owner.state == "accepted", owner.createdEntry, owner.hasActiveEntry,
             let id = owner.transactionID, let entry = entries[id], !entry.isReversed
         else { return .review(.noticeReversed) }
-        guard document.scope == FamiliarMerchants.defaultScope, !document.fromImage else { return .review(.candidate) }
+        guard document.scope == FamiliarMerchants.defaultScope else { return .review(.candidate) }
         if let reason = line.reason { return .review(reason) }
         guard line.kind.ordinary == .expense, line.direction == .outgoing,
             entry.kind == .expense, !entry.historical, line.amountFen == owner.line.amountFen,
@@ -100,6 +101,9 @@ struct NoticeReconciliation {
             channel == nil || channel == owner.source, abs(time - line.seconds) <= 120,
             !(links[id] ?? []).contains(where: { $0.scope != NoticeReceipt.scope && $0.source == document.source })
         else { return .review(.noticeConflict) }
+        // A corroborating image carries the same event ID as the official
+        // export. Do not occupy that ID or let an image settle the charge.
+        if document.fromImage { return .duplicate }
         return deferred ? .review(.manual) : .match(id)
     }
 }

@@ -185,11 +185,17 @@ private struct NoticeLedger {
         }
         var recorded = Set<String>()
         var reversed = false
+        var retained = false
         for notice in notices {
             guard let reference = notice.externalID else { continue }
-            if retired.contains(where: { $0.paymentOrder(from: notice.source) == reference }) { reversed = true }
+            for item in retired where item.paymentOrder(from: notice.source) == reference {
+                reversed = true
+                if item.hasActiveEntry { retained = true }
+            }
             for item in evidence where item.paymentOrder(from: notice.source) == reference {
-                if item.notice != nil && item.reason == .reversed { return .review(.noticeReversed) }
+                if item.notice != nil && item.state != "accepted" && item.reason == .reversed {
+                    return .review(.reversed)
+                }
                 if item.reason == .noticeConflict || item.conflictsWith != nil { return .review(.conflict) }
                 guard item.scope == FamiliarMerchants.defaultScope || item.notice != nil,
                     item.state == "accepted", let id = item.transactionID, let entry = entries[id]
@@ -224,7 +230,7 @@ private struct NoticeLedger {
             }
             return .recorded(id)
         }
-        if reversed { return .review(.noticeReversed) }
+        if reversed { return .review(retained ? .reversed : .noticeReversed) }
 
         let time = first.occurredAt ?? first.receivedAt
         if ambiguous
