@@ -110,6 +110,7 @@ actor MailboxService {
     }
 
     func read(_ message: MailboxCandidate) async throws -> MailBill {
+        guard message.readable else { throw MailboxError.limit }
         guard let credential = try credentials().first(where: { $0.account.id == message.accountID }) else {
             throw MailboxError.stale
         }

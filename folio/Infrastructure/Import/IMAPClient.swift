@@ -102,7 +102,7 @@ actor IMAPClient {
         guard uid == candidate.id, size == candidate.size, bytes.count == size else { throw MailboxError.stale }
         let envelope = try MailMIME.envelope(bytes)
         guard envelope.subject == candidate.subject, MailboxAccount.address(envelope.sender) == candidate.sender,
-            account.matches(subject: envelope.subject, from: envelope.sender)
+            envelope.date == candidate.date, account.matches(subject: envelope.subject, from: envelope.sender)
         else { throw MailboxError.stale }
         return try MailBillReader.decode(bytes)
     }

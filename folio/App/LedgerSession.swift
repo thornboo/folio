@@ -434,10 +434,13 @@ final class LedgerSession {
         agent.clear()
         let previousMail = mail ?? workspace.map { MailboxService(binding: $0.binding) }
         mail = nil
-        try await previousMail?.invalidate()
         try AgentWorkspace.invalidate(beside: file)
         workspace = nil
-        let task = Task { try await work() }
+        let task = Task {
+            try await previousMail?.invalidate()
+            try Task.checkCancellation()
+            try await work()
+        }
         restoration = task
         defer { restoration = nil }
         try await task.value

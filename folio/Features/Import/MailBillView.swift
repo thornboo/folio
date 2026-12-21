@@ -11,6 +11,7 @@ struct MailBillView: View {
     @Environment(LedgerSession.self) private var ledger
     @State private var preview: Preview?
     @State private var picker = false
+    @State private var mailbox = false
     @State private var reading: Task<Void, Never>?
     @State private var issue: String?
     let review: ([StatementDocument]) -> Void
@@ -24,7 +25,7 @@ struct MailBillView: View {
                             Label("虚构示例 · 仅供预览", systemImage: "eye")
                                 .font(.headline).foregroundStyle(FolioTheme.accent)
                                 .accessibilityIdentifier("mail.sampleNotice")
-                            Text("两份记录里的咖啡只算一次，加上公交费共 ¥20.00。")
+                            Text(preview.bill.hasDetails ? "两份记录里的咖啡只算一次，加上公交费共 ¥20.00。" : "这封邮件只有还款摘要，不会重复计入消费。")
                                 .font(.subheadline)
                         }
                     }
@@ -45,6 +46,15 @@ struct MailBillView: View {
                 }
             } else if reading == nil {
                 Section {
+                    Button {
+                        mailbox = true
+                    } label: {
+                        Label("从邮箱查找", systemImage: "tray.full")
+                    }.accessibilityIdentifier("mail.mailbox")
+                } footer: {
+                    Text("连接 QQ 邮箱、163 邮箱或自定义 IMAP，也可先试用模拟邮箱。")
+                }
+                Section {
                     Button(action: choose) {
                         Label("选择邮件文件", systemImage: "envelope.open")
                     }.accessibilityIdentifier("mail.choose")
@@ -62,7 +72,7 @@ struct MailBillView: View {
                 }
                 Section {
                     Label("只在本机解析", systemImage: "lock.shield")
-                    Text("无需登录邮箱。folio 不会打开邮件里的链接、加载远程图片或把邮件发给 AI。退出预览后不保留邮件原文。")
+                    Text("本地文件无需登录邮箱。folio 不会打开邮件里的链接、加载远程图片或把邮件发给 AI。退出预览后不保留邮件原文。")
                         .font(.subheadline).foregroundStyle(.secondary)
                 }
             }
@@ -83,6 +93,14 @@ struct MailBillView: View {
         .scrollContentBackground(.hidden)
         .folioCanvasBackground()
         .privacySensitive()
+        .sheet(isPresented: $mailbox) {
+            AmountVisibilityGate {
+                MailboxView { bill, sample in
+                    issue = nil
+                    preview = Preview(bill: bill, sample: sample)
+                }
+            }
+        }
         .fileImporter(isPresented: $picker, allowedContentTypes: [UTType(filenameExtension: "eml") ?? .emailMessage]) {
             result in
             switch result {

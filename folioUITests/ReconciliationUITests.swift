@@ -2,6 +2,30 @@ import XCTest
 
 @MainActor
 final class ReconciliationUITests: LedgerAppTests {
+    func testFindBillsInAnOfflineMailbox() {
+        let app = launch()
+        addAccount(app, name: "工资卡", balance: "5000")
+        openImports(in: app)
+        tap(app.buttons["imports.reconcile"])
+        tap(app.buttons["reconciliation.mail"])
+        tap(app.buttons["mail.mailbox"])
+        tap(app.buttons["mailbox.add"])
+        XCTAssertTrue(app.secureTextFields["mailbox.secret"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["mailbox.save"].isEnabled)
+        capture(app, "8F2-Add")
+        tap(app.buttons["mailbox.cancel"])
+        tap(app.buttons["mailbox.example"])
+        let statement = app.buttons["mailbox.message.41"].firstMatch
+        XCTAssertTrue(statement.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["mailbox.message.42"].exists)
+        XCTAssertFalse(app.buttons["mailbox.message.43"].exists)
+        capture(app, "8F2-Messages")
+        tap(statement)
+        XCTAssertTrue(app.descendants(matching: .any)["mail.sampleNotice"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["mail.review"].exists)
+        capture(app, "8F2-Statement")
+    }
+
     func testMailSampleIsReadOnlyAndSelectedMailRequiresReview() {
         let message = """
             From: demo@example.invalid
