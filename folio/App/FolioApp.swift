@@ -66,7 +66,10 @@ struct FolioApp: App {
                     Task { await session.load() }
                 } else {
                     session.mailSync.cancel()
-                    if phase == .background { session.inbox.clear() }
+                    if phase == .background {
+                        session.inbox.clear()
+                        session.paymentInbox.clear()
+                    }
                     session.finances.clear()
                     session.invalidateRules()
                     session.models.clear()

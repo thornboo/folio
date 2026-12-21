@@ -1,6 +1,6 @@
 import Foundation
 
-enum ReceiptEvent: String, Sendable, CaseIterable {
+enum ReceiptEvent: String, Sendable, CaseIterable, Codable {
     case expense, income, refund, transfer, repayment, unknown
 
     var name: String {

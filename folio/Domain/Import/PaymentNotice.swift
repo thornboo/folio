@@ -2,7 +2,7 @@ import Foundation
 
 /// A notification is an unverified observation. No raw text, balance, full card
 /// number or unhashed reference crosses from the reader into the ledger preview.
-struct PaymentNotice: Equatable, Sendable {
+struct PaymentNotice: Codable, Equatable, Sendable {
     let source: StatementSource
     let channel: StatementSource?
     let event: ReceiptEvent
@@ -18,7 +18,7 @@ struct PaymentNotice: Equatable, Sendable {
     }
 }
 
-enum NoticeFunding: Equatable, Sendable {
+enum NoticeFunding: Codable, Equatable, Sendable {
     case card(issuer: String, tail: String, kind: AccountKind?)
     case huabei, wechatBalance, alipayBalance, yuebao
 

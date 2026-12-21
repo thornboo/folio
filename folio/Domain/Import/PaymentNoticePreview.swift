@@ -2,6 +2,7 @@ import Foundation
 
 /// A snapshot-only result, deliberately not an ImportPreview or a posting grant.
 struct PaymentNoticePreview: Sendable {
+    static let maximumCount = 64
     enum Decision: Equatable, Sendable {
         case review(ImportReason)
         case recorded(String)
@@ -20,7 +21,7 @@ struct PaymentNoticePreview: Sendable {
 
 extension LedgerSnapshot {
     func previewPaymentNotices(_ input: [PaymentNotice]) throws -> PaymentNoticePreview {
-        guard input.count <= 64 else { throw ImportError.size }
+        guard input.count <= PaymentNoticePreview.maximumCount else { throw ImportError.size }
         let ledger = NoticeLedger(self)
         var rows = [Observation]()
         var conflicts = Set<Int>()
@@ -101,7 +102,7 @@ extension PaymentNotice {
             && (event == .refund) == (other.event == .refund)
     }
 
-    fileprivate func repeats(_ other: Self) -> Bool {
+    func repeats(_ other: Self) -> Bool {
         sameOrder(as: other) && event == other.event && amountFen == other.amountFen && channel == other.channel
             && occurredAt == other.occurredAt && merchant == other.merchant && funding == other.funding
     }

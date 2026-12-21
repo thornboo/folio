@@ -1,0 +1,164 @@
+import Foundation
+import Observation
+import UIKit
+
+/// Only a visible ledger gets a preview. No background task opens the database
+/// to answer a caller or reuses a screenshot, file or mail posting rule.
+@MainActor @Observable
+final class PaymentNoticeInbox {
+    struct Row: Identifiable, Sendable {
+        let id: UUID
+        let ids: Set<UUID>
+        let origins: [PaymentNoticeOrigin]
+        let payment: PaymentNotice
+        let account: String?
+        let decision: PaymentNoticePreview.Decision
+
+        var recorded: Bool {
+            if case .recorded = decision { return true }
+            return false
+        }
+    }
+
+    private(set) var sources = Set<PaymentNoticeOrigin>()
+    private(set) var rows = [Row]()
+    private(set) var pending = 0
+    private(set) var overflow = false
+    private(set) var failed = false
+    private(set) var matching = false
+    @ObservationIgnored private var task: Task<Void, Never>?
+
+    var hasContent: Bool { pending > 0 || !rows.isEmpty || overflow || failed }
+
+    func clear(failed: Bool = false) {
+        task?.cancel()
+        task = nil
+        sources = []
+        rows = []
+        pending = 0
+        overflow = false
+        matching = false
+        self.failed = failed
+    }
+
+    func display(_ journal: PaymentNoticeJournal, snapshot: LedgerSnapshot) {
+        clear()
+        sources = journal.sources
+        overflow = !journal.overflow.isEmpty
+        pending = journal.items.count
+        guard !journal.items.isEmpty else { return }
+        matching = true
+        task = Task { [weak self] in
+            do {
+                let result = try await Self.preview(journal.items, snapshot: snapshot)
+                try Task.checkCancellation()
+                self?.rows = result
+                self?.pending = result.count { !$0.recorded }
+                self?.matching = false
+            } catch {
+                guard !Task.isCancelled else { return }
+                self?.failed = true
+                self?.matching = false
+            }
+        }
+    }
+
+    @concurrent
+    private static func preview(_ items: [PaymentNoticeJournal.Item], snapshot: LedgerSnapshot) async throws -> [Row] {
+        let accounts = ImportAccount.choices(snapshot.accounts, snapshot.creditAccounts)
+        let plan = try snapshot.previewPaymentNotices(items.map(\.notice))
+        // Unnumbered notices may have identical values. Consume each local ID
+        // exactly once, so removing one candidate cannot also discard its twin.
+        var remaining = items
+        let rows = try plan.candidates.map { candidate -> Row in
+            let group = try candidate.notices.map { notice in
+                guard let index = remaining.firstIndex(where: { $0.notice == notice }) else { throw ImportError.stale }
+                return remaining.remove(at: index)
+            }
+            guard let primary = group.first else { throw ImportError.stale }
+            return Row(
+                id: primary.id, ids: Set(group.map(\.id)), origins: group.map(\.origin), payment: primary.notice,
+                account: accounts.first { $0.id == candidate.accountID }?.name, decision: candidate.decision)
+        }
+        return rows.sorted { $0.payment.receivedAt > $1.payment.receivedAt }
+    }
+}
+
+extension LedgerSession {
+    /// Fetch the marker and grant again for every delivery. Parsing, duplicate
+    /// checks and the protected write form one non-suspending main-actor turn.
+    @discardableResult
+    func receivePaymentNotice(
+        from source: PaymentNoticeOrigin, app: String, title: String, subtitle: String = "",
+        body: String, deliveredAt: Date
+    ) throws -> Bool {
+        try Task.checkCancellation()
+        guard PaymentNoticeOrigin.resolve(app: app) == source, let workspace = try noticeWorkspace() else {
+            return false
+        }
+        let now = Date.now
+        var journal = try PaymentNoticeJournal.read(in: workspace, now: now)
+        guard journal.allows(source, deliveredAt: deliveredAt, now: now),
+            let notice = PaymentNoticeReader.read(
+                app: app, title: title, subtitle: subtitle, body: body, receivedAt: deliveredAt),
+            journal.append(notice, from: source, now: now)
+        else { return false }
+        try Task.checkCancellation()
+        guard UIApplication.shared.isProtectedDataAvailable else { return false }
+        try journal.persist(in: workspace)
+        if case .ready(let snapshot) = state, UIApplication.shared.applicationState == .active {
+            paymentInbox.display(journal, snapshot: snapshot)
+        }
+        return true
+    }
+
+    func refreshPaymentInbox() {
+        guard acceptsShares, case .ready(let snapshot) = state, !preferences.bool(forKey: "maskAmounts"),
+            UIApplication.shared.isProtectedDataAvailable, UIApplication.shared.applicationState == .active
+        else {
+            paymentInbox.clear()
+            return
+        }
+        do {
+            guard let workspace = try noticeWorkspace() else { throw ImportError.stale }
+            paymentInbox.display(try PaymentNoticeJournal.read(in: workspace), snapshot: snapshot)
+        } catch {
+            paymentInbox.clear(failed: true)
+        }
+    }
+
+    func setNoticeSource(_ source: PaymentNoticeOrigin, enabled: Bool, binding: UUID) throws {
+        try editNotices(binding: binding, stopping: !enabled) {
+            $0.set(source, enabled: enabled, now: .now)
+        }
+    }
+
+    func removePaymentNotices(_ ids: Set<UUID>, binding: UUID) throws {
+        try editNotices(binding: binding) { journal in
+            guard !ids.isEmpty, ids.isSubset(of: Set(journal.items.map(\.id))) else { throw ImportError.stale }
+            journal.remove(ids)
+        }
+    }
+
+    func acknowledgeMissedNotices(binding: UUID) throws {
+        try editNotices(binding: binding) { $0.acknowledgeOverflow() }
+    }
+
+    func resetPaymentNotices(binding: UUID) throws {
+        try editNotices(binding: binding, reset: true) { _ in }
+    }
+
+    private func editNotices(
+        binding: UUID, stopping: Bool = false, reset: Bool = false,
+        _ change: (inout PaymentNoticeJournal) throws -> Void
+    ) throws {
+        guard acceptsShares, UIApplication.shared.applicationState == .active,
+            case .ready(let snapshot) = state, stopping || !saving, let workspace = try noticeWorkspace(),
+            workspace.binding == binding
+        else { throw ImportError.stale }
+        var journal = reset ? PaymentNoticeJournal(binding: binding) : try PaymentNoticeJournal.read(in: workspace)
+        try change(&journal)
+        try journal.persist(in: workspace)
+        paymentInbox.display(journal, snapshot: snapshot)
+    }
+}

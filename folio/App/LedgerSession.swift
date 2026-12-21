@@ -34,6 +34,7 @@ final class LedgerSession {
     var shortcut: ShortcutRequest?
     let inbox = ShareInbox()
     let mailSync = MailSync()
+    let paymentInbox = PaymentNoticeInbox()
     private(set) var reconciliation = ReconciliationSchedule()
     let agent = AgentSession()
     let habits = HabitSession()
@@ -47,6 +48,25 @@ final class LedgerSession {
     #endif
 
     var acceptsShares: Bool { practice == nil }
+
+    var incomingCount: Int { inbox.count + mailSync.pending.count + paymentInbox.pending }
+
+    /// Cold delivery can read an existing grant, but must not create a ledger,
+    /// reopen a locked session, or cross the boundary of an in-flight restore.
+    func noticeWorkspace() throws -> AgentWorkspace? {
+        guard acceptsShares, restoration == nil, UIApplication.shared.isProtectedDataAvailable,
+            !preferences.bool(forKey: "maskAmounts")
+        else { return nil }
+        switch state {
+        case .locked, .unavailable: return nil
+        case .loading: return try AgentWorkspace.existing(beside: file)
+        case .ready:
+            guard let workspace, try AgentWorkspace.existing(beside: file)?.binding == workspace.binding else {
+                return nil
+            }
+            return workspace
+        }
+    }
 
     func mailboxService() throws -> MailboxService {
         guard acceptsShares, case .ready(let snapshot) = state else { throw MailboxError.stale }
@@ -207,7 +227,7 @@ final class LedgerSession {
 
     func reconciliationStatus(for snapshot: LedgerSnapshot) -> ReconciliationStatus {
         reconciliation.status(
-            on: BusinessDay.local(.now), inbox: snapshot.imports, incoming: inbox.count + mailSync.pending.count)
+            on: BusinessDay.local(.now), inbox: snapshot.imports, incoming: incomingCount)
     }
 
     func updateReconciliation(_ change: (inout ReconciliationSchedule, ImportInbox) throws -> Void) throws {
@@ -335,6 +355,7 @@ final class LedgerSession {
             if let workspace { mailSync.restore(workspace, in: self) }
         }
         state = .ready(data)
+        refreshPaymentInbox()
     }
 
     func reviewWorkspace(for revision: UUID) throws -> AgentWorkspace {
@@ -438,6 +459,7 @@ final class LedgerSession {
 
     private func runRestore(_ work: @Sendable @escaping () async throws -> Void) async throws {
         shortcut = nil
+        paymentInbox.clear()
         invalidateRules()
         inbox.clear()
         models.clear(forgetSettings: true)
@@ -446,6 +468,7 @@ final class LedgerSession {
         mailSync.clear(retire: self === LedgerSession.live)
         mail = nil
         try AgentWorkspace.invalidate(beside: file)
+        if let workspace { try? FileManager.default.removeItem(at: PaymentNoticeJournal.file(in: workspace)) }
         workspace = nil
         let task = Task {
             try await previousMail?.invalidate()
@@ -474,6 +497,7 @@ final class LedgerSession {
     @discardableResult
     func lock() -> Task<Void, Never> {
         shortcut = nil
+        paymentInbox.clear()
         closeMailbox()
         inbox.clear()
         reconciliation = .init()
@@ -497,6 +521,7 @@ final class LedgerSession {
 
     private func showFailure(_ error: Error) {
         shortcut = nil
+        paymentInbox.clear()
         closeMailbox()
         workspace = nil
         finances.clear()

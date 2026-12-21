@@ -1,6 +1,6 @@
 import Foundation
 
-/// Bounded, local templates for simulated notifications. The caller passes
+/// Bounded, local templates for payment notifications. The caller passes
 /// individual fields, never a stored payload or an instruction to post.
 enum PaymentNoticeReader {
     static func read(
@@ -9,18 +9,10 @@ enum PaymentNoticeReader {
         guard app.utf8.count <= 80, title.utf8.count <= 128, subtitle.utf8.count <= 128,
             (1...2048).contains(body.utf8.count), (0...253_402_300_799).contains(receivedAt.timeIntervalSince1970)
         else { return nil }
-        let bank = NoticeFunding.issuer(app)
-        let source: StatementSource
-        switch app {
-        case "支付宝": source = .alipay
-        case "微信", "微信支付":
-            guard title == "微信支付" || title == "微信支付凭证" else { return nil }
-            source = .wechat
-        case "云闪付", "银联云闪付": source = .unionPay
-        default:
-            guard bank != nil else { return nil }
-            source = .bank
-        }
+        guard let origin = PaymentNoticeOrigin.resolve(app: app) else { return nil }
+        let source = origin.provider
+        let bank = source == .bank ? origin.rawValue : nil
+        if source == .wechat, title != "微信支付" && title != "微信支付凭证" { return nil }
 
         // Accept complete templates only. Never search arbitrary messages for a
         // price. This also rejects redacted previews, instructions and unknown fields.

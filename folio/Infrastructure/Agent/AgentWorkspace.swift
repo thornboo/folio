@@ -17,6 +17,21 @@ struct AgentWorkspace: Sendable, Equatable {
             path: ledger.lastPathComponent + ".agent", directoryHint: .isDirectory)
     }
 
+    /// A background intent must never establish the first-import baseline
+    /// or create a workspace after restoration invalidated the old binding.
+    @MainActor
+    static func existing(beside ledger: URL) throws -> AgentWorkspace? {
+        let root = directory(for: ledger)
+        do {
+            let data = try Data(contentsOf: root.appending(path: "Binding"))
+            let marker = try JSONDecoder().decode(Marker.self, from: data)
+            return AgentWorkspace(
+                binding: marker.id, database: root.appending(path: "tasks.sqlite"), historical: marker.historical)
+        } catch CocoaError.fileReadNoSuchFile {
+            return nil
+        }
+    }
+
     @MainActor
     static func current(beside ledger: URL, existing: [ImportBatch] = []) throws -> AgentWorkspace {
         var root = directory(for: ledger)
@@ -25,18 +40,11 @@ struct AgentWorkspace: Sendable, Equatable {
         values.isExcludedFromBackup = true
         try root.setResourceValues(values)
         let marker = root.appending(path: "Binding")
-        let saved: Marker?
-        do {
-            saved = try JSONDecoder().decode(Marker.self, from: Data(contentsOf: marker))
-        } catch CocoaError.fileReadNoSuchFile {
-            saved = nil
-        }
-        let id = saved?.id ?? UUID()
-        let baseline = saved?.historical ?? Set(existing.map(\.id))
-        if saved?.historical == nil {
-            try JSONEncoder().encode(Marker(id: id, historical: baseline))
-                .write(to: marker, options: [.atomic, .completeFileProtection])
-        }
+        if let saved = try Self.existing(beside: ledger) { return saved }
+        let id = UUID()
+        let baseline = Set(existing.map(\.id))
+        try JSONEncoder().encode(Marker(id: id, historical: baseline))
+            .write(to: marker, options: [.atomic, .completeFileProtection])
         return AgentWorkspace(binding: id, database: root.appending(path: "tasks.sqlite"), historical: baseline)
     }
 

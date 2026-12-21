@@ -1,5 +1,5 @@
 /// Stable codes shared with accounts.kind. Display names belong to the UI.
-enum AccountKind: String, CaseIterable, Sendable {
+enum AccountKind: String, CaseIterable, Sendable, Codable {
     case cash, bank, wallet
     case cashFund = "cash_fund"
     case storedValue = "stored_value"
