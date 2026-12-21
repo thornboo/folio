@@ -235,11 +235,17 @@ private struct PrintedReceipt {
 
     private var dateLabel: String? {
         let value = event == .refund ? only(.refundDate) : only(.date)
-        return value?.replacingOccurrences(of: "年", with: "-")
+        let normalized = value?.replacingOccurrences(of: "年", with: "-")
             .replacingOccurrences(of: "月", with: "-").replacingOccurrences(of: "日", with: " ")
             .replacingOccurrences(of: ".", with: "-").replacingOccurrences(of: "/", with: "-")
             .replacingOccurrences(of: "T", with: " ").split(whereSeparator: \.isWhitespace).joined(
                 separator: " ")
+        // Vision sometimes drops the gap between two fixed-width fields.
+        // Leave ambiguous day/hour boundaries and incomplete times untrusted.
+        if let parts = normalized?.wholeMatch(of: /([0-9]{4}-[0-9]{2}-[0-9]{2})([0-9]{2}:[0-9]{2}:[0-9]{2})/) {
+            return "\(parts.1) \(parts.2)"
+        }
+        return normalized
     }
 
     var preciseTime: Bool {

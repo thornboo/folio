@@ -52,6 +52,17 @@ struct ReceiptEvidenceTests {
         #expect(result.verifiesExpense(reading))
     }
 
+    @Test func joinedDateAndTimeRequireAnUnambiguousBoundary() throws {
+        var lines = image
+        lines[5] = "付款时间 2026-01-1609:42:15"
+        let payment = try payment()
+        #expect(ReceiptEvidence(text: lines).verifiesExpense(payment))
+        for stamp in ["2026-01-169:42:15", "2026-01-1625:42:15", "2026-01-1609:42:15附言"] {
+            lines[5] = "付款时间 " + stamp
+            #expect(ReceiptEvidence(text: lines).localReading == nil)
+        }
+    }
+
     @Test func structuredPlatformsDoNotDependOnMatchingFundingAccounts() throws {
         for source in StatementSource.allCases {
             var lines = image
