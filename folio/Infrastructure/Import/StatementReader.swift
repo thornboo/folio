@@ -46,7 +46,9 @@ enum StatementReader {
             }
         }
         guard !lines.isEmpty || !skipped.isEmpty else { throw ImportError.empty }
-        return StatementDocument(source: header.source, scope: scope, lines: lines, skipped: skipped)
+        let period = StatementPeriodReader.read(rows.prefix(header.offset), lines: lines)
+        return StatementDocument(
+            source: header.source, scope: scope, lines: lines, skipped: skipped, declaredPeriod: period)
     }
 }
 

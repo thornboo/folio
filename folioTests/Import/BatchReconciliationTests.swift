@@ -6,6 +6,50 @@ import Testing
 @MainActor struct BatchReconciliationTests {
     private final class Resources: NSObject {}
 
+    @Test func splitExportsRememberGapsWithoutAssumingMissingSpending() async throws {
+        let f = try await RulesFixture()
+        defer { f.finish() }
+        let today = "2025-02-01"
+        var schedule = ReconciliationSchedule()
+        schedule.configure(.monthly, sources: [.alipay, .wechat], today: today)
+        let due = try #require(schedule.due(on: today, inbox: f.data.imports))
+        func statement(_ title: String, day: String) throws -> StatementDocument {
+            let file = """
+                支付宝个人账单
+                \(title)
+                交易时间,交易对方,收/支,金额,收/付款方式,交易状态,交易订单号
+                2025-01-\(day) 12:00:00,云朵便利店,支出,15,工资卡,交易成功,SALE-\(day)
+                """
+            return try StatementReader.decode(Data(file.utf8), format: "csv")
+        }
+        let start = try statement("起始时间：[2025-01-01 00:00:00] 终止时间：[2025-01-10 23:59:59]", day: "06")
+        let end = try statement("账单周期：2025/01/15 至 2025/01/31", day: "24")
+        let fill = try statement("开始日期,2025-01-10\n结束日期,2025-01-16", day: "12")
+        #expect(try statement("导出时间：2025-01-31", day: "05").declaredPeriod == nil)
+        #expect(try statement("交易时间范围：2025-01-01 至 2025-01-03", day: "05").declaredPeriod == nil)
+        #expect(try statement("账单周期：2025-01-01 至 2025-01-31\n交易类型：仅支出", day: "05").declaredPeriod == nil)
+        #expect(try statement("起始时间：2025-01-01 14:00:00 终止时间：2025-01-31", day: "05").declaredPeriod == nil)
+
+        for document in [start, end] {
+            let plan = try await f.ledger.previewReconciliation([document], choices: .init(period: due.period))
+            try await f.ledger.commitReconciliation(plan)
+            schedule.record(plan, for: due, inbox: try f.data.imports, today: today)
+        }
+        let restored = try JSONDecoder().decode(ReconciliationSchedule.self, from: JSONEncoder().encode(schedule))
+        let current = try f.data.imports
+        let ranges = restored.coverage(for: nil, due: due, inbox: current)
+        #expect(ranges.first?.gaps == [ReconciliationPeriod(start: "2025-01-11", end: "2025-01-14")])
+        #expect(ranges.last?.hasFiles == false)
+        let preview = try await f.ledger.previewReconciliation([fill])
+        let complete = restored.coverage(for: preview, due: due, inbox: current)
+        #expect(complete.filter(\.canSuggest).map(\.source) == [.alipay])
+        #expect(restored.due(on: today, inbox: current) == due)
+        let last = try #require(current.batches.first { $0.source == .alipay })
+        try await f.ledger.save { try await $0.undoImport(last.id) }
+        let afterUndo = restored.coverage(for: nil, due: due, inbox: try f.data.imports)
+        #expect(afterUndo.first?.gaps == [ReconciliationPeriod(start: "2025-01-11", end: "2025-01-31")])
+    }
+
     @Test func missedPeriodsStayOpenPerSourceAndUndoReopensThePeriod() async throws {
         let f = try await RulesFixture()
         defer { f.finish() }

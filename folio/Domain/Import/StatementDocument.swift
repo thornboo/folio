@@ -102,6 +102,8 @@ struct StatementDocument: Sendable {
     let scope: String
     let lines: [StatementLine]
     let skipped: [Skipped]
+    // A range explicitly declared by the export, independent of its first and last transaction.
+    var declaredPeriod: ReconciliationPeriod?
     var methods: [String] { Set(lines.map(\.method)).sorted() }
 }
 

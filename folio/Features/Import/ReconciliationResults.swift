@@ -138,7 +138,7 @@ private struct SourceRows: View {
                     Text("\(files.count) 份").font(.caption).foregroundStyle(.secondary)
                 }
                 if let range = range(of: items) {
-                    Text(range).font(.caption).foregroundStyle(.secondary)
+                    Text("流水日期 · \(range)").font(.caption).foregroundStyle(.secondary)
                 } else {
                     Text("范围内没有可读取的流水").font(.caption).foregroundStyle(.secondary)
                 }

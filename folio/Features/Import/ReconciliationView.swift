@@ -25,6 +25,7 @@ struct ReconciliationView: View {
     @State private var pending: StatementBatchReader?
     @State private var plan: ReconciliationPlan?
     @State private var finished: ReconciliationPlan?
+    @State private var reviewedDue: ReconciliationDue?
     @State private var selectedShares = Set<String>()
     @State private var picker = false
     @State private var mail = false
@@ -90,6 +91,7 @@ struct ReconciliationView: View {
                         schedule
                     } else if let plan {
                         ReconciliationResults(plan: plan, accounts: accounts, held: $choices.held)
+                        CoverageSection(items: coverage(plan, for: due))
                         ReconciliationAccounts(plan: plan, accounts: accounts, choices: $choices)
                         Button("重新选择账单") { clearSelection() }
                     } else if issue == nil {
@@ -284,6 +286,7 @@ struct ReconciliationView: View {
                 Text(due.names).foregroundStyle(.secondary)
                 Button("已自行核对或本期无流水") { completion = true }
             }
+            CoverageSection(items: coverage(nil, for: due).filter(\.hasFiles))
         } else {
             Section {
                 Button {
@@ -314,20 +317,27 @@ struct ReconciliationView: View {
         } footer: {
             Text("待确认流水不影响余额。可在账单导入页继续核对，或在导入记录中按来源撤销。")
         }
-        if let due, choices.period == due.period && !covered(due).isEmpty {
+        let current = due == reviewedDue ? due : nil
+        CoverageSection(items: coverage(result, for: current))
+        if current != nil {
             Section {
                 Button("确认本期已核对的来源") { completion = true }
+                    .accessibilityIdentifier("reconciliation.confirmSources")
             } footer: {
-                Text("请确认文件覆盖整个对账期。未选择的来源将继续提醒。")
+                Text("仅预选已覆盖整期且没有异常的来源。请核实后再标记完成，其他来源会继续提醒。")
             }
         }
         Button("继续选择账单") { clearSelection() }
     }
 
+    private func coverage(_ plan: ReconciliationPlan?, for due: ReconciliationDue?) -> [ReconciliationCoverage] {
+        guard let snapshot else { return [] }
+        return ledger.reconciliation.coverage(for: plan, due: due, inbox: snapshot.imports)
+    }
+
     private func covered(_ due: ReconciliationDue) -> Set<StatementSource> {
-        guard let finished, finished.input.choices.period == due.period else { return [] }
-        let unsafe = Set(finished.documents.filter(\.requiresManualReview).map(\.source))
-        return Set(finished.groups.map(\.document.source)).intersection(due.sources).subtracting(unsafe)
+        guard let finished, reviewedDue == due else { return [] }
+        return Set(coverage(finished, for: due).filter(\.canSuggest).map(\.source)).intersection(due.sources)
     }
 
     private func choose() {
@@ -422,12 +432,25 @@ struct ReconciliationView: View {
 
     private func save(_ shown: ReconciliationPlan) {
         guard ready, let selection, plan?.id == shown.id, !saving else { return }
+        let reminder = due
         saving = true
         Task {
             defer { saving = false }
             do {
                 if shown.importCount > 0 { try await ledger.commitReconciliation(shown) }
                 finished = shown
+                if let reminder, shown.input.choices.period == nil || shown.input.choices.period == reminder.period {
+                    reviewedDue = reminder
+                    if shown.documents.contains(where: { $0.declaredPeriod != nil }) {
+                        do {
+                            try ledger.updateReconciliation { schedule, inbox in
+                                schedule.record(shown, for: reminder, inbox: inbox, today: BusinessDay.local(.now))
+                            }
+                        } catch {
+                            issue = "对账已完成，未能保存文件覆盖范围。请手动核对本期进度，无需再次入账。"
+                        }
+                    }
+                }
                 if let item = selection.mailItem {
                     do { try ledger.mailSync.dismiss(item, in: ledger) } catch {
                         issue = "对账已完成。待处理邮件未移除，请返回邮箱核对，无需再次入账。"
@@ -445,6 +468,7 @@ struct ReconciliationView: View {
         pending = nil
         plan = nil
         finished = nil
+        reviewedDue = nil
         selection = nil
         confirming = false
         choices = ReconciliationChoices(period: due?.period)
