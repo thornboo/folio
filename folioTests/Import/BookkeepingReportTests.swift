@@ -30,15 +30,15 @@ import Testing
         defer { f.finish() }
         let batch = try await post(f)
         let data = try f.data
-        let report = BookkeepingReport(snapshot: data, now: batch.createdAt)
+        let report = data.imports.report(at: batch.createdAt)
         #expect(report.automaticCount == 1 && report.automaticFen == 1680)
         #expect(report.duplicates == 1 && report.processedCount == 1)
         #expect(report.automatic.first?.source == .wechat)
         let start = PostingUsage.startOfDay(Int64(batch.createdAt.timeIntervalSince1970))
         let next = Date(timeIntervalSince1970: TimeInterval(start + 86400))
-        #expect(!BookkeepingReport(snapshot: data, now: next).hasActivity)
+        #expect(!data.imports.report(at: next).hasActivity)
         try await f.ledger.save { try await $0.undoImport(batch.id) }
-        #expect(try !BookkeepingReport(snapshot: f.data, now: batch.createdAt).hasActivity)
+        #expect(try !f.data.imports.report(at: batch.createdAt).hasActivity)
     }
 
     @Test func manualReplacementNeverRevivesAnAutomaticCharge() async throws {
@@ -57,8 +57,8 @@ import Testing
         let after = try f.data
         let replacement = try #require(after.imports.linked.values.joined().first { $0.id == held.id })
         let time = try #require(replacement.linkedAt)
-        let current = BookkeepingReport(snapshot: after, now: time)
-        #expect(current.manualCount == BookkeepingReport(snapshot: before, now: time).manualCount + 1)
+        let current = after.imports.report(at: time)
+        #expect(current.manualCount == before.imports.report(at: time).manualCount + 1)
         #expect(current.automaticCount == 0 && after.imports.postedToday(at: batch.createdAt) == nil)
         let book = try await f.ledger.postingBook()
         let rule = try #require(book.rules.first)
@@ -76,7 +76,7 @@ import Testing
         source.createdOnLink = false
         source.settlesNotice = true
         let linked = ImportInbox(pending: [], batches: [batch], linked: [id: [source, source]])
-        let report = BookkeepingReport(inbox: linked, now: batch.createdAt)
+        let report = linked.report(at: batch.createdAt)
         #expect(report.linkedCount == 1 && report.settledCount == 1)
         #expect(report.processedCount == 1 && report.manualCount == 0)
         #expect(report.automaticFen == 1680)

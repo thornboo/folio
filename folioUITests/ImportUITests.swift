@@ -40,6 +40,50 @@ final class ImportUITests: LedgerAppTests {
         openTab("tab.home", in: app)
     }
 
+    func testDailyReportOpensPrioritizedInbox() {
+        let revised = coffee.replacingOccurrences(of: "16.80", with: "18.80")
+        let app = launch(statement: mixed + "\n" + revised)
+        addAccount(app, name: "工资卡", balance: "5000")
+        openImports(in: app)
+        preview(app)
+        confirm(app)
+        leaveImports(app)
+        let pending = app.buttons["home.pending"]
+        XCTAssertTrue(pending.waitForExistence(timeout: 5))
+        // Both versions of the disputed order need review. Only the subway charge is posted.
+        XCTAssertTrue(pending.label.contains("3 项待处理"), pending.label)
+        capture(app, "8H-Home")
+        let report = app.buttons["home.dailyReport"]
+        XCTAssertLessThan(report.frame.maxY, pending.frame.minY, "\(report.frame) versus \(pending.frame)")
+        tap(report)
+        expectText("¥3.20", for: app.staticTexts["daily.net"])
+        for id in ["daily.duplicates", "daily.skipped"] {
+            let item = app.descendants(matching: .any)[id].firstMatch
+            XCTAssertTrue(item.waitForExistence(timeout: 4))
+            XCTAssertTrue(item.label.contains("1 条"), item.label)
+        }
+        tap(app.buttons["daily.inbox"])
+        let conflicts = app.buttons.matching(identifier: "imports.review.云朵咖啡")
+        let conflict = conflicts.firstMatch
+        let transfer = app.buttons["imports.review.转账"]
+        XCTAssertTrue(conflict.waitForExistence(timeout: 5))
+        XCTAssertEqual(conflicts.count, 2)
+        XCTAssertTrue(transfer.exists && conflict.frame.minY < transfer.frame.minY)
+        capture(app, "8H-Inbox")
+        tap(app.buttons["tasks.filter"].firstMatch)
+        tap(
+            app.buttons.matching(NSPredicate(format: "identifier == 'tasks.filter.重复与冲突' OR label BEGINSWITH '重复与冲突'"))
+                .firstMatch)
+        XCTAssertTrue(transfer.waitForNonExistence(timeout: 4))
+        XCTAssertTrue(conflict.exists)
+        tap(app.buttons["credit.mask"])
+        XCTAssertFalse(app.buttons["posting.todayReport"].exists)
+        XCTAssertFalse(conflict.exists)
+        XCTAssertFalse(app.buttons["imports.review.hidden"].firstMatch.isEnabled)
+        leaveImports(app)
+        XCTAssertFalse(pending.exists || app.buttons["home.dailyReport"].exists)
+    }
+
     func testMixedStatementRelaunchReplayAndUndo() {
         let app = launch(statement: mixed)
         addAccount(app, name: "工资卡", balance: "5000")
@@ -107,8 +151,8 @@ final class ImportUITests: LedgerAppTests {
         preview(app)
         confirm(app)
         tap(app.buttons["credit.mask"])
-        XCTAssertTrue(app.buttons["imports.review.云朵咖啡"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["imports.review.云朵咖啡"].isEnabled)
+        XCTAssertTrue(app.buttons["imports.review.hidden"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["imports.review.hidden"].isEnabled)
         tap(app.buttons["credit.mask"])
         tap(app.buttons["imports.review.云朵咖啡"])
         tap(app.buttons["review.account"])

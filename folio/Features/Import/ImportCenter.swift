@@ -198,15 +198,20 @@ struct ImportCenter: View {
                 ? agenda.conflicts + agenda.records
                 : selected == .conflicts ? agenda.conflicts : selected == .records ? agenda.records : []
             VStack(alignment: .leading, spacing: 12) {
-                FolioSectionHeader("待处理", subtitle: "\(agenda.count) 项") {
-                    if agenda.filters.count > 2 || !agenda.cleanup.isEmpty {
+                FolioSectionHeader(
+                    agenda.hasAttention || agenda.matching ? "待处理" : "可清理",
+                    subtitle: agenda.count > 0 ? "\(agenda.count) 项" : nil
+                ) {
+                    if agenda.filters.count > 2 || (agenda.hasAttention && !agenda.cleanup.isEmpty) {
                         Menu {
                             ForEach(agenda.filters, id: \.self) { option in
                                 Button {
                                     filter = option
                                     showAll = false
                                 } label: {
-                                    let title = option.rawValue + " · \(agenda.count(for: option))"
+                                    let title =
+                                        option == .all
+                                        ? option.rawValue : option.rawValue + " · \(agenda.count(for: option))"
                                     if option == selected {
                                         Label(title, systemImage: "checkmark")
                                     } else {
@@ -307,7 +312,9 @@ struct ImportCenter: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .accessibilityIdentifier("imports.review.\(event.line.merchant)")
+                        .accessibilityIdentifier(
+                            hidden ? "imports.review.hidden" : "imports.review.\(event.line.merchant)"
+                        )
                         .disabled(hidden)
 
                         if index < items.count - 1 {

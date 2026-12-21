@@ -123,12 +123,31 @@ struct ImportInbox: Sendable {
     let pending: [ImportEvidence]
     let batches: [ImportBatch]
     let linked: [String: [ImportEvidence]]
-    var retiredNotices: [ImportEvidence] = []
+    let retiredNotices: [ImportEvidence]
+    private let daily: BookkeepingReport
+
+    init(
+        pending: [ImportEvidence], batches: [ImportBatch], linked: [String: [ImportEvidence]],
+        retiredNotices: [ImportEvidence] = [], now: Date = .now
+    ) {
+        self.pending = pending
+        self.batches = batches
+        self.linked = linked
+        self.retiredNotices = retiredNotices
+        // Aggregate once on the database queue. A later snapshot replaces the
+        // whole value, so undo and backup restore cannot leave stale totals.
+        daily = BookkeepingReport(batches: batches, linked: linked, now: now)
+    }
+
+    func report(at now: Date = .now) -> BookkeepingReport {
+        if daily.day.contains(Int64(now.timeIntervalSince1970)) { return daily }
+        return BookkeepingReport(batches: batches, linked: linked, now: now)
+    }
 
     /// Based on import time and the original posting decision. Later manual
     /// resolutions of pending items are not counted as automatic.
     func postedToday(at now: Date = Date()) -> (count: Int, amount: Int64)? {
-        let report = BookkeepingReport(inbox: self, now: now)
+        let report = report(at: now)
         guard report.automaticCount > 0, let amount = report.automaticFen else { return nil }
         return (report.automaticCount, amount)
     }

@@ -98,6 +98,20 @@ final class ShortcutUITests: LedgerAppTests {
         tap(choose)
         tap(app.buttons["preview.confirm"])
         XCTAssertTrue(app.navigationBars["导入预览"].waitForNonExistence(timeout: 6))
+        let report = app.buttons["posting.todayReport"].firstMatch
+        if !report.isHittable { app.swipeDown() }
+        tap(report)
+        expectText("¥29.30", for: app.staticTexts["daily.net"])
+        let automatic = app.descendants(matching: .any)["daily.automatic"].firstMatch
+        XCTAssertTrue(automatic.waitForExistence(timeout: 5))
+        XCTAssertTrue(automatic.label.contains("¥12.50"), automatic.label)
+        for id in ["daily.manual", "daily.linked", "daily.settled"] {
+            let item = app.descendants(matching: .any)[id].firstMatch
+            XCTAssertTrue(item.waitForExistence(timeout: 5))
+            XCTAssertTrue(item.label.contains("1 笔"), item.label)
+        }
+        capture(app, "8H-Daily")
+        tap(app.buttons["daily.done"])
         let notices = app.buttons["imports.notices"].firstMatch
         if !notices.isHittable { app.swipeDown() }
         tap(notices)
@@ -111,6 +125,16 @@ final class ShortcutUITests: LedgerAppTests {
         tap(app.buttons["notices.done"])
         tap(app.navigationBars.buttons.firstMatch)
         expectCash("¥4,983.20", in: app)
+        tap(app.buttons["home.dailyReport"])
+        expectText("¥16.80", for: app.staticTexts["daily.net"])
+        XCTAssertTrue(automatic.waitForExistence(timeout: 5))
+        XCTAssertTrue(automatic.label.contains("0 笔"), automatic.label)
+        tap(app.buttons["daily.history"])
+        let history = app.staticTexts["导入记录"].firstMatch
+        XCTAssertTrue(history.waitForExistence(timeout: 5))
+        XCTAssertTrue(history.wait(for: \.isHittable, toEqual: true, timeout: 4))
+        tap(app.descendants(matching: .any)["imports.batch.alipay"].firstMatch)
+        XCTAssertTrue(app.buttons["imports.undo"].firstMatch.waitForExistence(timeout: 5))
     }
 
     func testSpokenExpenseWaitsForTheActualFundingAccount() {

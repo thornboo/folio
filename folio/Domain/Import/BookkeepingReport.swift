@@ -3,6 +3,7 @@ import Foundation
 /// Work done on imports during one Beijing day. A payment may have happened
 /// much earlier. Today's actual spending comes from LedgerSnapshot separately.
 struct BookkeepingReport: Sendable {
+    let day: Range<Int64>
     let automatic: [StandingExpense]
     let automaticFen: Int64?
     let manualCount: Int
@@ -17,19 +18,16 @@ struct BookkeepingReport: Sendable {
         automaticCount > 0 || manualCount > 0 || linkedCount > 0 || duplicates > 0 || skipped > 0
     }
 
-    init(snapshot: LedgerSnapshot, now: Date = .now) {
-        self.init(inbox: snapshot.imports, now: now)
-    }
-
-    init(inbox: ImportInbox, now: Date) {
+    init(batches: [ImportBatch], linked evidenceByTransaction: [String: [ImportEvidence]], now: Date) {
         let start = PostingUsage.startOfDay(Int64(now.timeIntervalSince1970))
         let day = start..<(start + 86400)
+        self.day = day
         var posted = [StandingExpense]()
         var originalOwners = Set<String>()
         var processed = Set<String>()
         var repeated = 0
         var omitted = 0
-        for batch in inbox.batches where !batch.undone {
+        for batch in batches where !batch.undone {
             let today = day.contains(Int64(batch.createdAt.timeIntervalSince1970))
             if today {
                 repeated += batch.duplicate
@@ -50,7 +48,7 @@ struct BookkeepingReport: Sendable {
         var confirmed = 0
         var linked = 0
         var settled = 0
-        for (id, evidence) in inbox.linked {
+        for (id, evidence) in evidenceByTransaction {
             var created = false
             var matched = false
             var verified = false

@@ -14,46 +14,15 @@ struct BookkeepingOverview: View {
 
     var body: some View {
         let agenda = ledger.agenda(for: snapshot)
-        let report = BookkeepingReport(snapshot: snapshot)
-        FolioCard(padding: 15) {
-            VStack(spacing: 13) {
-                Button {
-                    showing = true
-                } label: {
-                    HStack(spacing: 12) {
-                        FolioIconBadge(symbol: "calendar", color: FolioTheme.accent, size: 38)
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("记账日报").font(.headline)
-                            Text(summary(report))
-                                .font(.caption).foregroundStyle(.secondary)
-                                .lineLimit(2).fixedSize(horizontal: false, vertical: true)
-                        }
-                        Spacer(minLength: 0)
-                        Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(.tertiary)
-                    }.contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier(home ? "home.dailyReport" : "posting.todayReport")
-                if home && agenda.hasAttention {
-                    FolioDivider(inset: 0)
-                    Button {
-                        open(.inbox)
-                    } label: {
-                        HStack(spacing: 12) {
-                            FolioIconBadge(symbol: "tray.full.fill", color: .orange, size: 38)
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(agenda.count > 0 ? "\(agenda.count) 项待处理" : "检查账单来源")
-                                    .font(.subheadline.weight(.semibold))
-                                Text(agenda.summary).font(.caption).foregroundStyle(.secondary)
-                            }
-                            Spacer(minLength: 0)
-                            Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(.tertiary)
-                        }.contentShape(Rectangle())
-                    }.buttonStyle(.plain).accessibilityIdentifier("home.pending")
-                }
-            }
+        let report = snapshot.imports.report()
+        Button {
+            showing = true
+        } label: {
+            row(title: "记账日报", detail: summary(report), icon: "calendar", color: FolioTheme.accent)
         }
+        .buttonStyle(.plain)
         .privacySensitive()
+        .accessibilityIdentifier(home ? "home.dailyReport" : "posting.todayReport")
         .sheet(isPresented: $showing, onDismiss: followSelection) {
             AmountVisibilityGate {
                 NavigationStack {
@@ -64,6 +33,34 @@ struct BookkeepingOverview: View {
                 }
             }
         }
+        if home && agenda.hasAttention {
+            Button {
+                open(.inbox)
+            } label: {
+                row(
+                    title: agenda.count > 0 ? "\(agenda.count) 项待处理" : "检查账单来源",
+                    detail: agenda.summary, icon: "tray.full.fill", color: .orange)
+            }
+            .buttonStyle(.plain)
+            .privacySensitive()
+            .accessibilityIdentifier("home.pending")
+        }
+    }
+
+    private func row(title: String, detail: String, icon: String, color: Color) -> some View {
+        FolioCard(padding: 14) {
+            HStack(spacing: 12) {
+                FolioIconBadge(symbol: icon, color: color, size: 38)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title).font(.headline)
+                    Text(detail).font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(.tertiary)
+            }
+        }
+        .contentShape(Rectangle())
     }
 
     private func followSelection() {
@@ -75,8 +72,14 @@ struct BookkeepingOverview: View {
         if report.automaticCount > 0, let amount = report.automaticFen {
             return "今日自动入账 \(report.automaticCount) 笔 · \(Yuan.format(amount))"
         }
+        if report.processedCount > 0 {
+            let total = "今日整理 \(report.processedCount) 笔"
+            if report.settledCount > 0 { return total + " · 已核销 \(report.settledCount) 笔" }
+            if report.duplicates > 0 { return total + " · 跳过重复 \(report.duplicates) 条" }
+            return total
+        }
         if report.hasActivity {
-            return "今日整理 \(report.processedCount) 笔 · 已核销 \(report.settledCount) 笔"
+            return "今日跳过 \(report.duplicates + report.skipped) 条，其中重复 \(report.duplicates) 条"
         }
         return "查看今日净支出和账单整理进度"
     }
@@ -92,7 +95,7 @@ private struct BookkeepingDayView: View {
     var body: some View {
         Group {
             if phase == .active, case .ready(let snapshot) = ledger.state, ledger.acceptsShares {
-                let report = BookkeepingReport(snapshot: snapshot)
+                let report = snapshot.imports.report()
                 let agenda = ledger.agenda(for: snapshot)
                 ScrollView {
                     VStack(alignment: .leading, spacing: 18) {
@@ -121,8 +124,8 @@ private struct BookkeepingDayView: View {
                                     metric("手动确认入账", "\(report.manualCount) 笔", "manual")
                                     metric("关联已有交易", "\(report.linkedCount) 笔", "linked")
                                     if report.settledCount > 0 {
-                                        metric("其中通知已核销", "\(report.settledCount) 笔", "settled")
-                                            .font(.caption).foregroundStyle(.secondary)
+                                        metric("其中已核销通知", "\(report.settledCount) 笔", "settled")
+                                            .font(.footnote).foregroundStyle(.secondary)
                                     }
                                     if report.duplicates > 0 || report.skipped > 0 {
                                         FolioDivider(inset: 0)
@@ -131,7 +134,7 @@ private struct BookkeepingDayView: View {
                                     }
                                 }.font(.subheadline)
                             }
-                            Text("按北京时间统计今天处理的导入和通知。同笔交易只算一次，补记旧账不增加今日净支出。")
+                            Text("按北京时间统计今天处理的账单和通知。同一笔可以先入账再核销，整理总数只计一次。")
                                 .font(.caption).foregroundStyle(.secondary).padding(.horizontal, 4)
                         }
                         inbox(agenda)
