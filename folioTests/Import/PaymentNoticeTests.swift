@@ -19,12 +19,26 @@ struct PaymentNoticeTests {
         #expect(bank.externalID == StatementValues.externalID("BANK-7788"))
         let rendered = String(reflecting: bank)
         #expect(!rendered.contains("BANK-7788") && !rendered.contains("9,876") && !rendered.contains("您尾号"))
+        let partial = try #require(
+            PaymentNoticeReader.read(
+                app: "中国工商银行", title: "交易提醒",
+                body: "您尾号0456的借记卡于01月07日 12:00发生快捷支付人民币8元，交易商户：财付通-云朵超市",
+                receivedAt: received))
+        #expect(partial.channel == .wechat && partial.merchant == "云朵超市" && partial.occurredAt == nil)
+        let unnamed = try #require(
+            PaymentNoticeReader.read(
+                app: "支付宝", title: "支付成功", body: "金额：16.80元，付款方式：银行卡尾号1234", receivedAt: received))
+        #expect(unnamed.funding == nil)
 
         let wallet = try #require(
             PaymentNoticeReader.read(
                 app: "支付宝", title: "支付成功", body: "你已向云朵咖啡付款16.80元，付款方式：花呗", receivedAt: received))
         #expect(wallet.funding == .huabei && wallet.externalID == nil && wallet.occurredAt == nil)
-        #expect(wallet.amountFen == 1680 && wallet.event == .expense)
+        #expect(wallet.amountFen == 1680 && wallet.event == .expense && wallet.merchant == nil)
+        let refund = try #require(
+            PaymentNoticeReader.read(
+                app: "支付宝", title: "退款成功", body: "退款金额：8元，退款时间：2025-01-07 12:00:00", receivedAt: received))
+        #expect(refund.event == .refund && refund.occurredAt == time)
         let wechat = try #require(
             PaymentNoticeReader.read(
                 app: "微信", title: "微信支付", subtitle: "支付成功",
@@ -47,11 +61,16 @@ struct PaymentNoticeTests {
             ("微信", "微信支付", "你收到一条消息"),
             ("微信", "微信支付", valid + "，备注：周末晚餐"),
             ("微信", "微信支付", valid + "，验证码：123456"),
+            ("微信", "微信支付", "付款成功，金额：8元，商户：138·0000·0000店，付款方式：零钱"),
+            ("支付宝", "花呗还款提醒", "扣款成功，金额：320元，付款方式：招商银行储蓄卡(1234)"),
+            ("支付宝", "退款成功", "退款金额：8元，付款时间：2025-01-01 10:00:00，退款单号：RF-001"),
             ("支付宝", "支付成功", "验证码 123456，请勿向他人透露"),
             ("支付宝", "支付成功", "付款金额：0元"),
             ("支付宝", "支付成功", "付款金额：1.001元"),
             ("支付宝", "支付成功", "金额：12.50美元"),
             ("支付宝", "支付成功", "付款金额：1元，支付金额：2元"),
+            ("支付宝", "支付成功", "付款金额：8元，支付方式：银行卡，付款方式：花呗"),
+            ("支付宝", "支付成功", "付款金额：8元，交易号：1234，交易单号：2025010712345678"),
             ("支付宝", "支付成功", "付款金额：8元，商户：电话13800000000"),
             ("支付宝", "支付成功", "付款金额：8元，商户：登录验证码"),
             ("支付宝", "支付成功", "付款金额：8元，商户：订单\u{200B}助手"),
