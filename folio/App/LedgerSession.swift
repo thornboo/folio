@@ -205,6 +205,11 @@ final class LedgerSession {
         }
     }
 
+    func reconciliationStatus(for snapshot: LedgerSnapshot) -> ReconciliationStatus {
+        reconciliation.status(
+            on: BusinessDay.local(.now), inbox: snapshot.imports, incoming: inbox.count + mailSync.pending.count)
+    }
+
     func updateReconciliation(_ change: (inout ReconciliationSchedule, ImportInbox) throws -> Void) throws {
         guard acceptsShares, case .ready(let snapshot) = state else { throw ImportError.stale }
         let scope = try currentRuleScope()

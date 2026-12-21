@@ -46,29 +46,10 @@ struct ImportCenter: View {
                         }.buttonStyle(.plain).privacySensitive().accessibilityIdentifier("posting.todayReport")
                     }
                     if session.acceptsShares {
-                        Button {
+                        let status = hidden ? nil : session.reconciliationStatus(for: snapshot)
+                        ReconciliationEntry(status: status) {
                             showReconciliation = true
-                        } label: {
-                            FolioCard(padding: 16) {
-                                HStack(spacing: 12) {
-                                    FolioIconBadge(symbol: "arrow.triangle.2.circlepath", color: FolioTheme.accent)
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        Text("批量对账").font(.headline).foregroundStyle(.primary)
-                                        if !hidden,
-                                            let due = session.reconciliation.due(
-                                                on: BusinessDay.local(.now), inbox: inbox)
-                                        {
-                                            Text("\(due.period.label) · \(due.sources.count) 个来源待核对")
-                                                .font(.caption).foregroundStyle(FolioTheme.accent)
-                                        } else {
-                                            Text("ZIP 解压、多份账单查重与补漏").font(.caption).foregroundStyle(.secondary)
-                                        }
-                                    }
-                                    Spacer(minLength: 4)
-                                    Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(.tertiary)
-                                }
-                            }
-                        }.buttonStyle(.plain).disabled(hidden).accessibilityIdentifier("imports.reconcile")
+                        }.disabled(hidden)
                     }
                     ShareInboxView(snapshot: snapshot, hidden: hidden)
                     if !hidden, !session.mailSync.pending.isEmpty || session.mailSync.warning != nil {

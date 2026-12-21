@@ -59,6 +59,8 @@ import Testing
         let source = try #require(inbox.batches.first?.source)
         let other: StatementSource = source == .alipay ? .wechat : .alipay
         var schedule = ReconciliationSchedule()
+        #expect(!schedule.status(on: "2025-01-06", inbox: inbox).estimated)
+        #expect(schedule.status(on: "2025-01-06", inbox: inbox, incoming: 1).estimated)
         schedule.configure(.weekly, sources: [source, other], today: "2025-01-06")
         let today = "2025-01-23"
         let due = try #require(schedule.due(on: today, inbox: inbox))
@@ -67,10 +69,17 @@ import Testing
         let remaining = try #require(schedule.due(on: today, inbox: inbox))
         #expect(remaining.period == first && remaining.sources == [other])
         try schedule.complete(remaining, sources: [other], inbox: inbox, today: today)
-        #expect(schedule.due(on: today, inbox: inbox)?.period == second)
+        let current = schedule.status(on: "2025-01-06", inbox: inbox)
+        #expect(!current.estimated && current.channels.allSatisfy { $0.verifiedThrough == first.end })
+        let next = try #require(schedule.due(on: today, inbox: inbox))
+        #expect(next.period == second)
+        try schedule.complete(next, sources: [source, other], inbox: inbox, today: today)
         try await f.ledger.save { try await $0.undoImport(inbox.batches[0].id) }
-        let reopened = try #require(schedule.due(on: today, inbox: f.data.imports))
+        let status = schedule.status(on: today, inbox: try f.data.imports)
+        let reopened = try #require(status.due)
         #expect(reopened.period == first && reopened.sources == [source])
+        #expect(status.estimated && status.channels.first { $0.source == source }?.verifiedThrough == nil)
+        #expect(status.channels.first { $0.source == other }?.verifiedThrough == second.end)
         #expect(ReconciliationCadence.monthly.lastClosed(on: "2024-03-01")?.end == "2024-02-29")
     }
 
@@ -89,6 +98,9 @@ import Testing
         try await f.ledger.commitReconciliation(plan)
         let after = try f.data
         #expect(after.cashFen == before.cashFen.map { $0 + 4000 })
+        let status = ReconciliationSchedule().status(on: "2025-02-01", inbox: after.imports)
+        #expect(status.estimated && status.pending == 3 && status.due == nil)
+        #expect(status.channels.allSatisfy { !$0.tracked && $0.verifiedThrough == nil })
         let coffee = try #require(after.entries.first { $0.memo == "云朵咖啡" })
         #expect(after.imports.linked[coffee.id]?.count == 2)
         #expect(after.imports.batches.count { $0.reconciliationID == plan.id.uuidString } == 4)

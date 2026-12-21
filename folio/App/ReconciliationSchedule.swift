@@ -11,6 +11,30 @@ struct ReconciliationDue: Equatable, Sendable {
     }
 }
 
+/// A reminder, an unresolved transaction and an unprocessed file are different
+/// signals. None provides a reliable amount to subtract from the cash forecast.
+struct ReconciliationStatus: Sendable {
+    struct Channel: Identifiable, Sendable {
+        let source: StatementSource
+        let tracked: Bool
+        let verifiedThrough: String?
+        let outstanding: ReconciliationPeriod?
+        let pending: Int
+        var id: StatementSource { source }
+    }
+
+    let channels: [Channel]
+    let incoming: Int
+    var pending: Int { channels.reduce(0) { $0 + $1.pending } }
+    var estimated: Bool { incoming > 0 || pending > 0 || channels.contains { $0.outstanding != nil } }
+
+    var due: ReconciliationDue? {
+        guard let period = channels.compactMap(\.outstanding).min(by: { $0.start < $1.start }) else { return nil }
+        return ReconciliationDue(
+            period: period, sources: Set(channels.filter { $0.outstanding == period }.map(\.source)))
+    }
+}
+
 struct ReconciliationSchedule: Codable, Equatable, Sendable {
     private struct Check: Codable, Equatable, Sendable {
         let source: StatementSource
@@ -90,19 +114,36 @@ struct ReconciliationSchedule: Codable, Equatable, Sendable {
     }
 
     func due(on today: String, inbox: ImportInbox) -> ReconciliationDue? {
-        guard let latest = cadence.lastClosed(on: today) else { return nil }
-        let active = Set(inbox.batches.filter { !$0.undone }.map(\.id))
-        var periods = [StatementSource: ReconciliationPeriod]()
-        for source in sources {
-            var next: ReconciliationPeriod? = first[source] ?? latest
-            for check in checks where check.source == source && check.period == next {
-                guard check.batches.isSubset(of: active) else { break }
-                next = cadence.nextDue(on: today, after: check.period)
+        status(on: today, inbox: inbox).due
+    }
+
+    /// Walk from the first scheduled period. A later confirmation cannot bridge
+    /// an undone import, and the most recent payment is never a verification date.
+    func status(on today: String, inbox: ImportInbox, incoming: Int = 0) -> ReconciliationStatus {
+        let latest = cadence.lastClosed(on: today)
+        let active = checks.isEmpty ? [] : Set(inbox.batches.filter { !$0.undone }.map(\.id))
+        var channels = [ReconciliationStatus.Channel]()
+        for source in StatementSource.allCases {
+            let pending = inbox.pending.count { $0.source == source && !$0.undone }
+            let tracked = latest != nil && sources.contains(source)
+            guard tracked || pending > 0 else { continue }
+            var verified: String?
+            var outstanding: ReconciliationPeriod?
+            if tracked, let latest {
+                var next: ReconciliationPeriod? = first[source] ?? latest
+                for check in checks where check.source == source && check.period == next {
+                    guard check.period.end <= latest.end, check.batches.isSubset(of: active) else { break }
+                    verified = check.period.end
+                    next = cadence.nextDue(on: today, after: check.period)
+                }
+                if let next, next.end <= latest.end { outstanding = next }
             }
-            if let next, next.end <= latest.end { periods[source] = next }
+            channels.append(
+                .init(
+                    source: source, tracked: tracked, verifiedThrough: verified, outstanding: outstanding,
+                    pending: pending))
         }
-        guard let period = periods.values.min(by: { $0.start < $1.start }) else { return nil }
-        return ReconciliationDue(period: period, sources: Set(periods.filter { $0.value == period }.keys))
+        return ReconciliationStatus(channels: channels, incoming: incoming)
     }
 
     /// Only an explicit acknowledgment advances the selected sources. Keep a

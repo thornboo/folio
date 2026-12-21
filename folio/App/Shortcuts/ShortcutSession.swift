@@ -73,6 +73,9 @@ extension LedgerSession {
         let period = snapshot.plan.window.usesPayday ? "发薪前" : "未来 30 天"
         let fen = projection.discretionaryFen
         if fen < 0 { return "\(period)预计还差 \(Yuan.input(fen).dropFirst()) 元。" }
+        if reconciliationStatus(for: snapshot).estimated {
+            return "\(period)预计可支配 \(Yuan.input(fen)) 元，请在 folio 核对账单。"
+        }
         return "\(period)还能花 \(Yuan.input(fen)) 元。"
     }
 

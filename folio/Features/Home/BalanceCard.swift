@@ -4,6 +4,7 @@ struct BalanceCard: View {
     @Environment(\.colorScheme) private var colorScheme
     let snapshot: LedgerSnapshot
     let hidden: Bool
+    var estimated = false
     var toggleMask: (() -> Void)? = nil
     let showPlan: () -> Void
     let action: () -> Void
@@ -13,6 +14,7 @@ struct BalanceCard: View {
 
     private var balanceTitle: String {
         let period = snapshot.plan.window.usesPayday ? "发薪前" : "未来 30 天"
+        if estimated && !hidden && snapshot.plan.projection != nil { return period + "预计可支配" }
         let negative = !hidden && (snapshot.plan.projection?.discretionaryFen ?? 0) < 0
         return period + (negative ? "可支配金额" : "还能花")
     }
@@ -106,6 +108,12 @@ struct BalanceCard: View {
                     .font(.footnote)
                     .monospacedDigit()
                     .privacySensitive()
+                    if estimated && !hidden {
+                        Text("如有未记支出，实际可用金额可能更低")
+                            .font(.footnote).foregroundStyle(.secondary)
+                            .accessibilityIdentifier("home.estimate")
+                            .privacySensitive()
+                    }
                 }
             } else {
                 Text(snapshot.accounts.isEmpty ? "添加一个现金或银行卡账户后自动计算" : "点上方进入资金计划核对")

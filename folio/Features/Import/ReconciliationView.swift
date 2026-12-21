@@ -91,7 +91,8 @@ struct ReconciliationView: View {
                         schedule
                     } else if let plan {
                         ReconciliationResults(plan: plan, accounts: accounts, held: $choices.held)
-                        CoverageSection(items: coverage(plan, for: due))
+                        CoverageSection(
+                            items: coverage(plan, for: due), target: plan.input.choices.period ?? due?.period)
                         ReconciliationAccounts(plan: plan, accounts: accounts, choices: $choices)
                         Button("重新选择账单") { clearSelection() }
                     } else if issue == nil {
@@ -286,7 +287,7 @@ struct ReconciliationView: View {
                 Text(due.names).foregroundStyle(.secondary)
                 Button("已自行核对或本期无流水") { completion = true }
             }
-            CoverageSection(items: coverage(nil, for: due).filter(\.hasFiles))
+            CoverageSection(items: coverage(nil, for: due).filter(\.hasFiles), target: due.period)
         } else {
             Section {
                 Button {
@@ -318,7 +319,7 @@ struct ReconciliationView: View {
             Text("待确认流水不影响余额。可在账单导入页继续核对，或在导入记录中按来源撤销。")
         }
         let current = due == reviewedDue ? due : nil
-        CoverageSection(items: coverage(result, for: current))
+        CoverageSection(items: coverage(result, for: current), target: result.input.choices.period ?? current?.period)
         if current != nil {
             Section {
                 Button("确认本期已核对的来源") { completion = true }

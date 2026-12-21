@@ -51,6 +51,10 @@ struct ShortcutTests {
         let workspace = try ledger.reviewWorkspace(for: snapshot.revision)
         ledger.preferences.set(workspace.binding.uuidString, forKey: LedgerSession.spokenFundsKey)
         #expect(try await ledger.shortcutFunds() == "未来 30 天还能花 3187.50 元。")
+        try ledger.updateReconciliation { plan, _ in
+            plan.configure(.monthly, sources: [.wechat], today: BusinessDay.local(.now))
+        }
+        #expect(try await ledger.shortcutFunds() == "未来 30 天预计可支配 3187.50 元，请在 folio 核对账单。")
         ledger.preferences.set(true, forKey: "maskAmounts")
         #expect(try await ledger.shortcutFunds() == nil)
     }
