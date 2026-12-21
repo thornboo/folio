@@ -327,25 +327,29 @@ private struct Matcher {
         let bank = source == .bank ? line : other.line
         let wallet = source == .bank ? other.line : line
         let provider = source == .bank ? other.source : source
-        let prefixes: [(String, StatementSource)] = [
-            ("财付通-微信支付", .wechat), ("微信支付", .wechat), ("财付通", .wechat),
-            ("支付宝", .alipay), ("云闪付", .unionPay),
-        ]
-        var merchant = bank.merchant
-        var channel: BankProof?
-        for (prefix, platform) in prefixes where merchant.hasPrefix(prefix) {
-            let suffix = merchant.dropFirst(prefix.count)
-            guard suffix.isEmpty || suffix.first.map({ "-－—:：".contains($0) }) == true else { continue }
-            guard platform == provider else { return nil }
-            channel = .channel
-            merchant = suffix.dropFirst().trimmingCharacters(in: .whitespaces)
-            break
-        }
+        let (route, merchant) = StatementSource.bankCounterparty(bank.merchant)
+        guard route == nil || route == provider else { return nil }
         guard bank.identifiedMerchant, wallet.identifiedMerchant, merchant.count >= 2, merchant == wallet.merchant,
             RuleSource.identified(bank.merchant, provider: .bank),
             RuleSource.identified(wallet.merchant, provider: provider),
-            !prefixes.contains(where: { merchant == $0.0 || merchant.hasPrefix($0.0 + "-") })
-        else { return channel }
+            !StatementSource.bankRoutes.contains(where: { merchant == $0.0 || merchant.hasPrefix($0.0 + "-") })
+        else { return route == nil ? nil : .channel }
         return .merchant
+    }
+}
+
+extension StatementSource {
+    fileprivate static let bankRoutes: [(String, StatementSource)] = [
+        ("财付通-微信支付", .wechat), ("微信支付", .wechat), ("财付通", .wechat),
+        ("支付宝", .alipay), ("云闪付", .unionPay),
+    ]
+
+    static func bankCounterparty(_ text: String) -> (channel: StatementSource?, merchant: String) {
+        for (prefix, platform) in bankRoutes where text.hasPrefix(prefix) {
+            let suffix = text.dropFirst(prefix.count)
+            guard suffix.isEmpty || suffix.first.map({ "-－—:：".contains($0) }) == true else { continue }
+            return (platform, suffix.dropFirst().trimmingCharacters(in: .whitespaces))
+        }
+        return (nil, text)
     }
 }
