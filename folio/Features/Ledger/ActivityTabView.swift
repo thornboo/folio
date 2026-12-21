@@ -106,7 +106,7 @@ struct ActivityTabView: View {
                             let count =
                                 hidden
                                 ? 0
-                                : snapshot.imports.pending.count + ledger.inbox.count + ledger.mailSync.pending.count
+                                : snapshot.imports.pending.count + ledger.incomingCount
                             Text(count == 0 ? "导入" : "收件箱(\(count))")
                                 .font(.subheadline.weight(.semibold))
                         }

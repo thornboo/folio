@@ -165,9 +165,12 @@ struct ContentView: View {
             if hidden {
                 session.mailSync.cancel()
                 session.inbox.clear()
+                session.paymentInbox.clear()
                 session.finances.clear()
                 session.invalidateRules()
                 session.models.clear()
+            } else {
+                session.refreshPaymentInbox()
             }
         }
         .task(id: inboxRequest) {
@@ -249,7 +252,7 @@ struct ContentView: View {
                     }
                 }
             }
-            .badge(hidden ? 0 : snapshot.imports.pending.count + session.inbox.count + session.mailSync.pending.count)
+            .badge(hidden ? 0 : snapshot.imports.pending.count + session.incomingCount)
 
             Tab(FolioTab.plan.title, systemImage: FolioTab.plan.symbol, value: FolioTab.plan) {
                 NavigationStack(path: $planPath) {

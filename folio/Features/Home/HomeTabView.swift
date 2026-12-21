@@ -228,7 +228,7 @@ struct HomeTabView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(
                             incoming > 0
-                                ? "收件箱有 \(incoming) 份待处理账单"
+                                ? "收件箱有 \(incoming) 项待处理"
                                 : pending > 0 ? "有 \(pending) 笔导入流水待确认" : "今日自动入账 \(report?.count ?? 0) 笔"
                         )
                         .font(.subheadline.weight(.semibold))

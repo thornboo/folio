@@ -2,6 +2,48 @@ import XCTest
 
 @MainActor
 final class ShortcutUITests: LedgerAppTests {
+    func testPaymentNoticesStayInInboxUntilReviewed() {
+        let app = launch()
+        addAccount(app, name: "招行 1234", balance: "5000")
+        openTab("tab.wallet", in: app)
+        tap(app.buttons["wallet.settings"])
+        let link = app.buttons["settings.shortcuts"].firstMatch
+        XCTAssertTrue(link.waitForExistence(timeout: 5))
+        if !link.isHittable { app.swipeUp() }
+        tap(link)
+        tap(app.buttons["shortcuts.notices"].firstMatch)
+        for name in ["支付宝", "招商银行"] {
+            let source = app.switches["notices.allow.\(name)"].firstMatch
+            XCTAssertTrue(source.waitForExistence(timeout: 5))
+            XCTAssertEqual(source.value as? String, "0")
+            source.coordinate(withNormalizedOffset: CGVector(dx: 0.91, dy: 0.5)).tap()
+            tap(app.alerts.buttons["允许接收"])
+            XCTAssertEqual(source.value as? String, "1")
+        }
+        XCTAssertEqual(app.switches["notices.allow.微信支付"].firstMatch.value as? String, "0")
+        capture(app, "8G2B-Sources")
+        app.terminate()
+        app.launchEnvironment["FOLIO_TEST_PAYMENT_NOTICES"] = "paired"
+        app.launch()
+        openImports(in: app)
+        tap(app.buttons["imports.notices"])
+        let details = app.staticTexts.matching(identifier: "notices.detail")
+        XCTAssertTrue(details.firstMatch.waitForExistence(timeout: 6))
+        XCTAssertEqual(details.count, 1)
+        let detail = details.firstMatch.label
+        for field in ["云朵咖啡", "¥16.80", "支付宝", "招商银行", "招行 1234"] {
+            XCTAssertTrue(detail.contains(field), detail)
+        }
+        capture(app, "8G2B-Inbox")
+        tap(app.buttons["notices.remove"])
+        XCTAssertTrue(app.alerts["移除这 2 条通知？"].waitForExistence(timeout: 4))
+        tap(app.alerts.buttons["移除"])
+        XCTAssertTrue(app.staticTexts["暂无支付通知"].waitForExistence(timeout: 5))
+        tap(app.buttons["notices.done"])
+        tap(app.navigationBars.buttons.firstMatch)
+        expectCash("¥5,000.00", in: app)
+    }
+
     func testSpokenExpenseWaitsForTheActualFundingAccount() {
         let app = launch()
         addAccount(app, name: "工资卡", balance: "5000")

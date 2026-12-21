@@ -76,6 +76,7 @@
 		3018530C59B0B016D59BBEAD /* GRDB in Frameworks */ = {isa = PBXBuildFile; productRef = B4FC7DF1A1729BCC3805A67E /* GRDB */; };
 		30461D51125F6C4954C58273 /* QuestionLedgerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EFF3B7FE1D05ACEBD23815 /* QuestionLedgerTests.swift */; };
 		307848AA3B596BED870F026E /* ImportUndo.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2FFAB187EE723383ADCC9703 /* ImportUndo.swift */; };
+		30B62882602AD784476B54FA /* PaymentNoticeInboxView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA34BF708E6D79777BB250A2 /* PaymentNoticeInboxView.swift */; };
 		311C5647982FA8D3678638A0 /* LoanTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 229DB65618B8762776266596 /* LoanTests.swift */; };
 		31F6CD20083CD0C28C4A8F14 /* PostingSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = D97AD82F4945C025D629FB70 /* PostingSession.swift */; };
 		33A7B219B46858649AB91946 /* QuickEntrySheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 42AC0DE4D591646871AA19D7 /* QuickEntrySheet.swift */; };
@@ -380,6 +381,7 @@
 		F8706CD322E2893E468A7A2C /* MailSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90C6304CDC23EC0A23C2C85B /* MailSync.swift */; };
 		F991AD1D55CAD18D49596620 /* ModelSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = D99AC9D46E11D71A07E2AF28 /* ModelSession.swift */; };
 		F9ADB47E35E13B13CA68E9CB /* 01-alipay.csv in Resources */ = {isa = PBXBuildFile; fileRef = 4FEAA5585812FF52FF1D2105 /* 01-alipay.csv */; };
+		FBB7A8246CDBFE5D24AFDC54 /* PaymentNoticeSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00EA6FFB1622AEA8F70C0C5 /* PaymentNoticeSettings.swift */; };
 		FC66FD7187ED8C6A25AAFA16 /* ReceiptPickerSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8E1B2C07298973B9A727BCD8 /* ReceiptPickerSection.swift */; };
 		FCF7F54BA342AE9CA2E29B48 /* QuestionPeriod.swift in Sources */ = {isa = PBXBuildFile; fileRef = C6E825E2A95A60B0C2C40CB8 /* QuestionPeriod.swift */; };
 		FD9434695E1A55986FC19D46 /* AccountSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 27BFB261597A3ABE0072ADEF /* AccountSettings.swift */; };
@@ -695,6 +697,7 @@
 		A8977723588AA656839119BE /* MailMIMETests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MailMIMETests.swift; sourceTree = "<group>"; };
 		A8B1450361C28D27B0C063CC /* FinancialAnalysis.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FinancialAnalysis.swift; sourceTree = "<group>"; };
 		AA0FB44CDDAA98D6CE14A8DC /* FolioShare.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = FolioShare.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		AA34BF708E6D79777BB250A2 /* PaymentNoticeInboxView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaymentNoticeInboxView.swift; sourceTree = "<group>"; };
 		AB1D5EDA2AA2E47DE58AE1D2 /* RuleImport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RuleImport.swift; sourceTree = "<group>"; };
 		ABD74A6625B7388F1488E537 /* CashPlan.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CashPlan.swift; sourceTree = "<group>"; };
 		AC59DA05F0C0021D48F52049 /* StatementEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatementEditor.swift; sourceTree = "<group>"; };
@@ -801,6 +804,7 @@
 		EDE545C02AAB9BE2DC45C1ED /* AgentReplayTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentReplayTests.swift; sourceTree = "<group>"; };
 		EF8614E80C62BBF738B870E4 /* WishDetail.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WishDetail.swift; sourceTree = "<group>"; };
 		EFA5482A4592C459B13372BB /* WalletTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WalletTabView.swift; sourceTree = "<group>"; };
+		F00EA6FFB1622AEA8F70C0C5 /* PaymentNoticeSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaymentNoticeSettings.swift; sourceTree = "<group>"; };
 		F0454A570A70C5F43D8BDB14 /* LedgerBackup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LedgerBackup.swift; sourceTree = "<group>"; };
 		F077FB1348E1E7119C824481 /* ActivityTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActivityTabView.swift; sourceTree = "<group>"; };
 		F270995A76D56B6EDA73FA6C /* ReceiptImage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReceiptImage.swift; sourceTree = "<group>"; };
@@ -1012,6 +1016,7 @@
 				A38CE32C08E16CFC557DD7EC /* MailboxEditor.swift */,
 				9D35E6A1501E35A432238B10 /* MailboxView.swift */,
 				633887A4BF5109F98BCCE363 /* MailSyncSettings.swift */,
+				AA34BF708E6D79777BB250A2 /* PaymentNoticeInboxView.swift */,
 				856B2DD5B32B80A4302BCC38 /* PostingPermission.swift */,
 				E83A4D5C79581B9368C52CCD /* PostingRuleEditor.swift */,
 				7BCAF2DDB3DE6ED565083776 /* PostingRulesView.swift */,
@@ -1305,6 +1310,7 @@
 				FC2482ECE0C69E3D649481E4 /* ModelEditor.swift */,
 				79FD09B21A52D03C6E858CFB /* ModelProfileView.swift */,
 				36018515980705DAB20DD3CB /* ModelSettingsView.swift */,
+				F00EA6FFB1622AEA8F70C0C5 /* PaymentNoticeSettings.swift */,
 				1E80167360EF20492AF03CA9 /* SettingsView.swift */,
 				591F9019F491DE01D2D44E87 /* ShortcutSettingsView.swift */,
 			);
@@ -1951,11 +1957,13 @@
 				44321F86E52CAF2F6EDB232B /* ModelVault.swift in Sources */,
 				39E5F06BB53E0EC3E94FAB26 /* PaymentNotice.swift in Sources */,
 				76F5F5BD4F301F56C40BCD14 /* PaymentNoticeInbox.swift in Sources */,
+				30B62882602AD784476B54FA /* PaymentNoticeInboxView.swift in Sources */,
 				AD74F7FDD7AA794FF2AD73D6 /* PaymentNoticeIntent.swift in Sources */,
 				50A75885264BADAAC49E9BF9 /* PaymentNoticeJournal.swift in Sources */,
 				83A791450CF44A2D34F9F4EB /* PaymentNoticeOrigin.swift in Sources */,
 				52AD5628DBEB1A672F90308B /* PaymentNoticePreview.swift in Sources */,
 				B908C7C89268F6FA6B314272 /* PaymentNoticeReader.swift in Sources */,
+				FBB7A8246CDBFE5D24AFDC54 /* PaymentNoticeSettings.swift in Sources */,
 				56E41531F54640B3BCC2438F /* PersonalPlanView.swift in Sources */,
 				A5ABC17244FD4CDFE78952B4 /* PlanTabView.swift in Sources */,
 				FF7ABE0633B17D34C3FADB53 /* PlanView.swift in Sources */,

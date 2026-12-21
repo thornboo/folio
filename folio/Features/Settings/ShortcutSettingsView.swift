@@ -34,6 +34,24 @@ struct ShortcutSettingsView: View {
             .listRowBackground(FolioTheme.card)
 
             Section {
+                NavigationLink {
+                    AmountVisibilityGate { PaymentNoticeSettings() }
+                } label: {
+                    HStack {
+                        Label("支付通知", systemImage: "bell.badge")
+                        Spacer()
+                        let inbox = ledger.paymentInbox
+                        Text(inbox.failed ? "需检查" : inbox.sources.isEmpty ? "未开启" : "已允许 \(inbox.sources.count) 个来源")
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .accessibilityIdentifier("shortcuts.notices")
+            } footer: {
+                Text("iOS 27 通知自动化。按 App 单独允许，只送到收件箱核对。")
+            }
+            .listRowBackground(FolioTheme.card)
+
+            Section {
                 Toggle("沿用自动入账规则", isOn: posting)
                     .disabled(policy == nil || (ledger.saving && policy?.shortcutGrant == nil))
                     .accessibilityIdentifier("shortcuts.posting")
@@ -43,9 +61,9 @@ struct ShortcutSettingsView: View {
                     Label("管理自动入账规则", systemImage: "checklist")
                 }
             } header: {
-                Text("快捷指令送来的账单")
+                Text("快捷指令送来的图片和表格")
             } footer: {
-                Text("默认在本机识别、查重，等你核对。开启后，只有新送来的账单会按已启用的规则处理。")
+                Text("默认在本机识别、查重，等你核对。开启后只处理新送来的图片和表格，不包含支付通知。")
             }
             .listRowBackground(FolioTheme.card)
 
@@ -79,7 +97,7 @@ struct ShortcutSettingsView: View {
             Button("取消", role: .cancel) {}
             Button("确认允许") { setPosting(true) }
         } message: {
-            Text("任何快捷指令都能送入账单。只有符合平台、账户、商户和限额等规则的支出才会自动入账。")
+            Text("任何快捷指令都能送入图片和表格。只有符合平台、账户、商户和限额等规则的支出才会自动入账。")
         }
         .alert("无法更新授权", isPresented: $failed) {
             Button("重试") { refresh() }

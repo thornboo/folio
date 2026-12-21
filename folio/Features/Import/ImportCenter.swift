@@ -11,6 +11,7 @@ struct ImportCenter: View {
     @State private var showReceipts = false
     @State private var showPostingRules = false
     @State private var showReconciliation = false
+    @State private var showNotices = false
     @State private var showMail = false
     @State private var reading: Task<Void, Never>?
     @State private var preview: ImportPreview?
@@ -50,6 +51,9 @@ struct ImportCenter: View {
                         ReconciliationEntry(status: status) {
                             showReconciliation = true
                         }.disabled(hidden)
+                        if !hidden, session.paymentInbox.hasContent || !session.paymentInbox.sources.isEmpty {
+                            PaymentNoticeEntry(inbox: session.paymentInbox) { showNotices = true }
+                        }
                     }
                     ShareInboxView(snapshot: snapshot, hidden: hidden)
                     if !hidden, !session.mailSync.pending.isEmpty || session.mailSync.warning != nil {
@@ -118,7 +122,10 @@ struct ImportCenter: View {
             }
         }
         .folioCanvasBackground()
-        .refreshable { session.inbox.refresh() }
+        .refreshable {
+            session.inbox.refresh()
+            session.refreshPaymentInbox()
+        }
         .navigationTitle("账单导入")
         .navigationBarTitleDisplayMode(.large)
         .scrollDismissesKeyboard(.interactively)
@@ -163,6 +170,11 @@ struct ImportCenter: View {
         }
         .sheet(isPresented: $showReconciliation) {
             AmountVisibilityGate { ReconciliationView() }
+        }
+        .sheet(isPresented: $showNotices) {
+            AmountVisibilityGate {
+                NavigationStack { PaymentNoticeInboxView() }
+            }
         }
         .sheet(isPresented: $showMail) {
             AmountVisibilityGate { ReconciliationView(openMail: true) }

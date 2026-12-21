@@ -58,6 +58,11 @@ struct FolioApp: App {
                         _ = try? await intent.perform()
                         return
                     }
+                    if session.isolatedFixture != nil,
+                        ProcessInfo.processInfo.environment["FOLIO_TEST_PAYMENT_NOTICES"] == "paired"
+                    {
+                        await deliverTestNotices()
+                    }
                 #endif
                 await session.load()
             }
@@ -91,4 +96,22 @@ struct FolioApp: App {
             }
         }
     }
+
+    #if DEBUG
+        private func deliverTestNotices() async {
+            let time = BusinessDay.local(.now) + " 00:00:00"
+            let wallet = "支付成功，金额：16.80元，商户：云朵咖啡，支付方式：招行储蓄卡(1234)，交易时间：\(time)，交易单号：PAY-9001"
+            let bank = "您尾号1234的储蓄卡于\(time)通过支付宝消费人民币16.80元，商户：云朵咖啡，余额9,876.54元，银行流水号：BANK-9001"
+            for source in [PaymentNoticeOrigin.alipay, .alipay, .cmb] {
+                let intent = ReceivePaymentNoticeIntent()
+                intent.origin = source
+                intent.appName = source.rawValue
+                intent.noticeTitle = "交易提醒"
+                intent.subtitle = nil
+                intent.body = source == .cmb ? bank : wallet
+                intent.deliveredAt = .now
+                _ = try? await intent.perform()
+            }
+        }
+    #endif
 }
