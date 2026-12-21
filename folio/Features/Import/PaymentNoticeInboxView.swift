@@ -8,7 +8,10 @@ struct PaymentNoticeEntry: View {
         if inbox.failed { return "无法读取，请检查接收设置" }
         if inbox.overflow { return "有通知未能保存，请补查正式账单" }
         if inbox.matching { return "正在核对账户和流水" }
-        if inbox.pending > 0 { return "\(inbox.pending) 笔待核对 · 未扣减余额" }
+        if inbox.postingFailed { return "自动处理暂停，请核对最新记录" }
+        if inbox.pending > 0 { return "\(inbox.pending) 笔待核对" }
+        let waiting = inbox.rows.count(where: \.awaitingStatement)
+        if waiting > 0 { return "\(waiting) 笔已入账，待正式账单核销" }
         return inbox.rows.isEmpty ? "查看通知和已允许的来源" : "已与账本核对"
     }
 
@@ -30,15 +33,21 @@ struct PaymentNoticeEntry: View {
 }
 
 struct PaymentNoticeInboxView: View {
-    private struct Removal: Identifiable {
+    private struct Request: Identifiable {
+        enum Action {
+            case remove, confirm
+            case undo(String)
+        }
         let id = UUID()
-        let binding: UUID
+        let scope: RuleScope
         let ids: Set<UUID>
+        let action: Action
     }
 
     @Environment(LedgerSession.self) private var ledger
     @Environment(\.dismiss) private var dismiss
-    @State private var removal: Removal?
+    @Environment(\.scenePhase) private var phase
+    @State private var request: Request?
     @State private var reconcile = false
     @State private var failed = false
     private var inbox: PaymentNoticeInbox { ledger.paymentInbox }
@@ -50,6 +59,15 @@ struct PaymentNoticeInboxView: View {
                     Label("未能读取通知，请检查接收设置。", systemImage: "exclamationmark.triangle")
                 }
             } else {
+                if inbox.postingFailed {
+                    Section {
+                        Text("未能完成自动处理。请核对账本，重试时会重新查重。")
+                        Button("重新核对") {
+                            ledger.refreshPaymentInbox()
+                            ledger.inbox.refresh()
+                        }.disabled(ledger.saving)
+                    }.listRowBackground(FolioTheme.card)
+                }
                 if inbox.overflow {
                     Section {
                         Text("收件箱曾达到上限，部分新通知未保存。请核对正式账单并移除已处理的通知。")
@@ -72,7 +90,9 @@ struct PaymentNoticeInboxView: View {
                     .listRowBackground(Color.clear)
                 } else {
                     group("待核对", rows: inbox.rows.filter { !$0.recorded })
-                    group("账本已有记录", rows: inbox.rows.filter(\.recorded))
+                    group("已入账，待正式账单核销", rows: inbox.rows.filter(\.awaitingStatement))
+                    group("正式账单已核销", rows: inbox.rows.filter { !$0.settledBy.isEmpty })
+                    group("账本已有记录", rows: inbox.rows.filter { $0.recorded && $0.noticeBatchID == nil })
                 }
             }
 
@@ -88,7 +108,7 @@ struct PaymentNoticeInboxView: View {
                     Label("接收设置", systemImage: "slider.horizontal.3")
                 }
             } footer: {
-                Text("通知只供核对，不会自动入账。匹配到同一笔消费的多条通知会一起显示。最多保存 64 条，超过 30 天后在下次读取时清理。")
+                Text("同笔消费只记一次，导入正式账单后自动核对。收件箱最多保存 64 条通知，超过 30 天后清理。移除通知不影响交易和核销记录。")
             }
             .listRowBackground(FolioTheme.card)
         }
@@ -105,19 +125,65 @@ struct PaymentNoticeInboxView: View {
         .sheet(isPresented: $reconcile) {
             AmountVisibilityGate { ReconciliationView() }
         }
-        .alert(item: $removal) { request in
-            Alert(
-                title: Text("移除这 \(request.ids.count) 条通知？"),
-                message: Text("只移除收件箱内的通知，账本中的交易和余额不变。"),
-                primaryButton: .destructive(Text("移除")) {
-                    do {
-                        try ledger.removePaymentNotices(request.ids, binding: request.binding)
-                    } catch { failed = true }
-                },
-                secondaryButton: .cancel(Text("取消")))
-        }
+        .onChange(of: phase) { if phase != .active { request = nil } }
+        .alert(item: $request, content: confirmation)
         .alert("通知已更新，请重新核对", isPresented: $failed) {
             Button("好") { ledger.refreshPaymentInbox() }
+        } message: {
+            Text("如有已关联或修改的交易，请到导入记录核对后再撤销。")
+        }
+    }
+
+    private func ask(_ action: Request.Action, for row: PaymentNoticeInbox.Row) {
+        do {
+            request = Request(scope: try ledger.currentRuleScope(), ids: row.ids, action: action)
+        } catch { failed = true }
+    }
+
+    private func confirmation(_ item: Request) -> Alert {
+        guard let row = inbox.rows.first(where: { $0.ids == item.ids }), phase == .active else {
+            return Alert(title: Text("通知已更新，请重新核对"))
+        }
+        let title: String
+        let detail: String
+        let button: Alert.Button
+        let payment = [row.payment.merchant, Yuan.format(row.payment.amountFen), row.account]
+            .compactMap { $0 }.joined(separator: " · ")
+        switch item.action {
+        case .remove:
+            title = "移除这 \(item.ids.count) 条通知？"
+            detail = "只移除收件箱内的通知，账本中的交易和余额不变。"
+            button = .destructive(Text("移除")) { apply(item) }
+        case .confirm:
+            title = "确认这笔支出？"
+            detail = "\(payment)\n请与支付记录核实。确认后只记一笔，该商户将计入已确认商户。"
+            button = .default(Text("确认入账")) { apply(item) }
+        case .undo:
+            title = "撤销这笔通知入账？"
+            detail = "\(payment)\n将冲销这笔支出，同一通知不会再次自动入账。" + (row.automatic ? "已用额度不退回。" : "")
+            button = .destructive(Text("确认撤销")) { apply(item) }
+        }
+        return Alert(
+            title: Text(title), message: Text(detail), primaryButton: button, secondaryButton: .cancel(Text("取消")))
+    }
+
+    private func apply(_ item: Request) {
+        Task {
+            do {
+                guard try ledger.currentRuleScope() == item.scope,
+                    let row = inbox.rows.first(where: { $0.ids == item.ids })
+                else { throw ImportError.stale }
+                switch item.action {
+                case .remove:
+                    try ledger.removePaymentNotices(item.ids, binding: item.scope.binding)
+                case .confirm:
+                    guard row.canConfirm else { throw ImportError.stale }
+                    try await ledger.confirmPaymentNotices(item.ids, scope: item.scope)
+                case .undo(let batch):
+                    guard row.noticeBatchID == batch, row.awaitingStatement else { throw ImportError.stale }
+                    try await ledger.save { try await $0.undoImport(batch, expectedRetained: []) }
+                }
+            } catch { failed = true }
         }
     }
 
@@ -127,24 +193,20 @@ struct PaymentNoticeInboxView: View {
                 ForEach(rows) { row in
                     VStack(alignment: .leading, spacing: 7) {
                         PaymentNoticeDetail(row: row)
-                        HStack {
-                            if case .review(let reason) = row.decision, reason != .manual {
-                                Text(reason == .uncertainDate ? "缺少交易时间" : reason.title)
-                                    .foregroundStyle(.secondary)
-                            } else if row.ids.count > 1 {
-                                Label("\(row.ids.count) 条通知合并显示", systemImage: "link")
-                                    .foregroundStyle(.secondary)
+                        status(row).font(.subheadline).foregroundStyle(.secondary)
+                        HStack(spacing: 18) {
+                            if row.canConfirm {
+                                Button("核对入账") { ask(.confirm, for: row) }
+                                    .accessibilityIdentifier("notices.confirm")
+                            } else if row.awaitingStatement, let batch = row.noticeBatchID {
+                                Button("撤销入账") { ask(.undo(batch), for: row) }
+                                    .accessibilityIdentifier("notices.undo")
                             }
                             Spacer()
-                            Button("移除通知", role: .destructive) {
-                                if let binding = ledger.modelBinding {
-                                    removal = Removal(binding: binding, ids: row.ids)
-                                }
-                            }
-                            .buttonStyle(.borderless)
-                            .disabled(ledger.saving)
-                            .accessibilityIdentifier("notices.remove")
-                        }.font(.subheadline)
+                            Button("移除通知", role: .destructive) { ask(.remove, for: row) }
+                                .accessibilityIdentifier("notices.remove")
+                        }
+                        .buttonStyle(.borderless).font(.subheadline).disabled(ledger.saving)
                     }
                     .padding(.vertical, 5)
                 }
@@ -152,6 +214,18 @@ struct PaymentNoticeInboxView: View {
                 Text("\(title) · \(rows.count) 笔")
             }
             .listRowBackground(FolioTheme.card)
+        }
+    }
+
+    @ViewBuilder private func status(_ row: PaymentNoticeInbox.Row) -> some View {
+        if !row.settledBy.isEmpty {
+            Label(row.settledBy.map(\.name).joined(separator: "、") + "账单已关联，未重复扣款", systemImage: "checkmark.circle")
+        } else if row.awaitingStatement {
+            Label(row.automatic ? "双来源核对一致 · 自动入账" : "已手动确认入账", systemImage: "checkmark.circle")
+        } else if case .review(let reason) = row.decision, reason != .manual {
+            Text(reason == .uncertainDate ? "缺少交易时间" : reason.title)
+        } else if row.ids.count > 1 {
+            Label("\(row.ids.count) 条通知合并显示", systemImage: "link")
         }
     }
 }

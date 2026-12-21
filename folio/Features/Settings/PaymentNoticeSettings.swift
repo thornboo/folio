@@ -26,8 +26,14 @@ struct PaymentNoticeSettings: View {
                 } label: {
                     Label("如何设置通知自动化", systemImage: "bolt.badge.clock")
                 }
+                NavigationLink {
+                    PostingRulesView(defaultInput: .notices)
+                } label: {
+                    Label("通知自动入账规则", systemImage: "checkmark.circle")
+                }
+                .accessibilityIdentifier("notices.rules")
             } footer: {
-                Text("需要 iOS 27。只接收你通过快捷指令传入的支付提醒，先放入收件箱核对，不会自动入账。")
+                Text("需要 iOS 27。默认只接收提醒。单独授权入账后，打开 folio 时会核对支付 App 和银行的通知，双方一致且符合规则才会记账。")
             }
             .listRowBackground(FolioTheme.card)
 
@@ -79,7 +85,7 @@ struct PaymentNoticeSettings: View {
             let title = request.enabling ? "允许接收\(name)通知？" : "关闭\(name)并移除通知？"
             let detail =
                 request.enabling
-                ? "只允许这个来源。快捷指令传入的内容可能不准确，核对前不会改变余额。通知明细最多保留 30 天。"
+                ? "只允许接收这个来源。快捷指令传入的内容可能不准确，请谨慎设置自动入账规则。收件箱中的通知最多保留 30 天。"
                 : "此操作会清除对应的通知和授权，不会删除正式交易。"
             return Alert(
                 title: Text(title), message: Text(detail),

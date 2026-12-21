@@ -13,6 +13,12 @@ final class PaymentNoticeInbox {
         let payment: PaymentNotice
         let account: String?
         let decision: PaymentNoticePreview.Decision
+        let canConfirm: Bool
+        let noticeBatchID: String?
+        let automatic: Bool
+        let settledBy: [StatementSource]
+
+        var awaitingStatement: Bool { noticeBatchID != nil && settledBy.isEmpty }
 
         var recorded: Bool {
             if case .recorded = decision { return true }
@@ -95,9 +101,29 @@ final class PaymentNoticeInbox {
                     decision = .review(.noticePartner)
                 }
             }
+            var owner: ImportEvidence?
+            var settledBy = [StatementSource]()
+            if case .recorded(let transaction) = decision {
+                let links = snapshot.imports.linked[transaction] ?? []
+                owner = links.first { $0.notice != nil && $0.createdEntry }
+                if owner != nil {
+                    settledBy = StatementSource.allCases.filter { provider in
+                        links.contains { $0.settlesNotice && $0.source == provider }
+                    }
+                }
+            }
+            let canConfirm: Bool
+            switch decision {
+            case .review(.manual), .review(.postingMerchant), .review(.postingSingle), .review(.postingDaily),
+                .review(.postingMonthly), .review(.postingDate), .review(.postingScope):
+                canConfirm = candidate.verifiedPair
+            default: canConfirm = false
+            }
             return Row(
                 id: primary.id, ids: Set(group.map(\.id)), origins: group.map(\.origin), payment: primary.notice,
-                account: accounts.first { $0.id == candidate.accountID }?.name, decision: decision)
+                account: accounts.first { $0.id == candidate.accountID }?.name, decision: decision,
+                canConfirm: canConfirm, noticeBatchID: owner?.batchID, automatic: owner?.notice?.confirmed == false,
+                settledBy: settledBy)
         }
         return rows.sorted { $0.payment.receivedAt > $1.payment.receivedAt }
     }

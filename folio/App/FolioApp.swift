@@ -58,10 +58,13 @@ struct FolioApp: App {
                         _ = try? await intent.perform()
                         return
                     }
-                    if session.isolatedFixture != nil,
-                        ProcessInfo.processInfo.environment["FOLIO_TEST_PAYMENT_NOTICES"] == "paired"
+                    let env = ProcessInfo.processInfo.environment
+                    if session.isolatedFixture != nil, let sample = env["FOLIO_TEST_PAYMENT_NOTICES"],
+                        sample == "paired" || sample == "next"
                     {
-                        await deliverTestNotices()
+                        await deliverTestNotices(
+                            time: env["FOLIO_TEST_NOTICE_DATE"] ?? BusinessDay.local(.now) + " 00:00:00",
+                            next: sample == "next")
                     }
                 #endif
                 await session.load()
@@ -98,10 +101,11 @@ struct FolioApp: App {
     }
 
     #if DEBUG
-        private func deliverTestNotices() async {
-            let time = BusinessDay.local(.now) + " 00:00:00"
-            let wallet = "支付成功，金额：16.80元，商户：云朵咖啡，支付方式：招行储蓄卡(1234)，交易时间：\(time)，交易单号：PAY-9001"
-            let bank = "您尾号1234的储蓄卡于\(time)通过支付宝消费人民币16.80元，商户：云朵咖啡，余额9,876.54元，银行流水号：BANK-9001"
+        private func deliverTestNotices(time: String, next: Bool) async {
+            let order = next ? "9002" : "9001"
+            let amount = next ? "12.50" : "16.80"
+            let wallet = "支付成功，金额：\(amount)元，商户：云朵咖啡，支付方式：招行储蓄卡(1234)，交易时间：\(time)，交易单号：PAY-\(order)"
+            let bank = "您尾号1234的储蓄卡于\(time)通过支付宝消费人民币\(amount)元，商户：云朵咖啡，余额9,876.54元，银行流水号：BANK-\(order)"
             for source in [PaymentNoticeOrigin.alipay, .alipay, .cmb] {
                 let intent = ReceivePaymentNoticeIntent()
                 intent.origin = source

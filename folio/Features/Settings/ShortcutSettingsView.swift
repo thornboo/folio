@@ -47,7 +47,7 @@ struct ShortcutSettingsView: View {
                 }
                 .accessibilityIdentifier("shortcuts.notices")
             } footer: {
-                Text("iOS 27 通知自动化。按 App 单独允许，只送到收件箱核对。")
+                Text("iOS 27 通知自动化。按 App 允许接收，自动入账需要单独授权。")
             }
             .listRowBackground(FolioTheme.card)
 

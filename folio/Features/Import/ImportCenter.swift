@@ -491,7 +491,10 @@ private struct ImportBatchCard: View {
                 HStack {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(batch.source.name).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
-                        if batch.fromMailbox {
+                        if batch.fromNotices {
+                            Text(batch.standing == nil ? "支付通知 · 手动确认" : "支付通知 · 自动入账")
+                                .font(.caption2).foregroundStyle(FolioTheme.accent)
+                        } else if batch.fromMailbox {
                             Text("邮箱附件 · 持续授权").font(.caption2).foregroundStyle(FolioTheme.accent)
                         } else if batch.reconciliationID != nil {
                             Text("批量对账").font(.caption2).foregroundStyle(FolioTheme.accent)

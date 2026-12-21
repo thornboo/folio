@@ -2,8 +2,7 @@ import XCTest
 
 @MainActor
 final class ShortcutUITests: LedgerAppTests {
-    func testPaymentNoticesStayInInboxUntilReviewed() {
-        let app = launch()
+    private func enableNoticeSources(_ app: XCUIApplication) {
         addAccount(app, name: "招行 1234", balance: "5000")
         openTab("tab.wallet", in: app)
         tap(app.buttons["wallet.settings"])
@@ -21,6 +20,11 @@ final class ShortcutUITests: LedgerAppTests {
             XCTAssertEqual(source.value as? String, "1")
         }
         XCTAssertEqual(app.switches["notices.allow.微信支付"].firstMatch.value as? String, "0")
+    }
+
+    func testPaymentNoticesStayInInboxUntilReviewed() {
+        let app = launch()
+        enableNoticeSources(app)
         capture(app, "8G2B-Sources")
         app.terminate()
         app.launchEnvironment["FOLIO_TEST_PAYMENT_NOTICES"] = "paired"
@@ -42,6 +46,71 @@ final class ShortcutUITests: LedgerAppTests {
         tap(app.buttons["notices.done"])
         tap(app.navigationBars.buttons.firstMatch)
         expectCash("¥5,000.00", in: app)
+    }
+
+    func testNotificationRulePostsAndUndoesOneCharge() {
+        let app = launch()
+        enableNoticeSources(app)
+        tap(app.buttons["notices.rules"].firstMatch)
+        tap(app.buttons["posting.add"])
+        let review = app.buttons["posting.review"].firstMatch
+        XCTAssertTrue(review.waitForExistence(timeout: 5))
+        if !review.isHittable { app.swipeUp() }
+        capture(app, "8G2C-Rule")
+        tap(review)
+        let alert = app.alerts.firstMatch
+        XCTAssertTrue(alert.waitForExistence(timeout: 5))
+        XCTAssertTrue(alert.staticTexts.containing(NSPredicate(format: "label CONTAINS '仅支付通知'")).firstMatch.exists)
+        tap(
+            alert.buttons.matching(NSPredicate(format: "identifier == 'posting.confirm' OR label == '确认启用'")).firstMatch
+        )
+        expectText("1 条规则已启用", for: app.staticTexts["posting.summary"].firstMatch)
+
+        let format = DateFormatter()
+        format.locale = Locale(identifier: "en_US_POSIX")
+        format.dateFormat = "yyyy-MM-dd HH:mm:ss"
+        app.terminate()
+        let first = format.string(from: .now)
+        app.launchEnvironment["FOLIO_TEST_PAYMENT_NOTICES"] = "paired"
+        app.launchEnvironment["FOLIO_TEST_NOTICE_DATE"] = first
+        app.launch()
+        openImports(in: app)
+        tap(app.buttons["imports.notices"])
+        XCTAssertTrue(app.staticTexts["首次遇到该商户，请核对"].waitForExistence(timeout: 5))
+        capture(app, "8G2C-Review")
+        tap(app.buttons["notices.confirm"])
+        tap(app.alerts.buttons["确认入账"])
+        XCTAssertTrue(app.buttons["notices.undo"].waitForExistence(timeout: 5))
+
+        app.terminate()
+        let bill = """
+            交易时间,交易对方,收/支,金额,收/付款方式,交易状态,交易订单号
+            \(first),云朵咖啡,支出,16.80,招行 1234,交易成功,PAY-9001
+            """
+        app.launchEnvironment["FOLIO_TEST_STATEMENT"] = Data(bill.utf8).base64EncodedString()
+        app.launchEnvironment["FOLIO_TEST_PAYMENT_NOTICES"] = "next"
+        app.launchEnvironment["FOLIO_TEST_NOTICE_DATE"] = format.string(from: .now)
+        app.launch()
+        expectCash("¥4,970.70", in: app)
+        openImports(in: app)
+        let choose = app.buttons["imports.choose"].firstMatch
+        for _ in 0..<3 where !choose.isHittable { app.swipeUp() }
+        tap(choose)
+        tap(app.buttons["preview.confirm"])
+        XCTAssertTrue(app.navigationBars["导入预览"].waitForNonExistence(timeout: 6))
+        let notices = app.buttons["imports.notices"].firstMatch
+        if !notices.isHittable { app.swipeDown() }
+        tap(notices)
+        XCTAssertTrue(app.staticTexts["支付宝账单已关联，未重复扣款"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.buttons.matching(identifier: "notices.undo").count, 1)
+        capture(app, "8G2C-Posted")
+        tap(app.buttons["notices.undo"])
+        tap(app.alerts.buttons["确认撤销"])
+        XCTAssertTrue(app.staticTexts["通知入账已撤销"].waitForExistence(timeout: 5))
+        capture(app, "8G2C-Undone")
+        tap(app.buttons["notices.done"])
+        tap(app.navigationBars.buttons.firstMatch)
+        expectCash("¥4,983.20", in: app)
     }
 
     func testSpokenExpenseWaitsForTheActualFundingAccount() {
