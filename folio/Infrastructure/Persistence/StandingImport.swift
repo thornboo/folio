@@ -138,7 +138,17 @@ struct StandingPlan {
                 options.reviewReasons[item.id] = reason
                 continue
             case .match:
-                options.reviewReasons[item.id] = .candidate
+                // Exact notification settlements only attach proof to a past
+                // expense. They must still fall within this file grant.
+                if !item.settlesNotice
+                    || !rules.contains(where: {
+                        $0.draft.accountID == item.accountID
+                            && ($0.draft.merchant == nil || $0.draft.merchant == item.line.merchant)
+                            && item.line.seconds > max($0.granted, authorizedAfter) && item.line.seconds <= received
+                    })
+                {
+                    options.reviewReasons[item.id] = .candidate
+                }
                 continue
             case .post: break
             }
@@ -171,7 +181,8 @@ struct StandingPlan {
 
         var final = try planner.preview(options: options)
         let posted = final.items.filter { $0.decision == .post }
-        guard final.matchedCount == 0, final.incomeFen == 0, posted.count == allowed.count,
+        guard final.items.allSatisfy({ !$0.isMatch || $0.settlesNotice }), final.incomeFen == 0,
+            posted.count == allowed.count,
             posted.allSatisfy({ allowed[$0.id]?.draft.accountID == $0.accountID && allowed[$0.id] != nil })
         else { throw ImportError.stale }
         // A classification grant is evaluated separately after filtering the
@@ -207,6 +218,8 @@ struct StandingPlan {
                             "\(rule.id)|\(rule.granted)|\(rule.expires ?? 0)|\(draft.singleFen)|\(draft.dailyFen)|\(draft.monthlyFen)"
                     )
                 }
+            } else if item.isMatch && item.settlesNotice {
+                continue
             } else if case .review(let reason) = item.decision {
                 try batch.log(db, entity: "source_events", key: key, field: "standing_review", new: reason.rawValue)
             } else {

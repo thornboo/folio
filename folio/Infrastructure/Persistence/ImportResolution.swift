@@ -44,7 +44,7 @@ extension LedgerStore {
             transaction = id
             owner = decision
         } else {
-            guard !item.hasActiveEntry else { throw ImportError.invalidChoice }
+            guard !item.hasActiveEntry, item.noticeTargetID == nil else { throw ImportError.invalidChoice }
             owner = try LedgerCommand(UUID(), date: item.line.date)
             try Self.postResolution(db, command: owner, item: item, as: resolution)
             transaction = owner.id

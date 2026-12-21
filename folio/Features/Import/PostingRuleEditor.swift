@@ -5,6 +5,7 @@ struct PostingEditRequest: Identifiable {
     let id = UUID()
     let book: PostingBook
     let previous: StandingRule?
+    var defaultInput: PostingInput = .both
 }
 
 struct PostingRuleEditor: View {
@@ -16,6 +17,7 @@ struct PostingRuleEditor: View {
     @State private var accountID: String
     @State private var merchant: String?
     @State private var input: PostingInput
+    @State private var includeNotices: Bool
     @State private var single: String
     @State private var daily: String
     @State private var monthly: String
@@ -34,7 +36,8 @@ struct PostingRuleEditor: View {
         _provider = State(initialValue: old?.provider ?? .alipay)
         _accountID = State(initialValue: old?.accountID ?? (accounts.count == 1 ? accounts[0].id : ""))
         _merchant = State(initialValue: old?.merchant)
-        _input = State(initialValue: old?.input ?? .both)
+        _input = State(initialValue: old?.input ?? request.defaultInput)
+        _includeNotices = State(initialValue: old?.includeNotices == true)
         _single = State(initialValue: old.map { Yuan.input($0.singleFen) } ?? "50")
         _daily = State(initialValue: old.map { Yuan.input($0.dailyFen) } ?? "150")
         _monthly = State(initialValue: old.map { Yuan.input($0.monthlyFen) } ?? "1500")
@@ -42,6 +45,11 @@ struct PostingRuleEditor: View {
     }
 
     private var account: ImportAccount? { request.book.accounts.first { $0.id == accountID } }
+    private var usesNotices: Bool { input == .notices || includeNotices }
+    private var canUseNotices: Bool {
+        guard let account else { return provider != .bank }
+        return PostingDraft.supportsNotices(provider: provider, account: account.kind)
+    }
     private var merchants: [String] { request.book.merchants(provider: provider, accountID: accountID) }
     private var draft: PostingDraft? {
         guard let per = Yuan.parse(single), let day = Yuan.parse(daily), let month = Yuan.parse(monthly) else {
@@ -49,11 +57,15 @@ struct PostingRuleEditor: View {
         }
         return PostingDraft(
             provider: provider, accountID: accountID, merchant: merchant, input: input,
-            singleFen: per, dailyFen: day, monthlyFen: month, days: days)
+            singleFen: per, dailyFen: day, monthlyFen: month, days: days,
+            includeNotices: input != .notices && includeNotices ? true : nil)
     }
 
     private var issue: String? {
         guard account != nil else { return "请选择实际扣款账户。" }
+        if usesNotices && !canUseNotices {
+            return "支付通知仅支持支付宝、微信支付或云闪付绑定的储蓄卡和信用卡。"
+        }
         if let merchant, !merchants.contains(merchant) {
             return request.previous == nil ? "请为所选来源和账户重新选择商户范围。" : "此商户缺少有效的确认记录，暂时无法授权。"
         }
@@ -87,7 +99,7 @@ struct PostingRuleEditor: View {
                     if let issue {
                         Text(issue).foregroundStyle(FolioTheme.danger).accessibilityIdentifier("posting.issue")
                     } else {
-                        Text("截图只在本机识别，不调用远程 AI。恢复备份后需要重新授权。")
+                        Text("仅在本机识别。恢复备份后需要重新授权。")
                     }
                 }
                 .listRowBackground(FolioTheme.card)
@@ -133,12 +145,18 @@ struct PostingRuleEditor: View {
                 LabeledContent("商户", value: merchant ?? "已确认过的商户")
             } else {
                 Picker("账单来源", selection: $provider) {
-                    ForEach(StatementSource.allCases, id: \.self) { Text($0.name).tag($0) }
+                    ForEach(StatementSource.allCases, id: \.self) { source in
+                        Text(source.name).tag(source).disabled(usesNotices && source == .bank)
+                    }
                 }
                 .accessibilityIdentifier("posting.provider")
                 Picker("扣款账户", selection: $accountID) {
                     Text("请选择").tag("")
-                    ForEach(request.book.accounts) { Text($0.name).tag($0.id) }
+                    ForEach(request.book.accounts) { item in
+                        Text(item.name).tag(item.id)
+                            .disabled(
+                                usesNotices && !PostingDraft.supportsNotices(provider: provider, account: item.kind))
+                    }
                 }
                 .accessibilityIdentifier("posting.account")
                 Picker("商户", selection: $merchant) {
@@ -151,10 +169,18 @@ struct PostingRuleEditor: View {
                 .disabled(account == nil)
                 .accessibilityIdentifier("posting.merchant")
             }
-            Picker("共享内容", selection: $input) {
-                ForEach(PostingInput.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            Picker("入账凭证", selection: $input) {
+                ForEach(PostingInput.allCases, id: \.self) { type in
+                    Text(type.rawValue).tag(type).disabled(type == .notices && !canUseNotices)
+                }
             }
             .accessibilityIdentifier("posting.input")
+            .onChange(of: input) { if input == .notices { includeNotices = false } }
+            if input != .notices {
+                Toggle("同时允许支付通知", isOn: $includeNotices)
+                    .disabled(!canUseNotices && !includeNotices)
+                    .accessibilityIdentifier("posting.includeNotices")
+            }
         } header: {
             Text("匹配范围")
         } footer: {
@@ -162,6 +188,9 @@ struct PostingRuleEditor: View {
                 merchant == nil
                     ? "仅匹配未设置别名的默认平台账号。新商户需先手动确认，之后的支出才可自动入账。"
                     : "仅匹配未设置别名的默认平台账号，且商户全名必须一致。")
+            if usesNotices {
+                Text("请分别允许接收支付平台和银行通知。打开 folio 后，两方的新通知核对一致才会入账。")
+            }
         }
         .listRowBackground(FolioTheme.card)
     }
@@ -197,14 +226,18 @@ struct PostingRuleEditor: View {
 
     private func summary(_ value: PostingDraft) -> String {
         let term = value.days.map { "确认起 \($0) 天内" } ?? "长期有效，直至停用"
+        let detail =
+            value.acceptsNotices
+            ? "请分别允许接收\(value.provider.name)和银行通知。通知可能伪造，仅在打开 folio 后核对两方新通知，一致才会入账。"
+            : "分享和另行授权的快捷指令、邮箱附件共用适用的规则与限额。"
         return """
-            \(value.provider.name)默认账号 · \(account?.name ?? "") · \(value.input.rawValue)
+            \(value.provider.name)默认账号 · \(account?.name ?? "") · \(value.inputLabel)
             \(value.merchant.map { "仅限「\($0)」" } ?? "已确认过的商户")
 
             单笔 \(Yuan.format(value.singleFen))，每日 \(Yuan.format(value.dailyFen))
             每月 \(Yuan.format(value.monthlyFen))，\(term)
 
-            只处理启用后发生的支出。分享和另行授权的快捷指令、邮箱附件共用适用的规则与限额。新商户、超额和异常交易仍需确认。
+            只处理启用后的支出。\(detail)新商户、超额和异常交易仍需确认。
             """
     }
 

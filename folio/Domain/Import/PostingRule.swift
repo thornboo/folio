@@ -4,6 +4,7 @@ enum PostingInput: String, CaseIterable, Codable, Sendable {
     case both = "截图和文件"
     case images = "仅截图"
     case statements = "仅文件"
+    case notices = "仅支付通知"
 
     func accepts(photos: Bool) -> Bool { self == .both || self == (photos ? .images : .statements) }
 }
@@ -17,6 +18,24 @@ struct PostingDraft: Codable, Equatable, Sendable {
     var dailyFen: Int64
     var monthlyFen: Int64
     var days: Int?
+    // Older image and file grants have no notification permission.
+    var includeNotices: Bool? = nil
+
+    var acceptsNotices: Bool { input == .notices || includeNotices == true }
+
+    static func supportsNotices(provider: StatementSource, account: AccountKind) -> Bool {
+        provider != .bank && (account == .bank || account == .creditCard)
+    }
+
+    var inputLabel: String {
+        guard includeNotices == true else { return input.rawValue }
+        switch input {
+        case .both: return "截图、文件和支付通知"
+        case .images: return "截图和支付通知"
+        case .statements: return "文件和支付通知"
+        case .notices: return input.rawValue
+        }
+    }
 
     // Usage follows the scope, even across edits, pauses and renewals.
     var id: String {
@@ -25,6 +44,7 @@ struct PostingDraft: Codable, Equatable, Sendable {
 
     var valid: Bool {
         !accountID.isEmpty && singleFen > 0 && dailyFen >= singleFen && monthlyFen >= dailyFen
+            && (!acceptsNotices || provider != .bank)
             && (days.map { [30, 90, 365].contains($0) } ?? true)
             && (merchant.map { RuleSource.identified($0, provider: provider) } ?? true)
     }
@@ -122,7 +142,9 @@ struct PostingBook: Sendable {
         guard rule.enabled else { return .paused }
         guard trusted, now >= rule.granted else { return .clock }
         guard rule.active(at: now) else { return .expired }
-        guard accounts.contains(where: { $0.id == rule.draft.accountID && $0.name == rule.accountName })
+        guard let account = accounts.first(where: { $0.id == rule.draft.accountID && $0.name == rule.accountName }),
+            !rule.draft.acceptsNotices
+                || PostingDraft.supportsNotices(provider: rule.draft.provider, account: account.kind)
         else { return .unavailable }
         return .active
     }

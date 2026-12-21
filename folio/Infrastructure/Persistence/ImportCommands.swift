@@ -68,6 +68,9 @@ extension LedgerStore {
                 case .match(let id):
                     try batch.storeEvidence(db, item: item, document: current.document, reason: nil)
                     try batch.linkSource(db, eventID: line.id, transactionID: id, batch: batch.id, created: false)
+                    if item.settlesNotice {
+                        try batch.log(db, entity: "source_events", key: line.id, field: "notice_settlement", new: id)
+                    }
                     disposition = "matched"
                 case .post:
                     guard let kind = line.kind.ordinary, let account = item.accountID else {

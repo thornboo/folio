@@ -23,7 +23,8 @@ struct ImportPlanner {
         let active = Set(known.filter { !$0.undone }.map(\.id))
         let otherScopes = Set(
             evidence.filter {
-                $0.source == document.source && $0.scope != document.scope && !$0.undone
+                $0.source == document.source && $0.scope != document.scope && $0.scope != NoticeReceipt.scope
+                    && !$0.undone
             }.compactMap { $0.line.identity })
         var first: [String: String] = [:]
         for record in known where record.conflictsWith == nil {
@@ -36,6 +37,7 @@ struct ImportPlanner {
                 .filter { Set($0.value.map(\.id)).count > 1 }.keys)
         var matcher = Matcher(
             entries: entries, evidence: evidence, source: document.source, lines: selected, imageBatches: imageBatches)
+        let notices = NoticeReconciliation(self)
         func selection(_ line: StatementLine) -> ImportAccount? {
             (options.rowAccounts[line.row] ?? mapping[line.method]).flatMap { byID[$0] }
         }
@@ -91,6 +93,12 @@ struct ImportPlanner {
                     proposal.decision = .review(.conflict)
                 } else if let reason = options.reviewReasons[line.row] {
                     proposal.decision = .review(reason)
+                } else if let decision = notices.decision(
+                    for: line, account: account, deferred: options.reviewAll || options.deferred.contains(line.row),
+                    now: now
+                ) {
+                    proposal.decision = decision
+                    proposal.settlesNotice = proposal.isMatch
                 } else {
                     proposal.decision = Self.decide(
                         line, account: account, now: now, matcher: matcher,
@@ -293,6 +301,7 @@ private struct Matcher {
                 return false
             }
             let linked = links[entry.id] ?? []
+            if linked.contains(where: { $0.notice != nil && line.resemblesReceipt($0.line) }) { return true }
             // Each leg of a bank transfer can have a different reference. Review only the missing leg.
             if source == .bank, entry.kind == .transfer, let direction = line.direction,
                 (direction == .incoming ? entry.draft.destinationID : entry.draft.accountID) == accountID,
@@ -310,7 +319,7 @@ private struct Matcher {
             entry.businessDay == key.day, entry.draft.accountID == accountID, entry.kind == line.kind.ordinary,
             abs(entry.occurredAt.timeIntervalSince(line.date)) <= 120,
             let sources = links[entry.id], sources.count == 1, let other = sources.first,
-            other.state == "accepted", other.accountID == accountID, other.conflictsWith == nil,
+            other.notice == nil, other.state == "accepted", other.accountID == accountID, other.conflictsWith == nil,
             other.line.kind.ordinary == line.kind.ordinary, other.line.direction == line.direction,
             other.line.externalID != nil, !other.line.dateOnly, other.line.day == key.day,
             abs(other.line.date.timeIntervalSince(line.date)) <= 120, bankProof(line, other: other) == .merchant

@@ -2,10 +2,12 @@ import Foundation
 
 extension ImportEvidence {
     var canRecord: Bool {
-        !hasActiveEntry && acceptedVersionFen == nil && line.kind != .repayment && line.kind != .refund
+        !hasActiveEntry && noticeTargetID == nil && acceptedVersionFen == nil && line.kind != .repayment
+            && line.kind != .refund
     }
 
     func canMatch(_ entry: LedgerEntry, supportedBy others: [ImportEvidence]) -> Bool {
+        if let noticeTargetID, noticeTargetID != entry.id { return false }
         guard !entry.isReversed, entry.amountFen == line.amountFen, acceptedVersionFen == nil,
             entry.businessDay == line.day || abs(entry.occurredAt.timeIntervalSince(line.date)) <= 3 * 86400
         else { return false }

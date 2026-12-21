@@ -26,6 +26,8 @@ final class PaymentNoticeInbox {
     private(set) var overflow = false
     private(set) var failed = false
     private(set) var matching = false
+    private(set) var hasPostingPair = false
+    var postingFailed = false
     @ObservationIgnored private var task: Task<Void, Never>?
 
     var hasContent: Bool { pending > 0 || !rows.isEmpty || overflow || failed }
@@ -42,6 +44,8 @@ final class PaymentNoticeInbox {
         pending = 0
         overflow = false
         matching = false
+        hasPostingPair = false
+        postingFailed = false
         self.failed = failed
     }
 
@@ -51,6 +55,9 @@ final class PaymentNoticeInbox {
         overflow = !journal.overflow.isEmpty
         pending = journal.items.count
         guard !journal.items.isEmpty else { return }
+        let eligible = journal.items.filter { $0.policy != nil && $0.notice.event == .expense }
+        hasPostingPair =
+            eligible.contains { $0.notice.source == .bank } && eligible.contains { $0.notice.source != .bank }
         matching = true
         task = Task { [weak self] in
             do {
@@ -80,9 +87,17 @@ final class PaymentNoticeInbox {
                 return remaining.remove(at: index)
             }
             guard let primary = group.first else { throw ImportError.stale }
+            var decision = candidate.decision
+            if decision == .review(.manual), primary.notice.event == .expense {
+                if let reason = group.compactMap(\.review).first {
+                    decision = .review(reason)
+                } else if group.count == 1 {
+                    decision = .review(.noticePartner)
+                }
+            }
             return Row(
                 id: primary.id, ids: Set(group.map(\.id)), origins: group.map(\.origin), payment: primary.notice,
-                account: accounts.first { $0.id == candidate.accountID }?.name, decision: candidate.decision)
+                account: accounts.first { $0.id == candidate.accountID }?.name, decision: decision)
         }
         return rows.sorted { $0.payment.receivedAt > $1.payment.receivedAt }
     }
@@ -107,13 +122,16 @@ extension LedgerSession {
                 app: app, title: title, subtitle: subtitle, body: body, receivedAt: deliveredAt)
         else { return false }
         let previousOverflow = journal.overflow
-        let received = journal.append(notice, from: source, now: now)
+        let policy = try? PostingPolicy.read(in: workspace)
+        let version = policy.flatMap { $0.noticeVersion(for: notice, clock: ruleClock.read()) }
+        let received = journal.append(notice, from: source, now: now, policy: version)
         guard received || journal.overflow != previousOverflow else { return false }
         try Task.checkCancellation()
         guard UIApplication.shared.isProtectedDataAvailable else { return false }
         try journal.persist(in: workspace)
         if case .ready(let snapshot) = state, UIApplication.shared.applicationState == .active {
             paymentInbox.display(journal, snapshot: snapshot)
+            if paymentInbox.hasPostingPair { inbox.refresh() }
         }
         return received
     }
@@ -134,6 +152,7 @@ extension LedgerSession {
     }
 
     func setNoticeSource(_ source: PaymentNoticeOrigin, enabled: Bool, binding: UUID) throws {
+        if !enabled { postingPermit?.invalidate() }
         try editNotices(binding: binding, stopping: !enabled) {
             $0.set(source, enabled: enabled, now: .now)
         }

@@ -79,7 +79,9 @@ extension StatementDocument {
             let line = item.line
             switch item.decision {
             case .match:
-                options.reviewReasons[line.row] = .candidate
+                if !item.settlesNotice || !limits.accounts.contains(item.accountID ?? "") {
+                    options.reviewReasons[line.row] = .candidate
+                }
             case .review(.overLimit):
                 // Deferring an earlier card charge must not promote an unchecked row on the next pass.
                 options.reviewReasons[line.row] = .overLimit
@@ -111,7 +113,8 @@ extension StatementDocument {
         }
 
         var result = try planner.preview(options: options)
-        guard result.matchedCount == 0, result.incomeFen == 0, result.expenseFen == limits.totalFen - remaining,
+        guard result.items.allSatisfy({ !$0.isMatch || $0.settlesNotice }), result.incomeFen == 0,
+            result.expenseFen == limits.totalFen - remaining,
             result.items.allSatisfy({ item in
                 item.decision != .post
                     || (item.line.kind.ordinary == .expense && item.line.amountFen <= limits.singleFen

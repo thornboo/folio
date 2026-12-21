@@ -27,6 +27,7 @@ struct ImportProposal: Identifiable, Equatable, Sendable {
     var decision: Decision
     let conflictsWith: String?
     var historical = false
+    var settlesNotice = false
     var id: Int { line.row }
 
     var needsReview: Bool {
@@ -76,6 +77,8 @@ struct ImportEvidence: Identifiable, Sendable {
     let hasActiveEntry: Bool
     let state: String
     let undone: Bool
+    var notice: NoticeReceipt?
+    var noticeTargetID: String?
 
     var id: String { line.id }
     var isPending: Bool { !undone && (state == "pending" || state == "conflict") }
@@ -105,12 +108,14 @@ struct ImportBatch: Identifiable, Sendable {
     var standing: [StandingExpense]? = nil
     var reconciliationID: String? = nil
     var fromMailbox = false
+    var fromNotices = false
 }
 
 struct ImportInbox: Sendable {
     let pending: [ImportEvidence]
     let batches: [ImportBatch]
     let linked: [String: [ImportEvidence]]
+    var retiredNotices: [ImportEvidence] = []
 
     /// Based on import time and the original posting decision. Later manual
     /// resolutions of pending items are not counted as automatic.

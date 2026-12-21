@@ -35,7 +35,8 @@ extension ReceiptBatch {
         var plans = [(planner: ImportPlanner, preview: ImportPreview)]()
         for source in StatementSource.allCases where sources.contains(source) {
             let lines = inputs.filter { drafts[$0.row]?.reading.source == source }
-            let document = StatementDocument(source: source, scope: accountScope, lines: lines, skipped: [])
+            let document = StatementDocument(
+                source: source, scope: accountScope, lines: lines, skipped: [], fromImage: true)
             let planner = try ImportQueries.planner(db, document: document)
             var options = ImportOptions()
             for line in lines {

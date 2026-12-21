@@ -3,11 +3,14 @@ import Foundation
 /// One atomic snapshot keeps a grant and its pending evidence inseparable.
 /// The main-app intent and settings perform each read/modify/write on the main
 /// actor without suspending. Nothing here can write to the financial ledger.
-struct PaymentNoticeJournal: Codable, Sendable {
-    struct Item: Codable, Identifiable, Sendable {
+struct PaymentNoticeJournal: Codable, Equatable, Sendable {
+    struct Item: Codable, Identifiable, Equatable, Sendable {
         let id: UUID
         let origin: PaymentNoticeOrigin
         let notice: PaymentNotice
+        // Absence also means an 8G.2B item can never inherit a later rule.
+        var policy: UUID?
+        var review: ImportReason?
     }
 
     let binding: UUID
@@ -33,7 +36,9 @@ struct PaymentNoticeJournal: Codable, Sendable {
     }
 
     @discardableResult
-    mutating func append(_ notice: PaymentNotice, from source: PaymentNoticeOrigin, now: Date) -> Bool {
+    mutating func append(_ notice: PaymentNotice, from source: PaymentNoticeOrigin, now: Date, policy: UUID? = nil)
+        -> Bool
+    {
         guard source.owns(notice), allows(source, deliveredAt: notice.receivedAt, now: now),
             !items.contains(where: { $0.origin == source && notice.repeats($0.notice) })
         else { return false }
@@ -42,8 +47,18 @@ struct PaymentNoticeJournal: Codable, Sendable {
             overflow.insert(source)
             return false
         }
-        items.append(.init(id: UUID(), origin: source, notice: notice))
+        items.append(.init(id: UUID(), origin: source, notice: notice, policy: policy))
         return true
+    }
+
+    /// Never promote a declined payment when an allowance resets or a merchant
+    /// later becomes familiar. A newly delivered item has a different local ID.
+    mutating func finish(_ outcomes: [UUID: ImportReason]) {
+        for i in items.indices {
+            guard let reason = outcomes[items[i].id] else { continue }
+            items[i].policy = nil
+            items[i].review = reason
+        }
     }
 
     mutating func remove(_ ids: Set<UUID>) {
@@ -69,13 +84,22 @@ struct PaymentNoticeJournal: Codable, Sendable {
 
     @MainActor
     static func read(in workspace: AgentWorkspace, now: Date = .now) throws -> Self {
+        var local = try snapshot(in: workspace)
+        let count = local.items.count
+        local.items.removeAll { now.timeIntervalSince($0.notice.receivedAt) > 30 * 86400 }
+        if count != local.items.count { try local.persist(in: workspace) }
+        return local
+    }
+
+    /// A database transaction may recheck a frozen request, but never edit the queue.
+    static func snapshot(in workspace: AgentWorkspace) throws -> Self {
         let file = file(in: workspace)
         let empty = Self(binding: workspace.binding)
         do {
             let properties = try file.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
             guard properties.isRegularFile == true, let size = properties.fileSize, size <= 256 * 1024
             else { throw ImportError.stale }
-            var local = try JSONDecoder().decode(Self.self, from: Data(contentsOf: file))
+            let local = try JSONDecoder().decode(Self.self, from: Data(contentsOf: file))
             guard local.binding == workspace.binding else { return empty }
             guard local.items.count <= PaymentNoticePreview.maximumCount,
                 Set(local.items.map(\.id)).count == local.items.count,
@@ -86,9 +110,6 @@ struct PaymentNoticeJournal: Codable, Sendable {
                 })
             else { throw ImportError.stale }
 
-            let count = local.items.count
-            local.items.removeAll { now.timeIntervalSince($0.notice.receivedAt) > 30 * 86400 }
-            if count != local.items.count { try local.persist(in: workspace) }
             return local
         } catch CocoaError.fileReadNoSuchFile {
             return empty

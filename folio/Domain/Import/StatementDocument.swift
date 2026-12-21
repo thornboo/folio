@@ -25,11 +25,12 @@ enum EvidenceKind: String, Sendable {
     }
 }
 
-enum ImportReason: String, Sendable {
+enum ImportReason: String, Codable, Sendable {
     case missingAccount, beforeOpening, future, uncertainDate, unclearStatus, missingID, conflict
     case candidate, transfer, repayment, refund, refundNotice, unclearFlow, overLimit, bill, manual, reversed
     case imageCheck, imageLimit, imageAccount
     case postingMerchant, postingScope, postingDate, postingSingle, postingDaily, postingMonthly
+    case noticeConflict, noticeReversed, noticePartner
 
     var title: String {
         switch self {
@@ -59,6 +60,9 @@ enum ImportReason: String, Sendable {
         case .postingSingle: "超出自动入账单笔上限"
         case .postingDaily: "超出今日自动入账额度"
         case .postingMonthly: "超出本月自动入账额度"
+        case .noticeConflict: "与支付通知不一致"
+        case .noticeReversed: "通知入账已撤销"
+        case .noticePartner: "缺少另一来源的有效凭证"
         }
     }
 }
@@ -104,6 +108,7 @@ struct StatementDocument: Sendable {
     let skipped: [Skipped]
     // A range explicitly declared by the export, independent of its first and last transaction.
     var declaredPeriod: ReconciliationPeriod?
+    var fromImage = false
     var methods: [String] { Set(lines.map(\.method)).sorted() }
 }
 

@@ -124,10 +124,12 @@ private struct NoticeLedger {
     let accounts: [ImportAccount]
     let entries: [String: LedgerEntry]
     let evidence: [ImportEvidence]
+    let retired: [ImportEvidence]
     private var history = [StatementSource: [String: Set<String>]]()
 
     init(_ snapshot: LedgerSnapshot) {
         accounts = ImportAccount.choices(snapshot.accounts, snapshot.creditAccounts)
+        retired = snapshot.imports.retiredNotices
         entries = Dictionary(uniqueKeysWithValues: snapshot.entries.filter { !$0.isReversed }.map { ($0.id, $0) })
         evidence = (snapshot.imports.linked.values.flatMap { $0 } + snapshot.imports.pending)
             .filter { !$0.undone && $0.state != "ignored" }
@@ -174,40 +176,47 @@ private struct NoticeLedger {
             if BusinessDay.local(time) < account.openingDay { return .review(.beforeOpening) }
         }
         var recorded = Set<String>()
+        var reversed = false
         for notice in notices {
             guard let reference = notice.externalID else { continue }
-            let existing = evidence.filter {
-                $0.source == notice.source && $0.line.externalID == reference && $0.line.kind != .refund
+            if retired.contains(where: { $0.paymentOrder(from: notice.source) == reference }) { reversed = true }
+            for item in evidence where item.paymentOrder(from: notice.source) == reference {
+                if item.notice != nil && item.reason == .reversed { return .review(.noticeReversed) }
+                if item.reason == .noticeConflict || item.conflictsWith != nil { return .review(.conflict) }
+                guard item.scope == FamiliarMerchants.defaultScope || item.notice != nil,
+                    item.state == "accepted", let id = item.transactionID, let entry = entries[id]
+                else { return .review(.candidate) }
+                let line = item.line
+                let (route, merchant) =
+                    item.source == .bank
+                    ? StatementSource.bankCounterparty(line.merchant) : (nil, line.merchant)
+                guard entry.kind == .expense, entry.draft.accountID == account.id, item.accountID == account.id,
+                    line.amountFen == notice.amountFen, entry.amountFen == notice.amountFen,
+                    line.kind.ordinary == .expense,
+                    route == nil || notice.channel == nil || route == notice.channel,
+                    route == nil || notices.count == 1 || route == first.source,
+                    notice.merchant == nil || merchant == notice.merchant
+                else { return .review(.conflict) }
+                guard let time = notice.occurredAt, !line.dateOnly else { return .review(.candidate) }
+                let expected = notice.source == .bank ? item.notice?.bankSeconds ?? line.seconds : line.seconds
+                guard abs(Double(expected) - time.timeIntervalSince1970) <= 120 else { return .review(.conflict) }
+                recorded.insert(id)
             }
-            guard !existing.isEmpty else { continue }
-            guard existing.count == 1, let item = existing.first, item.scope == FamiliarMerchants.defaultScope,
-                item.state == "accepted", item.conflictsWith == nil, let id = item.transactionID,
-                let entry = entries[id]
-            else { return .review(.candidate) }
-            let line = item.line
-            let (route, merchant) =
-                item.source == .bank
-                ? StatementSource.bankCounterparty(line.merchant) : (nil, line.merchant)
-            guard entry.kind == .expense, entry.draft.accountID == account.id, item.accountID == account.id,
-                line.amountFen == notice.amountFen, entry.amountFen == notice.amountFen, line.kind.ordinary == .expense,
-                route == nil || notice.channel == nil || route == notice.channel,
-                route == nil || notices.count == 1 || route == first.source,
-                notice.merchant == nil || merchant == notice.merchant
-            else { return .review(.conflict) }
-            guard let time = notice.occurredAt, !line.dateOnly else { return .review(.candidate) }
-            guard abs(line.date.timeIntervalSince(time)) <= 120 else { return .review(.conflict) }
-            recorded.insert(id)
         }
         if recorded.count > 1 { return .review(.conflict) }
         if let id = recorded.first {
             // A different bank or wallet order already supports this entry.
             for item in evidence where item.transactionID == id && item.line.externalID != nil {
-                if notices.contains(where: { $0.source == item.source && $0.externalID != item.line.externalID }) {
+                if notices.contains(where: {
+                    guard let order = item.paymentOrder(from: $0.source) else { return false }
+                    return $0.externalID != order
+                }) {
                     return .review(.conflict)
                 }
             }
             return .recorded(id)
         }
+        if reversed { return .review(.noticeReversed) }
 
         let time = first.occurredAt ?? first.receivedAt
         if ambiguous
@@ -246,7 +255,7 @@ extension NoticeFunding {
         return agrees(with: NoticeFunding.parse(account.name))
     }
 
-    fileprivate func agrees(with other: Self?) -> Bool {
+    func agrees(with other: Self?) -> Bool {
         if case .card(let bank, let tail, let kind) = self,
             case .card(let otherBank, let otherTail, let otherKind) = other
         {

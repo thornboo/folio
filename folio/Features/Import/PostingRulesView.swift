@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct PostingRulesView: View {
+    var defaultInput: PostingInput = .both
     @Environment(LedgerSession.self) private var ledger
     @Environment(\.scenePhase) private var phase
     @State private var book: PostingBook?
@@ -72,8 +73,12 @@ struct PostingRulesView: View {
                     let active = book.rules.count { book.status($0) == .active }
                     Text(active == 0 ? "还没有启用的规则" : "\(active) 条规则已启用")
                         .font(.title2.bold()).accessibilityIdentifier("posting.summary")
-                    Text("只处理授权后发生的支出。系统分享与另行授权的快捷指令、邮箱附件共用限额。新商户、超额和异常交易留待确认。")
+                    Text("只处理授权后的支出。同一规则下的所有凭证共用限额。新商户、超额和异常交易留待确认。")
                         .font(.subheadline).foregroundStyle(.secondary)
+                    if defaultInput == .notices || book.rules.contains(where: { $0.draft.acceptsNotices }) {
+                        Text("请分别允许接收支付平台和银行通知。通知可能伪造，打开 folio 后仅在双方新通知核对一致时自动入账。")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
                     if book.rules.contains(where: \.enabled) {
                         Button("全部停用", role: .destructive) { pause(nil, in: book) }
                             .font(.subheadline.weight(.semibold)).frame(minHeight: 44)
@@ -87,7 +92,7 @@ struct PostingRulesView: View {
                     Label("请先在账本中添加扣款账户。", systemImage: "creditcard").font(.subheadline)
                 } else {
                     Button {
-                        editor = PostingEditRequest(book: book, previous: nil)
+                        editor = PostingEditRequest(book: book, previous: nil, defaultInput: defaultInput)
                     } label: {
                         Label("新建规则", systemImage: "plus").font(.headline)
                             .frame(maxWidth: .infinity, minHeight: 34)
@@ -120,7 +125,7 @@ struct PostingRulesView: View {
                         .foregroundStyle(status == .active ? FolioTheme.positive : .secondary)
                         .accessibilityIdentifier("posting.status")
                 }
-                Text("\(draft.provider.name) · \(rule.accountName) · \(draft.input.rawValue)")
+                Text("\(draft.provider.name) · \(rule.accountName) · \(draft.inputLabel)")
                     .font(.subheadline).foregroundStyle(.secondary)
                 FolioDivider(inset: 0)
                 VStack(alignment: .leading, spacing: 6) {

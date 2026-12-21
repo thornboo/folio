@@ -7,6 +7,7 @@ extension LedgerSession {
         guard acceptsShares, book.trusted, time.reliable, time.seconds >= book.now,
             time.seconds - book.now < 300, try currentRuleScope() == book.scope,
             let account = book.accounts.first(where: { $0.id == draft.accountID }),
+            !draft.acceptsNotices || PostingDraft.supportsNotices(provider: draft.provider, account: account.kind),
             draft.merchant.map({ book.familiar.shops(draft.provider, draft.accountID).contains($0) }) ?? true
         else { throw ImportError.stale }
         let workspace = try reviewWorkspace(for: book.scope.revision)

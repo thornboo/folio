@@ -113,6 +113,19 @@ final class ShareInbox {
             }
         }
         do {
+            // Reuse the foreground task's cancellation and stable request ID.
+            // Notices have their own device grant and need no shared container.
+            if ledger.paymentInbox.hasPostingPair, !snapshot.isEmpty {
+                activeRequest = [snapshot.revision, refreshID]
+                do {
+                    try await ledger.processPaymentNotices()
+                } catch {
+                    if !Task.isCancelled, generation == token { ledger.paymentInbox.postingFailed = true }
+                }
+                guard !Task.isCancelled, token == generation, case .ready(let current) = ledger.state,
+                    current.revision == snapshot.revision, activeRequest?.last == refreshID
+                else { return }
+            }
             let (location, shares) = try await Self.scan(at: ledger.shareRoot)
             guard !Task.isCancelled, token == generation else { return }
             folder = location
