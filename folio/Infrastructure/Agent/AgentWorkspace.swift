@@ -41,6 +41,8 @@ struct AgentWorkspace: Sendable, Equatable {
         try root.setResourceValues(values)
         let marker = root.appending(path: "Binding")
         if let saved = try Self.existing(beside: ledger) { return saved }
+        // Also covers an interrupted restore after retiring the previous marker.
+        PaymentNoticeJournal.discard(in: root)
         let id = UUID()
         let baseline = Set(existing.map(\.id))
         try JSONEncoder().encode(Marker(id: id, historical: baseline))
@@ -58,11 +60,9 @@ struct AgentWorkspace: Sendable, Equatable {
         let retired = root.appending(path: "Retired-" + UUID().uuidString)
         do {
             try FileManager.default.moveItem(at: marker, to: retired)
-        } catch CocoaError.fileNoSuchFile {
-            return
-        } catch CocoaError.fileReadNoSuchFile {
-            return
-        }
+        } catch CocoaError.fileNoSuchFile, CocoaError.fileReadNoSuchFile {}
+        // Recovery can run before there is a usable in-memory workspace.
+        PaymentNoticeJournal.discard(in: root)
         if (try? retired.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true {
             try? FileManager.default.removeItem(at: retired)
         }

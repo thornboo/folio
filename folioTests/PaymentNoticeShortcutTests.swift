@@ -76,6 +76,7 @@ struct PaymentNoticeShortcutTests {
         #expect(try !receive(f.ledger, "微信支付"))
         #expect(f.ledger.paymentInbox.rows.isEmpty && f.ledger.paymentInbox.sources.isEmpty)
         try AgentWorkspace.invalidate(beside: f.file)
+        #expect(!FileManager.default.fileExists(atPath: PaymentNoticeJournal.file(in: workspace).path))
         let fresh = LedgerSession(file: f.file)
         defer { fresh.lock() }
         #expect(try !receive(fresh, "微信支付"))
@@ -97,11 +98,14 @@ struct PaymentNoticeShortcutTests {
         let start = Date.now
         var local = PaymentNoticeJournal(binding: workspace.binding)
         local.set(.unionPay, enabled: true, now: start)
+        #expect(!local.allows(.unionPay, deliveredAt: start, now: start.addingTimeInterval(86401)))
+        #expect(!local.allows(.unionPay, deliveredAt: start.addingTimeInterval(1), now: start))
         for i in 0...PaymentNoticePreview.maximumCount {
             let notice = try #require(
                 PaymentNoticeReader.read(
                     app: "云闪付", title: "支付成功", body: "金额：\(i + 1)元，支付方式：建行储蓄卡(1234)", receivedAt: start))
-            local.append(notice, from: .unionPay, now: start)
+            let accepted = local.append(notice, from: .unionPay, now: start)
+            #expect(accepted == (i < PaymentNoticePreview.maximumCount))
         }
         #expect(local.items.count == 64 && local.items.first?.notice.amountFen == 100 && local.overflow == [.unionPay])
         try local.persist(in: workspace)

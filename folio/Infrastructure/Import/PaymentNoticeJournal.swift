@@ -39,7 +39,8 @@ struct PaymentNoticeJournal: Codable, Sendable {
         else { return false }
         guard items.count < PaymentNoticePreview.maximumCount else {
             // Don't evict unreviewed items to make room for untrusted input.
-            return overflow.insert(source).inserted
+            overflow.insert(source)
+            return false
         }
         items.append(.init(id: UUID(), origin: source, notice: notice))
         return true
@@ -53,8 +54,17 @@ struct PaymentNoticeJournal: Codable, Sendable {
         overflow.removeAll()
     }
 
+    private static let fileName = "PaymentNotices"
+
     static func file(in workspace: AgentWorkspace) -> URL {
-        workspace.database.deletingLastPathComponent().appending(path: "PaymentNotices")
+        workspace.database.deletingLastPathComponent().appending(path: fileName)
+    }
+
+    @MainActor
+    static func discard(in directory: URL) {
+        let file = directory.appending(path: fileName)
+        guard (try? file.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true else { return }
+        try? FileManager.default.removeItem(at: file)
     }
 
     @MainActor

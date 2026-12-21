@@ -30,6 +30,10 @@ final class PaymentNoticeInbox {
 
     var hasContent: Bool { pending > 0 || !rows.isEmpty || overflow || failed }
 
+    // Keep the forecast marked as an estimate even if the last visible row
+    // was removed while missing or unreadable notifications still need review.
+    var attentionCount: Int { max(pending, overflow || failed ? 1 : 0) }
+
     func clear(failed: Bool = false) {
         task?.cancel()
         task = nil
@@ -100,16 +104,18 @@ extension LedgerSession {
         var journal = try PaymentNoticeJournal.read(in: workspace, now: now)
         guard journal.allows(source, deliveredAt: deliveredAt, now: now),
             let notice = PaymentNoticeReader.read(
-                app: app, title: title, subtitle: subtitle, body: body, receivedAt: deliveredAt),
-            journal.append(notice, from: source, now: now)
+                app: app, title: title, subtitle: subtitle, body: body, receivedAt: deliveredAt)
         else { return false }
+        let previousOverflow = journal.overflow
+        let received = journal.append(notice, from: source, now: now)
+        guard received || journal.overflow != previousOverflow else { return false }
         try Task.checkCancellation()
         guard UIApplication.shared.isProtectedDataAvailable else { return false }
         try journal.persist(in: workspace)
         if case .ready(let snapshot) = state, UIApplication.shared.applicationState == .active {
             paymentInbox.display(journal, snapshot: snapshot)
         }
-        return true
+        return received
     }
 
     func refreshPaymentInbox() {

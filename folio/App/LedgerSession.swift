@@ -49,7 +49,7 @@ final class LedgerSession {
 
     var acceptsShares: Bool { practice == nil }
 
-    var incomingCount: Int { inbox.count + mailSync.pending.count + paymentInbox.pending }
+    var incomingCount: Int { inbox.count + mailSync.pending.count + paymentInbox.attentionCount }
 
     /// Cold delivery can read an existing grant, but must not create a ledger,
     /// reopen a locked session, or cross the boundary of an in-flight restore.
@@ -468,7 +468,6 @@ final class LedgerSession {
         mailSync.clear(retire: self === LedgerSession.live)
         mail = nil
         try AgentWorkspace.invalidate(beside: file)
-        if let workspace { try? FileManager.default.removeItem(at: PaymentNoticeJournal.file(in: workspace)) }
         workspace = nil
         let task = Task {
             try await previousMail?.invalidate()
