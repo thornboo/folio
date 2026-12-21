@@ -38,12 +38,37 @@ final class LedgerSession {
     let habits = HabitSession()
     let finances = FinancialAnalysisSession()
     @ObservationIgnored private(set) lazy var models = ModelSession(vault: ModelVault(ledger: file))
+    @ObservationIgnored private var mail: MailboxService?
 
     #if DEBUG
         @ObservationIgnored private(set) var isolatedFixture: UUID?
     #endif
 
     var acceptsShares: Bool { practice == nil }
+
+    func mailboxService() throws -> MailboxService {
+        guard acceptsShares, case .ready(let snapshot) = state else { throw MailboxError.stale }
+        let binding = try reviewWorkspace(for: snapshot.revision).binding
+        if let mail, mail.binding == binding { return mail }
+        let service: MailboxService
+        #if DEBUG
+            if isolatedFixture != nil || file != URL.applicationSupportDirectory.appending(path: "folio/ledger.sqlite")
+            {
+                service = MailboxService(binding: binding, factory: { _ in try MailboxService.exampleStream() })
+            } else {
+                service = MailboxService(binding: binding)
+            }
+        #else
+            service = MailboxService(binding: binding)
+        #endif
+        mail = service
+        return service
+    }
+
+    private func closeMailbox() {
+        if let mail { Task { try? await mail.invalidate() } }
+        mail = nil
+    }
 
     var shareRoot: URL? {
         #if DEBUG
@@ -407,12 +432,17 @@ final class LedgerSession {
         inbox.clear()
         models.clear(forgetSettings: true)
         agent.clear()
+        let previousMail = mail ?? workspace.map { MailboxService(binding: $0.binding) }
+        mail = nil
+        try await previousMail?.invalidate()
         try AgentWorkspace.invalidate(beside: file)
         workspace = nil
         let task = Task { try await work() }
         restoration = task
         defer { restoration = nil }
         try await task.value
+        // A replaced ledger has a new binding. Never reconnect the old mailbox.
+        try? await previousMail?.invalidate(forget: true)
     }
 
     private func beginWrite() -> UUID {
@@ -430,6 +460,7 @@ final class LedgerSession {
     @discardableResult
     func lock() -> Task<Void, Never> {
         shortcut = nil
+        closeMailbox()
         inbox.clear()
         reconciliation = .init()
         finances.clear()
@@ -452,6 +483,7 @@ final class LedgerSession {
 
     private func showFailure(_ error: Error) {
         shortcut = nil
+        closeMailbox()
         finances.clear()
         invalidateRules()
         models.clear(forgetSettings: true)

@@ -1,5 +1,4 @@
 import Foundation
-import Security
 
 /// The local marker is an opaque installation identifier, never a credential.
 /// Reinstalling or restoring the app container must not find a previous user's key.
@@ -25,44 +24,11 @@ struct ModelKeychain {
         }
     }
 
-    private var match: [String: Any] {
-        [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: Self.service,
-            kSecAttrAccount as String: account.uuidString,
-            kSecAttrSynchronizable as String: false,
-        ]
+    private var item: DeviceKeychainItem<RemoteModelError> {
+        DeviceKeychainItem(service: Self.service, account: account, unavailable: .storage)
     }
 
-    func read() throws -> Data? {
-        var query = match
-        query[kSecReturnData as String] = true
-        query[kSecMatchLimit as String] = kSecMatchLimitOne
-        var item: CFTypeRef?
-        let status = SecItemCopyMatching(query as CFDictionary, &item)
-        if status == errSecItemNotFound { return nil }
-        guard status == errSecSuccess, let data = item as? Data else { throw RemoteModelError.storage }
-        return data
-    }
-
-    /// Replace the whole record in one Keychain operation. A failed edit can
-    /// never leave one provider's endpoint paired with another provider's key.
-    func write(_ data: Data) throws {
-        let update: [String: Any] = [
-            kSecValueData as String: data,
-            kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
-        ]
-        let status = SecItemUpdate(match as CFDictionary, update as CFDictionary)
-        if status == errSecItemNotFound {
-            let insert = match.merging(update) { _, new in new }
-            guard SecItemAdd(insert as CFDictionary, nil) == errSecSuccess else { throw RemoteModelError.storage }
-        } else if status != errSecSuccess {
-            throw RemoteModelError.storage
-        }
-    }
-
-    func remove() throws {
-        let status = SecItemDelete(match as CFDictionary)
-        guard status == errSecSuccess || status == errSecItemNotFound else { throw RemoteModelError.storage }
-    }
+    func read() throws -> Data? { try item.read() }
+    func write(_ data: Data) throws { try item.write(data) }
+    func remove() throws { try item.remove() }
 }

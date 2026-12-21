@@ -31,6 +31,19 @@ enum MailMIME {
         }
     }
 
+    /// IMAP returns only the requested header fields, without any MIME payload.
+    static func envelope(_ data: Data) throws -> (subject: String, sender: String, date: Date?) {
+        let (fields, _) = try splitHeaders(data)
+        var date: Date?
+        if let value = fields["date"], value.utf8.count <= 96 {
+            let format = DateFormatter()
+            format.locale = Locale(identifier: "en_US_POSIX")
+            format.dateFormat = value.contains(",") ? "EEE, d MMM yyyy HH:mm:ss Z" : "d MMM yyyy HH:mm:ss Z"
+            date = format.date(from: value)
+        }
+        return (try decodedHeader(fields["subject"] ?? ""), try decodedHeader(fields["from"] ?? ""), date)
+    }
+
     static func decode(_ data: Data) throws -> MailMessage {
         guard data.count <= maxBytes else { throw Failure.limit }
         var reader = Reader()
@@ -105,7 +118,7 @@ enum MailMIME {
                     guard let colon = line.firstIndex(of: ":") else { throw Failure.invalid }
                     let key = line[..<colon].lowercased()
                     guard
-                        ["subject", "from", "content-type", "content-disposition", "content-transfer-encoding"]
+                        ["subject", "from", "date", "content-type", "content-disposition", "content-transfer-encoding"]
                             .contains(key)
                     else { continue }
                     guard fields[key] == nil else { throw Failure.invalid }
