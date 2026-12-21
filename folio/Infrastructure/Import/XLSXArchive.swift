@@ -1,7 +1,7 @@
 import Foundation
 import zlib
 
-/// Only reads named Open XML parts in memory. No archive paths are written to disk.
+/// Bounded classic ZIP reader for Open XML parts and mailed statements. No paths are written to disk.
 struct XLSXArchive {
     private typealias Failure = XLSXReader.Failure
 
@@ -14,6 +14,8 @@ struct XLSXArchive {
 
     private let bytes: [UInt8]
     private let parts: [String: Part]
+
+    var filenames: [String] { parts.keys.filter { !$0.hasSuffix("/") }.sorted() }
 
     init(_ data: Data) throws {
         guard data.count <= 16 * 1_024 * 1_024 else { throw Failure.limit }

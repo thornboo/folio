@@ -1,0 +1,51 @@
+From: Folio Demo <bills@example.invalid>
+To: demo@example.invalid
+Subject: =?UTF-8?B?6Jma5p6E56S65L6LIMK3IOS4gOaciOi0puWNleaxh+aAuw==?=
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="demo-bills"
+
+--demo-bills
+Content-Type: multipart/alternative; boundary="demo-body"
+
+--demo-body
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+以下均为演示数据。附件另含支付宝和工资卡的交易记录。
+本期应还款额：人民币 1,280.00
+最低还款额：128.00 元
+到期还款日：2025年1月25日
+--demo-body
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+<html><body><p>以下均为演示数据。附件另含支付宝和工资卡的交易记录。</p>
+<table>
+<tr><th>本期应还款额</th><td>&yen;1,280.00</td></tr>
+<tr><th>最低还款额</th><td>128.00 元</td></tr>
+<tr><th>到期还款日</th><td>2025年1月25日</td></tr>
+</table></body></html>
+--demo-body--
+--demo-bills
+Content-Type: application/zip
+Content-Disposition: attachment; filename="wallet.zip"
+Content-Transfer-Encoding: base64
+
+UEsDBBQAAAAIAABQIloqV1L2GgEAAH0BAAAKAAAAYWxpcGF5LmNzdo2OzU7CQBSF9yR9Bx9gitNp
+NNidiS5MNL4SRP5E+bMtVCISEIgxpKMJFFsqvkzv7cyKV3BUWLhzeU7u+b6LDk9WHvj95P0liSLg
+oZhPoe5u4irGTjqOUudZ3PfwsYjuK9b9TXytZZJojJ6N3UB25+Q3QLWcvq12gYfYCQm4ZbALgs/R
+axB0gn10OJGVthz1FR5KVwr206sPcLZWE4ibW0RaCzBf2Abhj9RL0FxqGUbZgU4NnbI9mrMMZpmU
+yHFLTvx03ZBPA7Vo48MC7jrgDgnefEq7oBwcKhExDrM5SmA5EYsi1IdbOFZbUBuQk9OLS/34/Eyn
+1PirObIM06L0+1zmewokhrc7TWmmWpKEnviY7jRmlv3HwrTMF1BLAQIUAxQAAAAIAABQIloqV1L2
+GgEAAH0BAAAKAAAAAAAAAAAAAACAAQAAAABhbGlwYXkuY3N2UEsFBgAAAAABAAEAOAAAAEIBAAAA
+AA==
+--demo-bills
+Content-Type: text/csv; charset=utf-8
+Content-Disposition: attachment; filename="bank.csv"
+Content-Transfer-Encoding: base64
+
+5Lqk5piT5pe26Ze0LOWvueaWueaIt+WQjSzlgJ/mlrnlj5HnlJ/pop0s6LS35pa55Y+R55Sf6aKd
+LOS6pOaYk+i0puaItyzkuqTmmJPnirbmgIEs6ZO26KGM5rWB5rC05Y+3DQoyMDI1LTAxLTAyIDA4
+OjEzOjEwLOaUr+S7mOWunS3kupHmnLXlkpbllaEsMTYuODAsLOW3pei1hOWNoSzlt7LlhaXotKYs
+REVNTy1NQUlMLUJBTkstMDAxDQo=
+--demo-bills--

@@ -45,7 +45,7 @@ enum StatementBatchReader {
 
     /// Release each provider's URL before decoding. Replace file system errors
     /// with app-owned messages so paths never appear in the review.
-    static func contents(of url: URL) throws -> Data {
+    static func contents(of url: URL, maximumBytes: Int = ShareWriter.maximumBytes) throws -> Data {
         guard url.isFileURL, url.host?.isEmpty != false || url.host == "localhost" else { throw ImportError.access }
         let access = url.startAccessingSecurityScopedResource()
         defer { if access { url.stopAccessingSecurityScopedResource() } }
@@ -54,7 +54,7 @@ enum StatementBatchReader {
         var issue = ImportError.access
         NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &coordination) { file in
             do {
-                data = try ShareFile.read(file)
+                data = try ShareFile.read(file, maximumBytes: maximumBytes)
             } catch ShareFailure.size {
                 issue = .size
             } catch ShareFailure.empty {

@@ -29,13 +29,14 @@ targets:
     sources:
       - folio
       - Shared
-      # Only the four synthetic fixtures used by the isolated Agent demo.
+      # Synthetic fixtures for the isolated Agent demo and read-only mail preview.
       - path: folioTests/Import/Samples
         includes:
           - 01-alipay.csv
           - 02-bank.csv
           - 03-wechat.xlsx
           - 04-unionpay.csv
+          - 05-bill.eml
         buildPhase: resources
     dependencies:
       - package: GRDB

@@ -68,19 +68,19 @@ struct ShareFile: Identifiable, Hashable, Sendable {
             as: UTF8.self)
     }
 
-    static func read(_ url: URL) throws -> Data {
+    static func read(_ url: URL, maximumBytes: Int = ShareWriter.maximumBytes) throws -> Data {
         guard url.isFileURL, url.host?.isEmpty != false || url.host == "localhost" else {
             throw ShareFailure.unsupported
         }
         let info = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
         guard info.isRegularFile == true, info.isSymbolicLink != true else { throw ShareFailure.unsupported }
         guard let size = info.fileSize, size > 0 else { throw ShareFailure.empty }
-        guard size <= ShareWriter.maximumBytes else { throw ShareFailure.size }
+        guard size <= maximumBytes else { throw ShareFailure.size }
         let file = try FileHandle(forReadingFrom: url)
         defer { try? file.close() }
         var bytes = Data()
         while let block = try file.read(upToCount: 128 * 1024), !block.isEmpty {
-            guard bytes.count + block.count <= ShareWriter.maximumBytes else { throw ShareFailure.size }
+            guard bytes.count + block.count <= maximumBytes else { throw ShareFailure.size }
             bytes.append(block)
         }
         guard bytes.count == size else { throw ShareFailure.changed }

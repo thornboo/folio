@@ -18,9 +18,16 @@ enum StatementReader {
         case "xlsx": rows = try XLSXReader.rows(data)
         default: throw ImportError.unsupported
         }
+        return try decode(
+            rows: rows, file: StatementValues.hash(data), preferredSource: preferredSource, alias: alias, excel: excel)
+    }
+
+    /// A mail table follows the same source, money and identity checks as an exported file.
+    static func decode(
+        rows: [[String]], file: String, preferredSource: StatementSource? = nil, alias: String = "", excel: Bool = false
+    ) throws -> StatementDocument {
         let header = try StatementHeader(rows, preferredSource: preferredSource)
         let scope = StatementValues.digest([cleaned(alias) ?? ""])
-        let file = StatementValues.hash(data)
         var lines: [StatementLine] = []
         var skipped: [StatementDocument.Skipped] = []
         for index in rows.indices where index > header.offset {
