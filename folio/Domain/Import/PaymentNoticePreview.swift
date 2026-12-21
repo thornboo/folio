@@ -12,6 +12,14 @@ struct PaymentNoticePreview: Sendable {
         let notices: [PaymentNotice]
         let accountID: String?
         let decision: Decision
+
+        var verifiedPair: Bool {
+            guard decision == .review(.manual), notices.count == 2, accountID != nil,
+                notices[1].channel == notices[0].source, notices[0].externalID != notices[1].externalID,
+                let shop = notices[0].merchant, RuleSource.identified(shop, provider: notices[0].source)
+            else { return false }
+            return true
+        }
     }
 
     let revision: UUID
@@ -240,7 +248,7 @@ private struct NoticeLedger {
 }
 
 extension NoticeFunding {
-    fileprivate func accepts(_ kind: AccountKind) -> Bool {
+    func accepts(_ kind: AccountKind) -> Bool {
         switch self {
         case .card(_, _, let type): (kind == .bank || kind == .creditCard) && (type == nil || type == kind)
         case .huabei: kind == .payLater
@@ -249,7 +257,7 @@ extension NoticeFunding {
         }
     }
 
-    fileprivate func matches(_ account: ImportAccount) -> Bool {
+    func matches(_ account: ImportAccount) -> Bool {
         guard accepts(account.kind) else { return false }
         if self == .huabei { return account.matches(method: "花呗") }
         return agrees(with: NoticeFunding.parse(account.name))

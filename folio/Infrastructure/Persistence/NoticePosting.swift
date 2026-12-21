@@ -33,7 +33,9 @@ private struct NoticePair {
             let account = accounts.first(where: { $0.id == candidate.accountID }),
             let shop = wallet.notice.merchant, let time = wallet.notice.occurredAt,
             let order = wallet.notice.externalID, let bankTime = bank.notice.occurredAt,
-            let bankOrder = bank.notice.externalID
+            let bankOrder = bank.notice.externalID,
+            case .card(let issuer, let tail, _) = wallet.notice.funding,
+            account.kind == .bank || account.kind == .creditCard
         else { return nil }
         self.wallet = wallet
         self.bank = bank
@@ -42,14 +44,39 @@ private struct NoticePair {
         let notice = wallet.notice
         let scope = NoticeReceipt.scope
         let id = StatementValues.digest([scope, notice.source.rawValue, order, bankOrder])
+        // An account nickname is mutable and can omit both issuer and card type.
+        let method = issuer + (account.kind == .creditCard ? "信用卡" : "储蓄卡") + "(\(tail))"
         let line = StatementLine(
             id: id, row: 1, kind: .payment, direction: .outgoing, amountFen: notice.amountFen,
-            date: time, dateOnly: false, merchant: shop, method: account.name, category: notice.category,
+            date: time, dateOnly: false, merchant: shop, method: method, category: notice.category,
             externalID: order, reason: nil, identifiedMerchant: true)
         document = StatementDocument(source: notice.source, scope: scope, lines: [line], skipped: [])
     }
 
     var received: Int64 { Int64(max(wallet.notice.receivedAt, bank.notice.receivedAt).timeIntervalSince1970) }
+
+    func proposal(in db: Database) throws -> ImportPreview? {
+        let planner = try ImportQueries.planner(db, document: document)
+        // Include ignored and undone evidence on both sides. A retry after
+        // SQLite committed but before queue cleanup cannot revive a charge.
+        guard
+            !planner.evidence.contains(where: { item in
+                item.paymentOrder(from: wallet.notice.source) == wallet.notice.externalID
+                    || item.paymentOrder(from: .bank) == bank.notice.externalID
+            })
+        else { return nil }
+        return try planner.preview(options: ImportOptions(rowAccounts: [1: account.id]))
+    }
+
+    func log(_ db: Database, batch: LedgerCommand, confirmed: Bool) throws {
+        guard let key = document.lines.first?.id else { throw ImportError.stale }
+        try batch.log(
+            db, entity: "source_events", key: key, field: "notice_pair",
+            old: receipt.bankOrder, new: String(receipt.bankSeconds))
+        if confirmed {
+            try batch.log(db, entity: "source_events", key: key, field: "notice_confirmation", new: "manual")
+        }
+    }
 
     func eligibility(_ rule: StandingRule, in journal: PaymentNoticeJournal, version: UUID, now: Int64) -> ImportReason?
     {
@@ -57,9 +84,6 @@ private struct NoticePair {
             rule.active(at: now), rule.accountName == account.name,
             PostingDraft.supportsNotices(provider: wallet.notice.source, account: account.kind)
         else { return .postingScope }
-        guard bank.notice.channel == wallet.notice.source, bank.notice.externalID != wallet.notice.externalID,
-            let name = wallet.notice.merchant, RuleSource.identified(name, provider: wallet.notice.source)
-        else { return .noticePartner }
         guard let walletGrant = journal.grants[wallet.origin], let bankGrant = journal.grants[bank.origin] else {
             return .postingScope
         }
@@ -88,6 +112,32 @@ private struct NoticePosting: Sendable {
         else { throw ImportError.stale }
     }
 
+    /// A single explicit confirmation can accept a new shop or an amount
+    /// outside the standing allowance. It cannot override conflicting evidence.
+    func confirm(_ ids: Set<UUID>, in db: Database, permit: RulePermit, queue: DatabaseQueue) throws {
+        let grant = try permit.claimImport(on: queue)
+        try recheck()
+        guard grant.scope.binding == workspace.binding, ids.count == 2 else { throw ImportError.stale }
+        let snapshot = try LedgerStore.snapshot(db, on: Date(timeIntervalSince1970: TimeInterval(grant.now)))
+        let plan = try snapshot.previewPaymentNotices(journal.items.map(\.notice))
+        let accounts = ImportAccount.choices(snapshot.accounts, snapshot.creditAccounts)
+        for candidate in plan.candidates where candidate.verifiedPair {
+            guard let pair = NoticePair(candidate, in: journal, accounts: accounts),
+                ids == [pair.wallet.id, pair.bank.id]
+            else { continue }
+            guard let preview = try pair.proposal(in: db), preview.newCount == 1, pair.received <= grant.now else {
+                throw ImportError.invalidChoice
+            }
+            let written = try LedgerStore.writeImport(
+                db, preview: preview, requestID: UUID(), grant: nil, postingTime: grant.now)
+            try pair.log(db, batch: written.batch, confirmed: true)
+            try recheck()
+            try permit.finish(started: grant.now)
+            return
+        }
+        throw ImportError.stale
+    }
+
     func commit(_ db: Database, permit: RulePermit, queue: DatabaseQueue) throws -> [UUID: ImportReason] {
         let grant = try permit.claimImport(on: queue)
         try recheck()
@@ -109,6 +159,10 @@ private struct NoticePosting: Sendable {
                 outcomes[pair.wallet.id] = reason
                 outcomes[pair.bank.id] = reason
             }
+            guard candidate.verifiedPair else {
+                finish(.noticePartner)
+                continue
+            }
             let rules = policy.rules.filter {
                 let draft = $0.draft
                 return $0.enabled && draft.acceptsNotices && draft.provider == pair.wallet.notice.source
@@ -123,21 +177,14 @@ private struct NoticePosting: Sendable {
                 finish(reason)
                 continue
             }
-            let planner = try ImportQueries.planner(db, document: pair.document)
-            // Include ignored and undone evidence on both sides. A retry after
-            // SQLite committed but before queue cleanup cannot revive a charge.
-            if planner.evidence.contains(where: { item in
-                item.paymentOrder(from: pair.wallet.notice.source) == pair.wallet.notice.externalID
-                    || item.paymentOrder(from: .bank) == pair.bank.notice.externalID
-            }) {
+            guard let initial = try pair.proposal(in: db) else {
                 finish(.candidate)
                 continue
             }
-            let initial = try planner.preview(options: ImportOptions(rowAccounts: [1: pair.account.id]))
             let standing = try StandingPlan(
                 db, preview: initial, rules: rules, received: pair.received, grant: grant, usage: &usage)
             let preview = standing.preview
-            guard preview.newCount == 1, let item = preview.items.first else {
+            guard preview.newCount == 1 else {
                 if case .review(let reason) = preview.items.first?.decision {
                     finish(reason)
                 } else {
@@ -149,9 +196,7 @@ private struct NoticePosting: Sendable {
                 db, preview: preview, requestID: UUID(), grant: preview.automaticCount == 0 ? nil : grant,
                 postingTime: grant.now)
             try standing.audit(db, batch: result.batch, fingerprints: [:], received: pair.received)
-            try result.batch.log(
-                db, entity: "source_events", key: item.line.id, field: "notice_pair",
-                old: pair.receipt.bankOrder, new: String(pair.receipt.bankSeconds))
+            try pair.log(db, batch: result.batch, confirmed: false)
             expiry = min(expiry, rule.expires ?? .max, result.expires ?? .max)
             finish(.manual)
             posted = true
@@ -164,6 +209,22 @@ private struct NoticePosting: Sendable {
 }
 
 extension LedgerSession {
+    func confirmPaymentNotices(_ ids: Set<UUID>, scope: RuleScope) async throws {
+        guard acceptsShares, let workspace = try noticeWorkspace(), workspace.binding == scope.binding else {
+            throw ImportError.stale
+        }
+        let posting = NoticePosting(
+            workspace: workspace, journal: try PaymentNoticeJournal.read(in: workspace),
+            policy: try PostingPolicy.read(in: workspace))
+        try await withRulePermission(scope) { store, permit in
+            postingPermit = permit
+            defer { if postingPermit === permit { postingPermit = nil } }
+            try await store.queue.write { db in
+                try posting.confirm(ids, in: db, permit: permit, queue: store.queue)
+            }
+        }
+    }
+
     func processPaymentNotices() async throws {
         let scope = try currentRuleScope()
         guard acceptsShares, let workspace = try noticeWorkspace(), workspace.binding == scope.binding else {

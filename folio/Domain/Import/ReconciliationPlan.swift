@@ -38,7 +38,9 @@ struct ReconciliationInput: Sendable {
         var positions = [Int: ReconciliationOrigin]()
         for (file, document) in documents.enumerated() {
             // Distinct platform accounts are never conflated by a bulk import.
-            guard document.scope == FamiliarMerchants.defaultScope else { throw ImportError.invalidChoice }
+            guard document.scope == FamiliarMerchants.defaultScope, !document.fromImage else {
+                throw ImportError.invalidChoice
+            }
             count += document.skipped.count + document.lines.count
             guard count <= 10_000 else { throw ImportError.size }
             skips[document.source, default: []] += document.skipped

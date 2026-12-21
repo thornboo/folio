@@ -79,6 +79,7 @@ struct ImportEvidence: Identifiable, Sendable {
     let undone: Bool
     var notice: NoticeReceipt?
     var noticeTargetID: String?
+    var settlesNotice = false
 
     var id: String { line.id }
     var isPending: Bool { !undone && (state == "pending" || state == "conflict") }

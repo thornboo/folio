@@ -7,6 +7,7 @@ struct NoticeReceipt: Sendable {
     static let scope = "payment-notice-v1"
     let bankOrder: String
     let bankSeconds: Int64
+    var confirmed = false
 }
 
 extension ImportEvidence {
@@ -24,10 +25,12 @@ struct NoticeReconciliation {
     private let entries: [String: LedgerEntry]
     private let links: [String: [ImportEvidence]]
     private let document: StatementDocument
+    private let accounts: [ImportAccount]
 
     init(_ planner: ImportPlanner) {
         let document = planner.document
         self.document = document
+        accounts = planner.accounts
         let owners = planner.evidence.filter {
             $0.scope == NoticeReceipt.scope && $0.paymentOrder(from: document.source) != nil
         }
@@ -41,6 +44,16 @@ struct NoticeReconciliation {
                     !$0.undone && $0.transactionID != nil
                 }
             ) { $0.transactionID ?? "" }
+    }
+
+    /// Only this exact order can use its saved card proof. Never promote a
+    /// guessed mapping to all the other rows in the file.
+    func account(for line: StatementLine) -> ImportAccount? {
+        guard let order = line.externalID, let owners = byOrder[order], owners.count == 1,
+            let owner = owners.first, !owner.undone, owner.notice != nil,
+            let hint = NoticeFunding.parse(line.method), hint.agrees(with: NoticeFunding.parse(owner.line.method))
+        else { return nil }
+        return accounts.first { $0.id == owner.accountID && hint.accepts($0.kind) }
     }
 
     func decision(
@@ -67,8 +80,14 @@ struct NoticeReconciliation {
         guard account.id == owner.accountID, entry.draft.accountID == account.id else {
             return .review(.noticeConflict)
         }
-        if let method = NoticeFunding.parse(line.method), let original = NoticeFunding.parse(owner.line.method),
-            !method.agrees(with: original)
+        guard let method = NoticeFunding.parse(line.method), let original = NoticeFunding.parse(owner.line.method),
+            method.accepts(account.kind), original.accepts(account.kind), method.agrees(with: original),
+            !accounts.contains(where: {
+                $0.id != account.id && ($0.matches(method: line.method) || method.matches($0))
+            })
+        else { return .review(.noticeConflict) }
+        if let current = NoticeFunding.parse(account.name),
+            !current.accepts(account.kind) || !current.agrees(with: original)
         {
             return .review(.noticeConflict)
         }

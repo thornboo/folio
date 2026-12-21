@@ -112,7 +112,8 @@ struct FamiliarMerchants: Sendable {
             uniqueKeysWithValues: entries.filter {
                 $0.kind == .expense && !$0.isReversed && !$0.historical
             }.map { ($0.id, $0) })
-        for event in evidence where event.scope == Self.defaultScope && event.state == "accepted" && !event.undone {
+        for event in evidence where event.state == "accepted" && !event.undone {
+            guard event.scope == Self.defaultScope || event.notice?.confirmed == true else { continue }
             let line = event.line
             guard let id = event.transactionID, let entry = owned[id], event.createdEntry, event.hasActiveEntry,
                 entry.amountFen == line.amountFen, event.conflictsWith == nil, !line.dateOnly,

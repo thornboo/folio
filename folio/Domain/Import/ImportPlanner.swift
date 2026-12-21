@@ -39,7 +39,8 @@ struct ImportPlanner {
             entries: entries, evidence: evidence, source: document.source, lines: selected, imageBatches: imageBatches)
         let notices = NoticeReconciliation(self)
         func selection(_ line: StatementLine) -> ImportAccount? {
-            (options.rowAccounts[line.row] ?? mapping[line.method]).flatMap { byID[$0] }
+            if let id = options.rowAccounts[line.row] ?? mapping[line.method] { return byID[id] }
+            return notices.account(for: line)
         }
         if document.source == .bank {
             for line in selected where !active.contains(line.id) {

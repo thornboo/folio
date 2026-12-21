@@ -49,11 +49,29 @@ enum ImportQueries {
                     SELECT 1 FROM transactions r WHERE r.related_id=o.transaction_id
                         AND r.kind='reversal' AND r.status='posted'
                 )
+            ), notice_keys AS MATERIALIZED (
+                SELECT n.id AS pair, n.provider, n.external_id FROM change_log proof
+                JOIN source_events n ON n.id=proof.entity_id AND n.import_id=proof.operation_id
+                WHERE proof.entity='source_events' AND proof.field='notice_pair'
+                UNION ALL
+                SELECT entity_id, 'bank', old_value FROM change_log
+                WHERE entity='source_events' AND field='notice_pair'
             ), notice_orders AS MATERIALIZED (
-                SELECT n.provider, n.external_id, proof.old_value AS bank_id, owner.transaction_id
-                FROM source_events n JOIN live_owners owner ON owner.event_id=n.id
-                JOIN change_log proof ON proof.operation_id=n.import_id AND proof.entity_id=n.id
-                    AND proof.entity='source_events' AND proof.field='notice_pair'
+                -- A user may undo the provisional charge and later record one
+                -- export manually. Both order numbers still refer to that payment.
+                SELECT k.pair, owner.transaction_id
+                FROM notice_keys k JOIN source_events x
+                    ON x.provider=k.provider AND x.external_id=k.external_id AND x.event_type<>'refund'
+                JOIN live_owners owner ON owner.event_id=x.id
+                WHERE x.id=k.pair OR x.source_scope='\(FamiliarMerchants.defaultScope)'
+                UNION
+                SELECT k.pair, l.transaction_id
+                FROM notice_keys k JOIN source_events x
+                    ON x.provider=k.provider AND x.external_id=k.external_id AND x.event_type<>'refund'
+                JOIN source_links l ON l.event_id=x.id AND l.unlinked_by IS NULL
+                WHERE x.source_scope='\(FamiliarMerchants.defaultScope)' AND x.state='accepted'
+                    AND NOT EXISTS (SELECT 1 FROM transactions r WHERE r.related_id=l.transaction_id
+                        AND r.kind='reversal' AND r.status='posted')
             ), active_orders AS MATERIALIZED (
                 SELECT id,provider,source_scope,external_id,event_type='refund' AS refund,amount_minor
                 FROM source_events WHERE import_id IS NOT NULL AND external_id IS NOT NULL
@@ -61,10 +79,18 @@ enum ImportQueries {
             )
             SELECT e.*, b.undone_by IS NOT NULL AS undone, l.id AS link_id, l.transaction_id,
                 pair.old_value AS bank_order, pair.new_value AS bank_seconds,
+                pair.entity_id IS NOT NULL AND EXISTS (
+                    SELECT 1 FROM change_log h WHERE h.operation_id=e.import_id AND h.entity='source_events'
+                        AND h.entity_id=e.id AND h.field='notice_confirmation'
+                ) AS notice_confirmed,
+                l.transaction_id IS NOT NULL AND EXISTS (
+                    SELECT 1 FROM change_log h WHERE h.operation_id=e.import_id AND h.entity='source_events'
+                        AND h.entity_id=e.id AND h.field='notice_settlement' AND h.new_value=l.transaction_id
+                ) AS notice_settled,
                 CASE WHEN e.state='pending' AND e.external_id IS NOT NULL AND e.event_type<>'refund' THEN (
-                    SELECT n.transaction_id FROM notice_orders n
-                    WHERE (e.provider=n.provider AND e.external_id=n.external_id)
-                        OR (e.provider='bank' AND e.external_id=n.bank_id)
+                    SELECT CASE WHEN COUNT(DISTINCT n.transaction_id)>1 THEN '' ELSE MIN(n.transaction_id) END
+                    FROM notice_keys k JOIN notice_orders n ON n.pair=k.pair
+                    WHERE e.provider=k.provider AND e.external_id=k.external_id
                 ) END AS notice_target,
                 EXISTS (SELECT 1 FROM source_links o WHERE o.transaction_id=l.transaction_id
                         AND o.created_entry=1 AND o.event_id=e.id AND o.import_id=e.import_id) AS created_entry,
@@ -102,7 +128,7 @@ enum ImportQueries {
                 sql: """
                     SELECT e.*, 0 AS undone, l.id AS link_id, l.transaction_id, 1 AS created_entry,
                            1 AS has_active_entry, NULL AS accepted_amount, NULL AS bank_order,
-                           NULL AS bank_seconds, NULL AS notice_target
+                           NULL AS bank_seconds, NULL AS notice_target, 0 AS notice_confirmed, 0 AS notice_settled
                     FROM source_links l JOIN source_events e ON e.id=l.event_id AND e.import_id=l.import_id
                     WHERE l.transaction_id=? AND l.import_id=? AND l.created_entry=1 AND l.unlinked_by IS NULL
                     """, arguments: [transaction, batch])
@@ -128,7 +154,7 @@ enum ImportQueries {
             let seconds = Int64(time), order.utf8.count == 64, (0...253_402_300_799).contains(seconds),
             row["source_scope"] as String == NoticeReceipt.scope
         {
-            proof = NoticeReceipt(bankOrder: order, bankSeconds: seconds)
+            proof = NoticeReceipt(bankOrder: order, bankSeconds: seconds, confirmed: row["notice_confirmed"])
         }
         return ImportEvidence(
             batchID: row["import_id"], source: provider, scope: row["source_scope"], line: line,
@@ -136,7 +162,8 @@ enum ImportQueries {
             acceptedVersionFen: row["accepted_amount"],
             linkID: row["link_id"], transactionID: row["transaction_id"],
             createdEntry: row["created_entry"], hasActiveEntry: row["has_active_entry"], state: row["state"],
-            undone: row["undone"], notice: proof, noticeTargetID: row["notice_target"])
+            undone: row["undone"], notice: proof, noticeTargetID: row["notice_target"],
+            settlesNotice: row["notice_settled"])
     }
 
     static func inbox(_ db: Database) throws -> ImportInbox {
