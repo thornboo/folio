@@ -330,6 +330,7 @@
 		EBC6363C1DFA25E2819DC3CA /* PostingHistory.swift in Sources */ = {isa = PBXBuildFile; fileRef = 99868774BFC044B639C9DFDF /* PostingHistory.swift */; };
 		EC85D6C7930557BF72E09BA4 /* ShareWriter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 150773EF804C26CC12E15296 /* ShareWriter.swift */; };
 		EDABEE0CD4D4749F709C82FF /* DebtTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8097B51950D734155D36B50C /* DebtTests.swift */; };
+		EDE612A8CF925DE963D658DB /* MailBillView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 417A277D64F34F2C184C627D /* MailBillView.swift */; };
 		EE0075D4E0F9FE30B6123E0F /* CreditAccountView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C13DF348A144C12DAE671D86 /* CreditAccountView.swift */; };
 		EE91F58B949D97721AE2E33F /* LedgerQuestionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F295FBC3B4B5B1C78513A106 /* LedgerQuestionView.swift */; };
 		EF2906BF3196669FABB75E25 /* ModelTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAF4A4556E07875BC23B2BD /* ModelTransport.swift */; };
@@ -474,6 +475,7 @@
 		3EA2E9B2626EB2F3494AA5B4 /* AgentDecisionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentDecisionTests.swift; sourceTree = "<group>"; };
 		405141D62112E501E39597A9 /* WishCheckout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WishCheckout.swift; sourceTree = "<group>"; };
 		405D2A009E01D93695C967B6 /* AgentFocusView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentFocusView.swift; sourceTree = "<group>"; };
+		417A277D64F34F2C184C627D /* MailBillView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MailBillView.swift; sourceTree = "<group>"; };
 		42AC0DE4D591646871AA19D7 /* QuickEntrySheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickEntrySheet.swift; sourceTree = "<group>"; };
 		42F6EFF6E7696BBB2314A531 /* StatementReaderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatementReaderTests.swift; sourceTree = "<group>"; };
 		4329AA8C3113FDFB9FBC8208 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
@@ -933,6 +935,7 @@
 				A84A475D3D4201260A58C68B /* ImportLabels.swift */,
 				825EC76A4ACFD5A71A4E585B /* ImportPreviewView.swift */,
 				BC42798243EFC8BA2D75AFC7 /* ImportReviewView.swift */,
+				417A277D64F34F2C184C627D /* MailBillView.swift */,
 				856B2DD5B32B80A4302BCC38 /* PostingPermission.swift */,
 				E83A4D5C79581B9368C52CCD /* PostingRuleEditor.swift */,
 				7BCAF2DDB3DE6ED565083776 /* PostingRulesView.swift */,
@@ -1803,6 +1806,7 @@
 				93363A1628C81D2D99D46376 /* LedgerStore.swift in Sources */,
 				43E5D10F6E318A8DC37766EF /* MailBill.swift in Sources */,
 				CB63E45D702DFDC5ECD18274 /* MailBillReader.swift in Sources */,
+				EDE612A8CF925DE963D658DB /* MailBillView.swift in Sources */,
 				8A22B7FFB98D5FD207B6D569 /* MailBodyReader.swift in Sources */,
 				14C6C11A42D01FEAAB8E728C /* MailHTML.swift in Sources */,
 				E73F25C187E51913CBDAC944 /* MailMIME.swift in Sources */,

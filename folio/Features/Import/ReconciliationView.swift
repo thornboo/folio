@@ -5,6 +5,7 @@ struct ReconciliationView: View {
         let id = UUID()
         let documents: [StatementDocument]
         let files: [ShareFile]
+        var fromMail = false
     }
 
     private struct Request: Equatable {
@@ -23,6 +24,7 @@ struct ReconciliationView: View {
     @State private var finished: ReconciliationPlan?
     @State private var selectedShares = Set<String>()
     @State private var picker = false
+    @State private var mail = false
     @State private var settings = false
     @State private var completion = false
     @State private var confirming = false
@@ -59,7 +61,15 @@ struct ReconciliationView: View {
                 if let finished {
                     report(finished)
                 } else {
-                    periodPicker
+                    if selection?.fromMail == true {
+                        Section {
+                            Label("邮件明细 · 等待确认", systemImage: "envelope")
+                        } footer: {
+                            Text("已排除还款摘要。请核对来源、金额和账户，邮件不会自动入账或完成本期对账。")
+                        }
+                    } else {
+                        periodPicker
+                    }
                     if selection == nil {
                         fileChoices
                         schedule
@@ -85,6 +95,14 @@ struct ReconciliationView: View {
             .folioCanvasBackground()
             .navigationTitle(finished == nil ? "批量对账" : "对账结果")
             .navigationBarTitleDisplayMode(.inline)
+            .navigationDestination(isPresented: $mail) {
+                MailBillView { documents in
+                    choices = ReconciliationChoices()
+                    issue = nil
+                    selection = Selection(documents: documents, files: [], fromMail: true)
+                    mail = false
+                }
+            }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(finished == nil ? "取消" : "完成") { dismiss() }
@@ -195,6 +213,17 @@ struct ReconciliationView: View {
             Text("支付宝 · 微信支付 · 云闪付 · 银行卡")
         } footer: {
             Text("支持 CSV、TSV 和 XLSX。最多 24 份、合计 96 MB 或 10,000 行，单份最多 16 MB。按默认平台账号核对，已设别名的账号请单独导入。")
+        }
+        if reading == nil {
+            Section {
+                Button {
+                    mail = true
+                } label: {
+                    Label("邮件账单", systemImage: "envelope")
+                }.accessibilityIdentifier("reconciliation.mail")
+            } footer: {
+                Text("从本地 .eml 文件提取正文和附件，或试用虚构邮件。")
+            }
         }
         if !incoming.isEmpty && reading == nil {
             Section {

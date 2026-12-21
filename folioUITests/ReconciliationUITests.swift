@@ -2,6 +2,38 @@ import XCTest
 
 @MainActor
 final class ReconciliationUITests: LedgerAppTests {
+    func testMailSampleIsReadOnlyAndSelectedMailRequiresReview() {
+        let message = """
+            From: demo@example.invalid
+            Subject: 示例银行账单
+            Content-Type: text/plain; charset=utf-8
+
+            交易时间,交易对方,收支,金额,交易账户,交易状态,银行流水号
+            \(today) 00:00:01,云朵咖啡,支出,16.80,工资卡,已入账,MAIL-UI-01
+            """
+        let app = launch(statement: message)
+        addAccount(app, name: "工资卡", balance: "5000")
+        openImports(in: app)
+        tap(app.buttons["imports.reconcile"])
+        tap(app.buttons["reconciliation.mail"])
+        tap(app.buttons["mail.sample"])
+        XCTAssertTrue(app.descendants(matching: .any)["mail.sampleNotice"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["mail.review"].exists)
+        capture(app, "8F-MailSample")
+        tap(app.buttons["mail.reset"])
+        tap(app.buttons["mail.choose"])
+        tap(app.buttons["mail.review"])
+        let review = app.buttons["reconciliation.review"].firstMatch
+        XCTAssertTrue(review.waitForExistence(timeout: 5))
+        capture(app, "8F-MailReview")
+        tap(review)
+        tap(app.alerts.firstMatch.buttons.matching(NSPredicate(format: "label == '确认导入'")).firstMatch)
+        XCTAssertTrue(app.descendants(matching: .any)["reconciliation.saved"].firstMatch.waitForExistence(timeout: 5))
+        tap(app.buttons["reconciliation.done"])
+        tap(app.navigationBars["账单导入"].buttons.firstMatch)
+        expectCash("¥4,983.20", in: app)
+    }
+
     func testReviewAndImportOverlappingWalletAndBankFiles() throws {
         let files = [
             "交易时间,对方户名,借方发生额,贷方发生额,交易账户,交易状态,流水号\n\(today) 00:00:01,支付宝-云朵咖啡,16.80,,工资卡,已入账,BANK-001",
