@@ -5,6 +5,7 @@ struct ImportCenter: View {
     @Environment(LedgerSession.self) private var session
     let snapshot: LedgerSnapshot
     @Binding var hidden: Bool
+    var startAtHistory = false
     @State private var source: StatementSource?
     @State private var alias = ""
     @State private var showPicker = false
@@ -16,6 +17,7 @@ struct ImportCenter: View {
     @State private var reading: Task<Void, Never>?
     @State private var preview: ImportPreview?
     @State private var review: ImportEvidence?
+    @State private var filter = InboxAgenda.Filter.all
     @State private var showAll = false
     @State private var issue: String?
 
@@ -25,58 +27,37 @@ struct ImportCenter: View {
     ].compactMap { $0 }
 
     var body: some View {
+        let agenda = session.agenda(for: snapshot)
         ScrollViewReader { scroll in
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    if !hidden, let report = inbox.postedToday() {
-                        Button {
-                            withAnimation(.snappy) { scroll.scrollTo("posting.history", anchor: .top) }
-                        } label: {
-                            FolioCard(padding: 16) {
-                                HStack(spacing: 12) {
-                                    FolioIconBadge(symbol: "checkmark.circle", color: FolioTheme.positive)
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        Text("今日自动入账 \(report.count) 笔").font(.subheadline.weight(.semibold))
-                                        Text("查看明细和撤销").font(.caption).foregroundStyle(.secondary)
-                                    }
-                                    Spacer(minLength: 4)
-                                    Text(Yuan.format(report.amount)).font(.headline).monospacedDigit()
-                                    Image(systemName: "chevron.down").font(.caption.bold()).foregroundStyle(.tertiary)
+                    if !hidden, session.acceptsShares {
+                        BookkeepingOverview(snapshot: snapshot, home: false) { destination in
+                            filter = .all
+                            withAnimation(.snappy) {
+                                switch destination {
+                                case .inbox: scroll.scrollTo("inbox.tasks", anchor: .top)
+                                case .history: scroll.scrollTo("posting.history", anchor: .top)
                                 }
                             }
-                        }.buttonStyle(.plain).privacySensitive().accessibilityIdentifier("posting.todayReport")
+                        }
                     }
+                    if hidden {
+                        if !inbox.pending.isEmpty { pendingCard(inbox.pending) }
+                    } else {
+                        taskCenter(agenda).id("inbox.tasks")
+                    }
+
                     if session.acceptsShares {
                         let status = hidden ? nil : session.reconciliationStatus(for: snapshot)
                         ReconciliationEntry(status: status) {
                             showReconciliation = true
                         }.disabled(hidden)
-                        if !hidden, session.paymentInbox.hasContent || !session.paymentInbox.sources.isEmpty {
+                        if !hidden, !showsNoticeTask,
+                            session.paymentInbox.hasContent || !session.paymentInbox.sources.isEmpty
+                        {
                             PaymentNoticeEntry(inbox: session.paymentInbox) { showNotices = true }
                         }
-                    }
-                    ShareInboxView(snapshot: snapshot, hidden: hidden)
-                    if !hidden, !session.mailSync.pending.isEmpty || session.mailSync.warning != nil {
-                        Button {
-                            showMail = true
-                        } label: {
-                            FolioCard(padding: 16) {
-                                HStack(spacing: 12) {
-                                    FolioIconBadge(symbol: "envelope", color: FolioTheme.accent)
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        let count = session.mailSync.pending.count
-                                        Text(count > 0 ? "\(count) 封账单邮件待处理" : "检查邮箱同步").font(.headline)
-                                        Text(session.mailSync.warning ?? "查看摘要、解锁附件或核对明细")
-                                            .font(.caption).foregroundStyle(.secondary)
-                                    }
-                                    Spacer()
-                                    Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(.tertiary)
-                                }
-                            }
-                        }.buttonStyle(.plain).privacySensitive().accessibilityIdentifier("imports.mailQueue")
-                    }
-                    if !inbox.pending.isEmpty {
-                        pendingCard
                     }
 
                     Button {
@@ -119,6 +100,9 @@ struct ImportCenter: View {
                 .padding(.top, 10)
                 .padding(.bottom, 32)
                 .frame(maxWidth: .infinity)
+            }
+            .task {
+                if startAtHistory && !hidden { scroll.scrollTo("posting.history", anchor: .top) }
             }
         }
         .folioCanvasBackground()
@@ -188,26 +172,115 @@ struct ImportCenter: View {
             Text(issue ?? "")
         }
         .onDisappear { reading?.cancel() }
+        .onChange(of: agenda.filters) {
+            if !agenda.filters.contains(filter) { filter = .all }
+        }
+        .onChange(of: hidden) {
+            if hidden {
+                filter = .all
+                showAll = false
+            }
+        }
     }
 
-    private var pendingCard: some View {
+    private var showsNoticeTask: Bool {
+        let notices = session.paymentInbox
+        return notices.pending > 0 || notices.requiresAttention || notices.matching
+    }
+
+    @ViewBuilder private func taskCenter(_ agenda: InboxAgenda) -> some View {
+        if agenda.hasAttention || agenda.matching || !agenda.cleanup.isEmpty {
+            let selected = agenda.filters.contains(filter) ? filter : .all
+            let all = selected == .all
+            let incoming = all || selected == .incoming
+            let records =
+                all
+                ? agenda.conflicts + agenda.records
+                : selected == .conflicts ? agenda.conflicts : selected == .records ? agenda.records : []
+            VStack(alignment: .leading, spacing: 12) {
+                FolioSectionHeader("待处理", subtitle: "\(agenda.count) 项") {
+                    if agenda.filters.count > 2 || !agenda.cleanup.isEmpty {
+                        Menu {
+                            ForEach(agenda.filters, id: \.self) { option in
+                                Button {
+                                    filter = option
+                                    showAll = false
+                                } label: {
+                                    let title = option.rawValue + " · \(agenda.count(for: option))"
+                                    if option == selected {
+                                        Label(title, systemImage: "checkmark")
+                                    } else {
+                                        Text(title)
+                                    }
+                                }.accessibilityIdentifier("tasks.filter.\(option.rawValue)")
+                            }
+                        } label: {
+                            Label(selected.rawValue, systemImage: "line.3.horizontal.decrease.circle")
+                                .font(.subheadline.weight(.medium))
+                        }
+                        .accessibilityIdentifier("tasks.filter")
+                    }
+                }
+
+                if !records.isEmpty { pendingCard(records) }
+                if incoming, showsNoticeTask {
+                    PaymentNoticeEntry(inbox: session.paymentInbox) { showNotices = true }
+                }
+                if incoming, agenda.mail > 0 || session.mailSync.warning != nil {
+                    mailEntry(agenda.mail)
+                }
+                if incoming, !agenda.shared.isEmpty || session.inbox.issue != nil {
+                    ShareInboxView(snapshot: snapshot, batches: agenda.shared)
+                }
+                if all || selected == .cleanup, !agenda.cleanup.isEmpty {
+                    ShareInboxView(snapshot: snapshot, batches: agenda.cleanup, cleanup: true)
+                }
+            }
+            .privacySensitive()
+        }
+    }
+
+    private func mailEntry(_ count: Int) -> some View {
+        Button {
+            showMail = true
+        } label: {
+            FolioCard(padding: 16) {
+                HStack(spacing: 12) {
+                    FolioIconBadge(symbol: "envelope", color: FolioTheme.accent)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(count > 0 ? "\(count) 封账单邮件待处理" : "检查邮箱同步").font(.headline)
+                        Text(session.mailSync.warning ?? session.mailSync.pending.first?.reason.title ?? "查看摘要和附件")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(.tertiary)
+                }
+            }
+        }.buttonStyle(.plain).privacySensitive().accessibilityIdentifier("imports.mailQueue")
+    }
+
+    private func pendingCard(_ events: [ImportEvidence]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            FolioSectionHeader("待确认流水", subtitle: "\(inbox.pending.count) 笔 · 核对后入账")
+            if hidden {
+                FolioSectionHeader("待确认流水")
+            }
             FolioCard(padding: 6) {
                 VStack(spacing: 0) {
-                    let items = Array(inbox.pending.prefix(showAll ? inbox.pending.count : 3))
+                    let items = Array(events.prefix(showAll ? events.count : 3))
                     ForEach(Array(items.enumerated()), id: \.element.id) { index, event in
                         Button {
                             review = event
                         } label: {
                             HStack(spacing: 12) {
-                                FolioIconBadge(symbol: event.line.symbol, color: FolioTheme.accent, size: 38)
+                                FolioIconBadge(
+                                    symbol: event.requiresComparison ? "square.on.square" : event.line.symbol,
+                                    color: event.requiresComparison ? .orange : FolioTheme.accent, size: 38)
                                 VStack(alignment: .leading, spacing: 3) {
-                                    Text(event.line.merchant)
+                                    Text(hidden ? "待核对流水" : event.line.merchant)
                                         .font(.subheadline.weight(.semibold))
                                         .foregroundStyle(.primary)
                                         .lineLimit(1)
-                                    Text(event.reason?.title ?? "核对账单")
+                                    Text(hidden ? "显示金额后查看" : event.reason?.title ?? "核对账单")
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
                                 }
@@ -220,7 +293,7 @@ struct ImportCenter: View {
                                         .lineLimit(1)
                                         .minimumScaleFactor(0.65)
                                         .privacySensitive()
-                                    Text(event.source.name + " · " + event.line.shortDay)
+                                    Text(hidden ? "••••" : event.source.name + " · " + event.line.shortDay)
                                         .font(.caption2)
                                         .foregroundStyle(.secondary)
                                 }
@@ -242,9 +315,9 @@ struct ImportCenter: View {
                         }
                     }
 
-                    if inbox.pending.count > 3 {
+                    if events.count > 3 {
                         FolioDivider(inset: 0)
-                        Button(showAll ? "收起" : "查看全部 \(inbox.pending.count) 笔") {
+                        Button(showAll ? "收起" : "查看全部 \(events.count) 笔流水") {
                             withAnimation(.snappy(duration: 0.2)) { showAll.toggle() }
                         }
                         .font(.subheadline.weight(.semibold))

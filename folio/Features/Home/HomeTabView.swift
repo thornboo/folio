@@ -216,50 +216,13 @@ struct HomeTabView: View {
                 }.padding(14).background(FolioTheme.card, in: RoundedRectangle(cornerRadius: 18))
             }.buttonStyle(.plain).privacySensitive().accessibilityIdentifier("home.reconciliation")
         }
-        let incoming = status?.incoming ?? 0
-        let report = hidden ? nil : snapshot.imports.postedToday()
-        let pending = hidden ? 0 : status?.pending ?? snapshot.imports.pending.count
-        if incoming > 0 || pending > 0 || report != nil {
-            Button {
-                push(.imports)
-            } label: {
-                HStack(spacing: 12) {
-                    FolioIconBadge(symbol: "tray.full.fill", color: FolioTheme.accent, size: 36)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(
-                            incoming > 0
-                                ? "收件箱有 \(incoming) 项待处理"
-                                : pending > 0 ? "有 \(pending) 笔导入流水待确认" : "今日自动入账 \(report?.count ?? 0) 笔"
-                        )
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.primary)
-                        Group {
-                            if incoming > 0 && pending > 0 {
-                                Text("另有 \(pending) 笔流水待确认")
-                            } else if let report {
-                                Text("今日已自动记入 \(Yuan.format(report.amount)) · 查看记录").privacySensitive()
-                            } else {
-                                Text("核对后才会更新账户余额")
-                            }
-                        }
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.tertiary)
-                }
-                .padding(14)
-                .background(
-                    FolioTheme.accent.opacity(0.08),
-                    in: RoundedRectangle(cornerRadius: FolioRadius.control, style: .continuous)
-                )
-                .overlay {
-                    RoundedRectangle(cornerRadius: FolioRadius.control, style: .continuous)
-                        .strokeBorder(FolioTheme.accent.opacity(0.18), lineWidth: 1)
+        if !hidden, ledger.acceptsShares {
+            BookkeepingOverview(snapshot: snapshot, home: true) { destination in
+                switch destination {
+                case .inbox: push(.imports)
+                case .history: push(.importHistory)
                 }
             }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("home.pending")
         }
     }
 

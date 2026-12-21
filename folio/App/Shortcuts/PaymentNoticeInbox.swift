@@ -17,10 +17,12 @@ final class PaymentNoticeInbox {
         let noticeBatchID: String?
         let automatic: Bool
         let settledBy: [StatementSource]
+        let hasPendingOrder: Bool
 
         var awaitingStatement: Bool { noticeBatchID != nil && settledBy.isEmpty }
         var reversed: Bool { decision == .review(.noticeReversed) }
-        var needsReview: Bool { !recorded && !reversed }
+        var inStatementReview: Bool { hasPendingOrder && !recorded && !reversed }
+        var needsReview: Bool { !recorded && !reversed && !inStatementReview }
 
         var recorded: Bool {
             if case .recorded = decision { return true }
@@ -38,11 +40,9 @@ final class PaymentNoticeInbox {
     var postingFailed = false
     @ObservationIgnored private var task: Task<Void, Never>?
 
-    var hasContent: Bool { pending > 0 || !rows.isEmpty || overflow || failed }
+    var hasContent: Bool { matching || !rows.isEmpty || requiresAttention }
 
-    // Keep the forecast marked as an estimate even if the last visible row
-    // was removed while missing or unreadable notifications still need review.
-    var attentionCount: Int { max(pending, overflow || failed ? 1 : 0) }
+    var requiresAttention: Bool { overflow || failed || postingFailed }
 
     func clear(failed: Bool = false) {
         task?.cancel()
@@ -61,7 +61,6 @@ final class PaymentNoticeInbox {
         clear()
         sources = journal.sources
         overflow = !journal.overflow.isEmpty
-        pending = journal.items.count
         guard !journal.items.isEmpty else { return }
         let eligible = journal.items.filter { $0.policy != nil && $0.notice.event == .expense }
         hasPostingPair =
@@ -83,9 +82,10 @@ final class PaymentNoticeInbox {
     }
 
     @concurrent
-    private static func preview(_ items: [PaymentNoticeJournal.Item], snapshot: LedgerSnapshot) async throws -> [Row] {
+    static func preview(_ items: [PaymentNoticeJournal.Item], snapshot: LedgerSnapshot) async throws -> [Row] {
         let accounts = ImportAccount.choices(snapshot.accounts, snapshot.creditAccounts)
         let plan = try snapshot.previewPaymentNotices(items.map(\.notice))
+        let pendingOrders = Set(snapshot.imports.pending.compactMap(PendingOrder.init))
         // Unnumbered notices may have identical values. Consume each local ID
         // exactly once, so removing one candidate cannot also discard its twin.
         var remaining = items
@@ -95,6 +95,9 @@ final class PaymentNoticeInbox {
                 return remaining.remove(at: index)
             }
             guard let primary = group.first else { throw ImportError.stale }
+            // Both the wallet and bank reference can point to a pending file
+            // row. Retain the notification for inspection, with one inbox task.
+            let covered = candidate.notices.compactMap(PendingOrder.init).contains(where: pendingOrders.contains)
             var decision = candidate.decision
             if decision == .review(.manual), primary.notice.event == .expense {
                 if let reason = group.compactMap(\.review).first {
@@ -124,10 +127,36 @@ final class PaymentNoticeInbox {
             return Row(
                 id: primary.id, ids: Set(group.map(\.id)), origins: group.map(\.origin), payment: primary.notice,
                 account: accounts.first { $0.id == candidate.accountID }?.name, decision: decision,
-                canConfirm: canConfirm, noticeBatchID: owner?.batchID, automatic: owner?.notice?.confirmed == false,
-                settledBy: settledBy)
+                canConfirm: canConfirm && !covered, noticeBatchID: owner?.batchID,
+                automatic: owner?.notice?.confirmed == false,
+                settledBy: settledBy, hasPendingOrder: covered)
         }
         return rows.sorted { $0.payment.receivedAt > $1.payment.receivedAt }
+    }
+}
+
+/// Only a reliable reference and the same source, flow and amount can
+/// suppress an extra task. Never merge by amount and time alone.
+private struct PendingOrder: Hashable {
+    let source: StatementSource
+    let order: String
+    let kind: EvidenceKind
+    let amount: Int64
+
+    init?(_ event: ImportEvidence) {
+        guard event.scope == FamiliarMerchants.defaultScope, let key = event.line.externalID else { return nil }
+        source = event.source
+        order = key
+        kind = event.line.kind
+        amount = event.line.amountFen
+    }
+
+    init?(_ notice: PaymentNotice) {
+        guard let key = notice.externalID, notice.event != .unknown else { return nil }
+        source = notice.source
+        order = key
+        kind = notice.event.kind(in: notice.source)
+        amount = notice.amountFen
     }
 }
 

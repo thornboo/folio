@@ -10,6 +10,7 @@ struct PaymentNoticeEntry: View {
         if inbox.matching { return "正在核对账户和流水" }
         if inbox.postingFailed { return "自动处理暂停，请核对最新记录" }
         if inbox.pending > 0 { return "\(inbox.pending) 笔待核对" }
+        if inbox.rows.contains(where: \.inStatementReview) { return "同单已列入待确认流水" }
         let waiting = inbox.rows.count(where: \.awaitingStatement)
         if waiting > 0 { return "\(waiting) 笔已入账，待正式账单核销" }
         if !inbox.rows.isEmpty, inbox.rows.allSatisfy(\.reversed) { return "通知入账已撤销" }
@@ -91,6 +92,7 @@ struct PaymentNoticeInboxView: View {
                     .listRowBackground(Color.clear)
                 } else {
                     group("待核对", rows: inbox.rows.filter(\.needsReview))
+                    group("已列入待确认流水", rows: inbox.rows.filter(\.inStatementReview))
                     group("已入账，待正式账单核销", rows: inbox.rows.filter(\.awaitingStatement))
                     group("正式账单已核销", rows: inbox.rows.filter { !$0.settledBy.isEmpty })
                     group("账本已有记录", rows: inbox.rows.filter { $0.recorded && $0.noticeBatchID == nil })
@@ -220,7 +222,9 @@ struct PaymentNoticeInboxView: View {
     }
 
     @ViewBuilder private func status(_ row: PaymentNoticeInbox.Row) -> some View {
-        if !row.settledBy.isEmpty {
+        if row.inStatementReview {
+            Label("请回到账单收件箱核对同单流水", systemImage: "link")
+        } else if !row.settledBy.isEmpty {
             Label(row.settledBy.map(\.name).joined(separator: "、") + "账单已关联，未重复扣款", systemImage: "checkmark.circle")
         } else if row.awaitingStatement {
             Label(row.automatic ? "双来源核对一致 · 自动入账" : "已手动确认入账", systemImage: "checkmark.circle")

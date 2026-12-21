@@ -3,7 +3,8 @@ import SwiftUI
 struct ShareInboxView: View {
     @Environment(LedgerSession.self) private var ledger
     let snapshot: LedgerSnapshot
-    let hidden: Bool
+    let batches: [SharedBatch]
+    var cleanup = false
     @State private var selection: SharedBatch?
     @State private var removing: SharedBatch?
     @State private var expanded = false
@@ -12,12 +13,15 @@ struct ShareInboxView: View {
 
     var body: some View {
         Group {
-            if !hidden && (!inbox.batches.isEmpty || inbox.issue != nil) {
+            if !batches.isEmpty || inbox.issue != nil {
                 FolioCard(padding: 16) {
                     VStack(alignment: .leading, spacing: 14) {
                         HStack {
-                            Label("待处理收件箱", systemImage: "tray.full.fill")
-                                .font(.headline).foregroundStyle(FolioTheme.accent)
+                            Label(
+                                cleanup ? "重复副本 · \(batches.count) 组" : "截图和文件 · \(batches.count) 组",
+                                systemImage: cleanup ? "checkmark.circle" : "tray.full.fill"
+                            )
+                            .font(.headline).foregroundStyle(FolioTheme.accent)
                             Spacer()
                             if inbox.scanning {
                                 ProgressView().controlSize(.small)
@@ -29,21 +33,23 @@ struct ShareInboxView: View {
                                 }.accessibilityLabel("刷新收件箱")
                             }
                         }
-                        if let issue = inbox.issue {
+                        if !cleanup, let issue = inbox.issue {
                             Text(issue).font(.subheadline).foregroundStyle(FolioTheme.danger)
                         }
-                        ForEach(inbox.batches.prefix(expanded ? inbox.batches.count : 4)) { batch in
+                        ForEach(batches.prefix(expanded ? batches.count : 4)) { batch in
                             FolioDivider(inset: 0)
                             row(batch)
                         }
-                        if inbox.batches.count > 4 {
-                            Button(expanded ? "收起" : "查看全部 \(inbox.batches.count) 组") { expanded.toggle() }
+                        if batches.count > 4 {
+                            Button(expanded ? "收起" : "查看全部 \(batches.count) 组") { expanded.toggle() }
                                 .font(.subheadline)
                         }
                         Text(
-                            inbox.enabledRules > 0
-                                ? "已启用 \(inbox.enabledRules) 条自动入账规则。剩余内容请在这里核对。使用 AI 需另行确认。"
-                                : "共享副本仅保存在本机。核对后再入账，使用 AI 需另行确认。"
+                            cleanup
+                                ? "已识别的流水都已重复，不计入待处理。移除共享副本不影响账本和原件。"
+                                : inbox.enabledRules > 0
+                                    ? "已启用 \(inbox.enabledRules) 条自动入账规则。剩余内容请在这里核对。使用 AI 需另行确认。"
+                                    : "共享副本仅保存在本机。核对后再入账，使用 AI 需另行确认。"
                         )
                         .font(.caption).foregroundStyle(.secondary)
                     }

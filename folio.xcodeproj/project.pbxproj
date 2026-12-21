@@ -184,6 +184,7 @@
 		7885D56C28BA07577E16FF53 /* MailMIMETests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8977723588AA656839119BE /* MailMIMETests.swift */; };
 		7923609C3BABE63CDF726746 /* WishlistTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 845AFBB1101D25751F16931D /* WishlistTests.swift */; };
 		79BE9DB308A3EE94CE3BA7D0 /* SavingsPlanTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C2FC8E64F86EF483D39853 /* SavingsPlanTests.swift */; };
+		79DD51D7CEFA6F8088057366 /* InboxAgenda.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D5D3D6D1396FAFD37360D0C /* InboxAgenda.swift */; };
 		7A37AB49F8253D4E5FE4EECA /* BackupValidation.swift in Sources */ = {isa = PBXBuildFile; fileRef = A6BEAB061E71B79D3C9C8051 /* BackupValidation.swift */; };
 		7A3C5AC9F57D3748CE45AD6D /* LedgerModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 129140B778073808E655F5B3 /* LedgerModels.swift */; };
 		7B1B7A0E7E74E419DA6C8F7F /* CreditAccounts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5164DDA93C05D5256AC16286 /* CreditAccounts.swift */; };
@@ -192,6 +193,7 @@
 		7B68A14E3720B8C8B55A8029 /* AccountKind.swift in Sources */ = {isa = PBXBuildFile; fileRef = 27CBB75D00B74E72890421DC /* AccountKind.swift */; };
 		7BC82C69ECA3466AB8C715F8 /* SavingsGoalDetail.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2C682C6892922CE0DAEB7467 /* SavingsGoalDetail.swift */; };
 		7E1D60B3A8AA861D2483A627 /* ShareInbox.swift in Sources */ = {isa = PBXBuildFile; fileRef = 66DCE3359383AFD0B6A99E1A /* ShareInbox.swift */; };
+		831360C4019FCB5D360E4E83 /* InboxAgendaTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90CEF36387EDE29CC7EE8EAE /* InboxAgendaTests.swift */; };
 		8359395A4472D64330DB3823 /* SavingsQueries.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8551C3109B378D864BBF9EDB /* SavingsQueries.swift */; };
 		83A791450CF44A2D34F9F4EB /* PaymentNoticeOrigin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DE754DF964DD89C1AB9AAF6 /* PaymentNoticeOrigin.swift */; };
 		841C4B9C8BC604056F4B0785 /* AgentWrites.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B26BC6D3E7BDC35BD831220 /* AgentWrites.swift */; };
@@ -212,6 +214,7 @@
 		8B625A73C4E8B61E96A711FC /* AgentReplayTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EDE545C02AAB9BE2DC45C1ED /* AgentReplayTests.swift */; };
 		8B9B0A5726108A98E8E3D0E7 /* ModelCodecTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FEC237C861ACFCF359A5D2EC /* ModelCodecTests.swift */; };
 		8B9D30AD26B42C3D7B9F320F /* SpendingPlanTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3354990110EBDCFB78D38C8 /* SpendingPlanTests.swift */; };
+		8C825C78DF75285C04B2C8F0 /* BookkeepingReportTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6032D88163336F35224EE6A1 /* BookkeepingReportTests.swift */; };
 		8CBACBB82DDDBEB9723CA29D /* StatementValues.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8842987E9E0D4BE067B443D5 /* StatementValues.swift */; };
 		8E409D3EA1CA538740C3A993 /* RuleUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E2DD88ABD0DB288695D5B19 /* RuleUITests.swift */; };
 		8E5DE9D7FA346E822FF91354 /* CashForecastTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 762F16B62F8F08C611EE9910 /* CashForecastTests.swift */; };
@@ -256,6 +259,7 @@
 		A453107250DBE9062DA966D9 /* AgentDecisionBackupTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2314C222DC5C25B70C1B07C /* AgentDecisionBackupTests.swift */; };
 		A4FB3CC49FE72E228E355916 /* QuestionPlanTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 91AB51858F0EAF012E94FDED /* QuestionPlanTests.swift */; };
 		A5034FB1D00DC4B46FDF9A4B /* Savings.swift in Sources */ = {isa = PBXBuildFile; fileRef = CF95088DB1A7B8752F048FF4 /* Savings.swift */; };
+		A5A9E5CFDB937F90C5EB2CB0 /* BookkeepingReport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57348F07868F7A65D43D8509 /* BookkeepingReport.swift */; };
 		A5ABC17244FD4CDFE78952B4 /* PlanTabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B018AF947F28915036ED0779 /* PlanTabView.swift */; };
 		A6596A0E09EF0DD15A0E503D /* 008_agent_rules.sql in Resources */ = {isa = PBXBuildFile; fileRef = 1D4BDBE0592B496B0D10226A /* 008_agent_rules.sql */; };
 		A6A364780559992EC6A7AECC /* ModelIntegrationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6DF25BAC08793B24B7A31BE9 /* ModelIntegrationTests.swift */; };
@@ -280,6 +284,7 @@
 		B2F8BF534B30A30DE75537C6 /* SavingsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A4883024733E7B51A65EED6 /* SavingsTests.swift */; };
 		B31ED9D104AB744E14410A31 /* SavingsUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F01053756BB3AEBB74CFF3F /* SavingsUITests.swift */; };
 		B322FF1B2A694A6696A7F81E /* ReconciliationPlan.swift in Sources */ = {isa = PBXBuildFile; fileRef = B81A2280F1D11D43B0EC3ECF /* ReconciliationPlan.swift */; };
+		B3A8F2194B17CA182967EEE1 /* BookkeepingDayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 88844CDF92729F09F345CBAB /* BookkeepingDayView.swift */; };
 		B3B917C9B15F551808DF4615 /* 05-bill.eml in Resources */ = {isa = PBXBuildFile; fileRef = 19E70A64F68257EA269D8DCE /* 05-bill.eml */; };
 		B403D7E722A18A6A644591D3 /* ModelUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF6A8D7DC5B13D1010839F65 /* ModelUITests.swift */; };
 		B48C7C71F888EEFF198B7A2F /* NoticePostingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 58EB671242F8F794D4A3E8FA /* NoticePostingTests.swift */; };
@@ -560,6 +565,7 @@
 		5352EDAE261B8EE1B7D3D206 /* HabitViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HabitViews.swift; sourceTree = "<group>"; };
 		5692E31443C524801070B341 /* XLSXReaderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = XLSXReaderTests.swift; sourceTree = "<group>"; };
 		56CE1ED37110FDFEB078F454 /* agent-questions.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "agent-questions.md"; sourceTree = "<group>"; };
+		57348F07868F7A65D43D8509 /* BookkeepingReport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BookkeepingReport.swift; sourceTree = "<group>"; };
 		573EFC1C98D5825D744884F6 /* PlanningFlowTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlanningFlowTests.swift; sourceTree = "<group>"; };
 		58EB671242F8F794D4A3E8FA /* NoticePostingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoticePostingTests.swift; sourceTree = "<group>"; };
 		591F9019F491DE01D2D44E87 /* ShortcutSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShortcutSettingsView.swift; sourceTree = "<group>"; };
@@ -570,6 +576,7 @@
 		5DE37CF361083FE6F33797C8 /* LedgerQueries.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LedgerQueries.swift; sourceTree = "<group>"; };
 		5F8B9EB2D071FD8A34EB2CE0 /* PaymentNoticeIntent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaymentNoticeIntent.swift; sourceTree = "<group>"; };
 		5FB8F8E7171E0318EC8CF000 /* BackupCipher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupCipher.swift; sourceTree = "<group>"; };
+		6032D88163336F35224EE6A1 /* BookkeepingReportTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BookkeepingReportTests.swift; sourceTree = "<group>"; };
 		60A31B76A13D9DB54729901C /* LedgerQuestion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LedgerQuestion.swift; sourceTree = "<group>"; };
 		61A7E8ECAE3043768FF7B881 /* StatementBatchReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatementBatchReader.swift; sourceTree = "<group>"; };
 		62566F8A5BBC1853D7587C2D /* HabitPreferences.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HabitPreferences.swift; sourceTree = "<group>"; };
@@ -599,6 +606,7 @@
 		6BE4B7EAB18462DCF2313C2A /* ImportQueries.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImportQueries.swift; sourceTree = "<group>"; };
 		6C2832CED403FDAF6BB9A05F /* ReconciliationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReconciliationView.swift; sourceTree = "<group>"; };
 		6CE90B7E65CA009626F7FDE5 /* ShareViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareViewController.swift; sourceTree = "<group>"; };
+		6D5D3D6D1396FAFD37360D0C /* InboxAgenda.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InboxAgenda.swift; sourceTree = "<group>"; };
 		6DEC7123D1CD30DD6AE808FA /* BackupCenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupCenter.swift; sourceTree = "<group>"; };
 		6DF25BAC08793B24B7A31BE9 /* ModelIntegrationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelIntegrationTests.swift; sourceTree = "<group>"; };
 		6E532B579EF36E307B9AADCB /* CashForecast.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CashForecast.swift; sourceTree = "<group>"; };
@@ -647,6 +655,7 @@
 		86976E9330DE81050B3E7E5C /* WishCreditTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WishCreditTests.swift; sourceTree = "<group>"; };
 		877E1280167AAD190EE15BC0 /* RuleSuggestionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RuleSuggestionTests.swift; sourceTree = "<group>"; };
 		8842987E9E0D4BE067B443D5 /* StatementValues.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatementValues.swift; sourceTree = "<group>"; };
+		88844CDF92729F09F345CBAB /* BookkeepingDayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BookkeepingDayView.swift; sourceTree = "<group>"; };
 		88F2FF9B2B2A3CD52B4C0C18 /* FundingOffer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FundingOffer.swift; sourceTree = "<group>"; };
 		88FBCC47AE5FD43D7FA1ABC6 /* MailboxTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MailboxTests.swift; sourceTree = "<group>"; };
 		892D32DC62E620AA40854B3E /* PlanningWindowTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlanningWindowTests.swift; sourceTree = "<group>"; };
@@ -662,6 +671,7 @@
 		8FF4D32FDEC196DD78610B49 /* QuestionSessionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuestionSessionTests.swift; sourceTree = "<group>"; };
 		9016C228F17E2B37600C5A77 /* ReceiptReadingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReceiptReadingTests.swift; sourceTree = "<group>"; };
 		90C6304CDC23EC0A23C2C85B /* MailSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MailSync.swift; sourceTree = "<group>"; };
+		90CEF36387EDE29CC7EE8EAE /* InboxAgendaTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InboxAgendaTests.swift; sourceTree = "<group>"; };
 		91598E127D8FD9AD76DC128E /* folio.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = folio.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		91AB51858F0EAF012E94FDED /* QuestionPlanTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuestionPlanTests.swift; sourceTree = "<group>"; };
 		91F1690DAF6D1B610D15C808 /* CreditStatementView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CreditStatementView.swift; sourceTree = "<group>"; };
@@ -886,6 +896,7 @@
 		12F40C8DAB903CA6E3CED3AA /* Import */ = {
 			isa = PBXGroup;
 			children = (
+				57348F07868F7A65D43D8509 /* BookkeepingReport.swift */,
 				03CADD463FAB722A751D820C /* EvidenceReview.swift */,
 				EA01067C0C04D8E40E98FFDB /* ImportModels.swift */,
 				19F2F29480A46CD0A586BF7C /* ImportPlanner.swift */,
@@ -1014,6 +1025,7 @@
 		390EE7F4B04F305C64FF3A01 /* Import */ = {
 			isa = PBXGroup;
 			children = (
+				88844CDF92729F09F345CBAB /* BookkeepingDayView.swift */,
 				7FEAA9C56F171F3D5BC25521 /* CoverageSection.swift */,
 				7D0DBB6FBD8FE060150BCB41 /* ImportCenter.swift */,
 				A84A475D3D4201260A58C68B /* ImportLabels.swift */,
@@ -1375,6 +1387,7 @@
 			isa = PBXGroup;
 			children = (
 				1C6E75962C5A21DBE6FBBBF4 /* FolioApp.swift */,
+				6D5D3D6D1396FAFD37360D0C /* InboxAgenda.swift */,
 				0B673F8ED6DE8CAC954A9DBC /* LedgerSession.swift */,
 				D403F451BE6590897E4C91E8 /* MailRefresh.swift */,
 				90C6304CDC23EC0A23C2C85B /* MailSync.swift */,
@@ -1402,10 +1415,12 @@
 			isa = PBXGroup;
 			children = (
 				1AC2E635F42CA33832346352 /* BatchReconciliationTests.swift */,
+				6032D88163336F35224EE6A1 /* BookkeepingReportTests.swift */,
 				233C3FA40BC2076F17EF5CC7 /* DelimitedReaderTests.swift */,
 				3B3EBD5C487F1DD620E89BF1 /* ExampleStatementTests.swift */,
 				5C6872B427A3B31D3A118A75 /* ImportPlannerTests.swift */,
 				72EA29B836976112E9E8D025 /* ImportRegressionTests.swift */,
+				90CEF36387EDE29CC7EE8EAE /* InboxAgendaTests.swift */,
 				49D9CA91FA45A6F841B56B19 /* InboxStatementTests.swift */,
 				8FC31B725E1F288B58BAF62B /* MailBillTests.swift */,
 				88FBCC47AE5FD43D7FA1ABC6 /* MailboxTests.swift */,
@@ -1871,6 +1886,8 @@
 				DAA6BBF8DDF3FB5E24953CB5 /* BillCommands.swift in Sources */,
 				E8CAEDA62A8864BABDDE69A4 /* BillEditor.swift in Sources */,
 				F0EEE89545C61F526D0026F2 /* BillSchedule.swift in Sources */,
+				B3A8F2194B17CA182967EEE1 /* BookkeepingDayView.swift in Sources */,
+				A5A9E5CFDB937F90C5EB2CB0 /* BookkeepingReport.swift in Sources */,
 				968974F53CD48B4AE720E03E /* CashForecast.swift in Sources */,
 				A802057A3750BDE8B40AA26A /* CashForecastView.swift in Sources */,
 				D980BBA8558E520DD47EC790 /* CashPlan.swift in Sources */,
@@ -1921,6 +1938,7 @@
 				3F02898E24DEAB6565C1FE80 /* ImportResolution.swift in Sources */,
 				434510D67097DE1A013B5ED5 /* ImportReviewView.swift in Sources */,
 				307848AA3B596BED870F026E /* ImportUndo.swift in Sources */,
+				79DD51D7CEFA6F8088057366 /* InboxAgenda.swift in Sources */,
 				42D4EF582F329641EB80C5FE /* InboxStatement.swift in Sources */,
 				532599ECF9523E55F97D61E4 /* LedgerBackup.swift in Sources */,
 				0E79636695EB313843706980 /* LedgerBanner.swift in Sources */,
@@ -2103,6 +2121,7 @@
 				418AE50B1566917AD1F6A40E /* BackupSafetyTests.swift in Sources */,
 				6B4C979538048B75691C54FE /* BackupSessionTests.swift in Sources */,
 				1697378261FEC034AA3BB529 /* BatchReconciliationTests.swift in Sources */,
+				8C825C78DF75285C04B2C8F0 /* BookkeepingReportTests.swift in Sources */,
 				8E5DE9D7FA346E822FF91354 /* CashForecastTests.swift in Sources */,
 				565D4C983EAD871C3566B26E /* CashPlanTests.swift in Sources */,
 				1A5592CAFCF1D4B57BDA3A81 /* CorrectionsTests.swift in Sources */,
@@ -2120,6 +2139,7 @@
 				38216763E9A78EBBFC9508B3 /* ImportAndReserveTests.swift in Sources */,
 				D36966FECEA87350A47EABD8 /* ImportPlannerTests.swift in Sources */,
 				ABE95145C03367C661007B82 /* ImportRegressionTests.swift in Sources */,
+				831360C4019FCB5D360E4E83 /* InboxAgendaTests.swift in Sources */,
 				624A4DD3E467AF3A222AA930 /* InboxStatementTests.swift in Sources */,
 				23BC5BECBFED81A8AF261AD6 /* JournalTests.swift in Sources */,
 				5473E79E752D5097BFEE3612 /* LedgerMigrationTests.swift in Sources */,

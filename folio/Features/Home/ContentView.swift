@@ -6,6 +6,7 @@ enum LedgerDestination: Hashable {
     case wishlist
     case wish(String)
     case imports
+    case importHistory
     case agent
     case questions
     case analysis(FinancialPage)
@@ -252,7 +253,7 @@ struct ContentView: View {
                     }
                 }
             }
-            .badge(hidden ? 0 : snapshot.imports.pending.count + session.incomingCount)
+            .badge(hidden ? 0 : session.agenda(for: snapshot).count)
 
             Tab(FolioTab.plan.title, systemImage: FolioTab.plan.symbol, value: FolioTab.plan) {
                 NavigationStack(path: $planPath) {
@@ -296,6 +297,8 @@ struct ContentView: View {
             }
         case .imports:
             ImportCenter(snapshot: snapshot, hidden: $hidden)
+        case .importHistory:
+            ImportCenter(snapshot: snapshot, hidden: $hidden, startAtHistory: true)
         case .questions:
             AmountVisibilityGate {
                 LedgerQuestionView(snapshot: snapshot, hidden: $hidden)

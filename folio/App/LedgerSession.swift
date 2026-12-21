@@ -49,8 +49,6 @@ final class LedgerSession {
 
     var acceptsShares: Bool { practice == nil }
 
-    var incomingCount: Int { inbox.count + mailSync.pending.count + paymentInbox.attentionCount }
-
     /// Cold delivery can read an existing grant, but must not create a ledger,
     /// reopen a locked session, or cross the boundary of an in-flight restore.
     func noticeWorkspace() throws -> AgentWorkspace? {
@@ -226,8 +224,13 @@ final class LedgerSession {
     }
 
     func reconciliationStatus(for snapshot: LedgerSnapshot) -> ReconciliationStatus {
-        reconciliation.status(
-            on: BusinessDay.local(.now), inbox: snapshot.imports, incoming: incomingCount)
+        let agenda = agenda(for: snapshot)
+        var status = reconciliation.status(
+            on: BusinessDay.local(.now), inbox: snapshot.imports, incoming: agenda.incoming)
+        // An unreadable or partially scanned source is a qualifier, not an
+        // invented transaction that would inflate the inbox badge.
+        status.incomplete = agenda.warnings || agenda.matching
+        return status
     }
 
     func updateReconciliation(_ change: (inout ReconciliationSchedule, ImportInbox) throws -> Void) throws {

@@ -78,6 +78,7 @@ enum ImportQueries {
                     AND (state='accepted' OR id IN (SELECT event_id FROM live_owners))
             )
             SELECT e.*, b.undone_by IS NOT NULL AS undone, l.id AS link_id, l.transaction_id,
+                linked.created_at AS linked_at, COALESCE(l.created_entry, 0) AS created_on_link,
                 pair.old_value AS bank_order, pair.new_value AS bank_seconds,
                 pair.entity_id IS NOT NULL AND EXISTS (
                     SELECT 1 FROM change_log h WHERE h.operation_id=e.import_id AND h.entity='source_events'
@@ -102,6 +103,7 @@ enum ImportQueries {
                 ) END AS accepted_amount
             FROM source_events e JOIN import_batches b ON b.id=e.import_id
             LEFT JOIN source_links l ON l.event_id=e.id AND l.unlinked_by IS NULL
+            LEFT JOIN operations linked ON linked.id=l.operation_id
             LEFT JOIN change_log pair ON pair.operation_id=e.import_id AND pair.entity='source_events'
                 AND pair.entity_id=e.id AND pair.field='notice_pair'
             WHERE b.payload_hash IS NOT NULL
@@ -128,7 +130,8 @@ enum ImportQueries {
                 sql: """
                     SELECT e.*, 0 AS undone, l.id AS link_id, l.transaction_id, 1 AS created_entry,
                            1 AS has_active_entry, NULL AS accepted_amount, NULL AS bank_order,
-                           NULL AS bank_seconds, NULL AS notice_target, 0 AS notice_confirmed, 0 AS notice_settled
+                           NULL AS bank_seconds, NULL AS notice_target, 0 AS notice_confirmed, 0 AS notice_settled,
+                           NULL AS linked_at, 1 AS created_on_link
                     FROM source_links l JOIN source_events e ON e.id=l.event_id AND e.import_id=l.import_id
                     WHERE l.transaction_id=? AND l.import_id=? AND l.created_entry=1 AND l.unlinked_by IS NULL
                     """, arguments: [transaction, batch])
@@ -156,6 +159,7 @@ enum ImportQueries {
         {
             proof = NoticeReceipt(bankOrder: order, bankSeconds: seconds, confirmed: row["notice_confirmed"])
         }
+        let linked: Int64? = row["linked_at"]
         return ImportEvidence(
             batchID: row["import_id"], source: provider, scope: row["source_scope"], line: line,
             accountID: row["account_id"], reason: reason, conflictsWith: row["revision_of"],
@@ -163,7 +167,9 @@ enum ImportQueries {
             linkID: row["link_id"], transactionID: row["transaction_id"],
             createdEntry: row["created_entry"], hasActiveEntry: row["has_active_entry"], state: row["state"],
             undone: row["undone"], notice: proof, noticeTargetID: row["notice_target"],
-            settlesNotice: row["notice_settled"])
+            settlesNotice: row["notice_settled"],
+            linkedAt: linked.map { Date(timeIntervalSince1970: TimeInterval($0)) },
+            createdOnLink: row["created_on_link"])
     }
 
     static func inbox(_ db: Database) throws -> ImportInbox {
@@ -174,9 +180,21 @@ enum ImportQueries {
         let automatic = try Row.fetchAll(
             db,
             sql: """
-                SELECT h.operation_id, h.entity_id, e.merchant_hint, e.amount_minor, a.name
+                -- A manually re-recorded event can acquire a second owner after
+                -- a reversal. Only its original owner used the standing grant.
+                WITH initial AS (
+                    SELECT import_id, event_id, MIN(rowid) AS original
+                    FROM source_links WHERE created_entry=1 GROUP BY import_id, event_id
+                )
+                SELECT h.operation_id, h.entity_id, e.merchant_hint, e.amount_minor, a.name, b.provider,
+                    owner.transaction_id, EXISTS (
+                        SELECT 1 FROM transactions r WHERE r.related_id=owner.transaction_id
+                            AND r.kind='reversal' AND r.status='posted'
+                    ) AS reversed
                 FROM change_log h JOIN source_events e ON e.id=h.entity_id
                 JOIN import_batches b ON b.id=h.operation_id AND b.undone_by IS NULL
+                JOIN initial i ON i.import_id=b.id AND i.event_id=e.id
+                JOIN source_links owner ON owner.rowid=i.original
                 LEFT JOIN accounts a ON a.id=e.account_id
                 WHERE h.entity='source_events' AND h.field='standing_expense'
                 ORDER BY e.occurred_at DESC
@@ -185,7 +203,9 @@ enum ImportQueries {
             rows.map { row in
                 StandingExpense(
                     id: row["entity_id"], merchant: row["merchant_hint"] ?? "支出",
-                    account: row["name"] ?? "原账户", amountFen: row["amount_minor"])
+                    account: row["name"] ?? "原账户", amountFen: row["amount_minor"],
+                    source: StatementSource(rawValue: row["provider"]), transactionID: row["transaction_id"],
+                    batchID: row["operation_id"], reversed: row["reversed"])
             }
         }
         let batches = try Row.fetchAll(

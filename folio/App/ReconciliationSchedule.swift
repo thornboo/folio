@@ -25,8 +25,9 @@ struct ReconciliationStatus: Sendable {
 
     let channels: [Channel]
     let incoming: Int
+    var incomplete = false
     var pending: Int { channels.reduce(0) { $0 + $1.pending } }
-    var estimated: Bool { incoming > 0 || pending > 0 || channels.contains { $0.outstanding != nil } }
+    var estimated: Bool { incomplete || incoming > 0 || pending > 0 || channels.contains { $0.outstanding != nil } }
 
     var due: ReconciliationDue? {
         guard let period = channels.compactMap(\.outstanding).min(by: { $0.start < $1.start }) else { return nil }
