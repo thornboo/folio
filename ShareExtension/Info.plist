@@ -34,6 +34,7 @@
                         OR ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "public.comma-separated-values-text"
                         OR ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "public.tab-separated-values-text"
                         OR ANY $attachment.registeredTypeIdentifiers == "org.openxmlformats.spreadsheetml.sheet"
+                        OR ANY $attachment.registeredTypeIdentifiers == "public.zip-archive"
                         OR ANY $attachment.registeredTypeIdentifiers == "public.file-url"
                         OR (
                             ANY $attachment.registeredTypeIdentifiers == "public.data"

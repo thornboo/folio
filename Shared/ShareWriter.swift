@@ -30,7 +30,7 @@ final class ShareWriter: @unchecked Sendable {
     func append(file: URL, suggestedName: String?, type: UTType?) throws {
         let data = try ShareFile.read(file)
         let hint = [suggestedName, file.lastPathComponent].compactMap { $0 }.first {
-            ["csv", "tsv", "xlsx"].contains(($0 as NSString).pathExtension.lowercased())
+            ["csv", "tsv", "xlsx", "zip"].contains(($0 as NSString).pathExtension.lowercased())
         }
         try append(data: data, suggestedName: hint, type: type)
     }
@@ -47,9 +47,11 @@ final class ShareWriter: @unchecked Sendable {
             bytes += data.count
             guard !incoming.contains(where: { $0.digest == digest }) else { return }
             let kind = try Self.kind(of: data, name: suggestedName, type: type)
-            let file = ShareFile(
+            var file = ShareFile(
                 batch: batch, index: count - 1, digest: digest, kind: kind, received: .now, size: data.count,
                 origin: origin)
+            // A shortcut's posting grant does not extend to documents inside an archive.
+            if kind == .zip, case .shortcut = origin { file.origin = .shortcut(nil) }
             try data.write(
                 to: staging.appending(path: file.name), options: [.withoutOverwriting, .completeFileProtection])
             incoming.append(file)
@@ -73,17 +75,22 @@ final class ShareWriter: @unchecked Sendable {
     }
 
     private static func kind(of data: Data, name: String?, type: UTType?) throws -> ShareFile.Kind {
+        let suffix = ((name ?? "") as NSString).pathExtension.lowercased()
+        let workbook = suffix == "xlsx" || type?.identifier == "org.openxmlformats.spreadsheetml.sheet"
+        if workbook || suffix == "zip" || type == .zip {
+            // A nonempty ZIP needs a local header, a directory entry and an end record.
+            // The app validates each entry before extraction.
+            guard data.count >= 30 + 46 + 22, data.starts(with: [0x50, 0x4b, 0x03, 0x04]),
+                data.suffix(22 + Int(UInt16.max)).range(of: Data([0x50, 0x4b, 0x05, 0x06])) != nil
+            else { throw ShareFailure.unsupported }
+            return workbook ? .xlsx : .zip
+        }
         if let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
             CGImageSourceGetType(source) != nil
         {
             let image = try staticImage(data, source: source)
             guard CGImageSourceGetStatus(image) == .statusComplete else { throw ShareFailure.changed }
             return .image
-        }
-        let suffix = ((name ?? "") as NSString).pathExtension.lowercased()
-        if suffix == "xlsx" || type?.identifier == "org.openxmlformats.spreadsheetml.sheet" {
-            guard data.starts(with: [0x50, 0x4b, 0x03, 0x04]) else { throw ShareFailure.unsupported }
-            return .xlsx
         }
         if suffix == "csv" || type?.conforms(to: .commaSeparatedText) == true { return .csv }
         if suffix == "tsv" || type?.conforms(to: .tabSeparatedText) == true { return .tsv }

@@ -2,6 +2,25 @@ import XCTest
 
 @MainActor
 final class ReconciliationUITests: LedgerAppTests {
+    func testUnlockExportAndReviewBothSources() throws {
+        let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "06-wallet-bank", withExtension: "zip"))
+        let files = ["zip:" + (try Data(contentsOf: url)).base64EncodedString()]
+        let app = launch(statement: String(decoding: try JSONEncoder().encode(files), as: UTF8.self))
+        addAccount(app, name: "工资卡", balance: "5000")
+        openImports(in: app)
+        tap(app.buttons["imports.reconcile"])
+        tap(app.buttons["reconciliation.choose"])
+        let password = app.secureTextFields["reconciliation.password"].firstMatch
+        XCTAssertTrue(password.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["reconciliation.review"].exists)
+        capture(app, "8G1-Unlock")
+        input("123456", in: password)
+        tap(app.buttons["reconciliation.unlock"].firstMatch)
+        XCTAssertTrue(app.buttons["reconciliation.review"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(password.exists)
+        capture(app, "8G1-Review")
+    }
+
     func testOptionalMailboxSyncAndReviewQueue() {
         let app = launch()
         addAccount(app, name: "工资卡", balance: "5000")

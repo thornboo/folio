@@ -31,7 +31,7 @@ enum StandingDelivery: Sendable {
         let limits = ReceiptLimits(accounts: accounts, singleFen: .max, totalFen: .max)
         switch self {
         case .statement(let file, let document):
-            guard file.kind != .image, document.scope == FamiliarMerchants.defaultScope,
+            guard file.kind != .image, file.kind != .zip, document.scope == FamiliarMerchants.defaultScope,
                 !document.requiresManualReview
             else { throw ImportError.invalidChoice }
             return [try document.inboxPreview(db, limits: limits, scope: grant.scope, now: grant.now)]

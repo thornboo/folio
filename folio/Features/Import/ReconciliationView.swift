@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct ReconciliationView: View {
     private struct Selection {
@@ -21,6 +22,7 @@ struct ReconciliationView: View {
     @Environment(\.scenePhase) private var phase
     @State private var choices = ReconciliationChoices()
     @State private var selection: Selection?
+    @State private var pending: StatementBatchReader?
     @State private var plan: ReconciliationPlan?
     @State private var finished: ReconciliationPlan?
     @State private var selectedShares = Set<String>()
@@ -34,9 +36,11 @@ struct ReconciliationView: View {
     @State private var issue: String?
     @State private var retry = 0
     @State private var initialized = false
+    private let initialBatch: SharedBatch?
 
-    init(openMail: Bool = false) {
+    init(openMail: Bool = false, initialBatch: SharedBatch? = nil) {
         _mail = State(initialValue: openMail)
+        self.initialBatch = initialBatch
     }
 
     private var snapshot: LedgerSnapshot? {
@@ -65,6 +69,12 @@ struct ReconciliationView: View {
             List {
                 if let finished {
                     report(finished)
+                } else if let pending, let number = pending.lockedNumber {
+                    ArchivePasswordForm(
+                        number: number, count: pending.count, bytes: pending.lockedSize ?? 0,
+                        busy: reading != nil, issue: issue,
+                        unlock: { unlock(pending, password: $0) }, cancel: clearSelection
+                    ).id(number)
                 } else {
                     if selection?.fromMail == true {
                         Section {
@@ -86,7 +96,7 @@ struct ReconciliationView: View {
                         ProgressView("正在核对账本和各平台流水")
                     }
                 }
-                if let issue {
+                if let issue, pending == nil {
                     Section {
                         Text(issue).foregroundStyle(FolioTheme.danger)
                         if selection != nil && finished == nil {
@@ -98,7 +108,7 @@ struct ReconciliationView: View {
             }
             .scrollContentBackground(.hidden)
             .folioCanvasBackground()
-            .navigationTitle(finished == nil ? "批量对账" : "对账结果")
+            .navigationTitle(pending != nil ? "解锁账单" : finished == nil ? "批量对账" : "对账结果")
             .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(isPresented: $mail) {
                 MailBillView { documents, item in
@@ -113,7 +123,7 @@ struct ReconciliationView: View {
                     Button(finished == nil ? "取消" : "完成") { dismiss() }
                         .accessibilityIdentifier("reconciliation.done")
                 }
-                if selection == nil {
+                if selection == nil && pending == nil && reading == nil {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button("定期对账") { settings = true }.accessibilityIdentifier("reconciliation.settings")
                     }
@@ -141,8 +151,9 @@ struct ReconciliationView: View {
             } message: { current in
                 Text("补录 \(current.newCount) 笔，关联 \(current.matches) 笔，另有 \(current.pending) 笔留待确认。重复项不入账。导入后可按来源撤销。")
             }
-            .fileImporter(isPresented: $picker, allowedContentTypes: ImportCenter.types, allowsMultipleSelection: true)
-            {
+            .fileImporter(
+                isPresented: $picker, allowedContentTypes: ImportCenter.types + [.zip], allowsMultipleSelection: true
+            ) {
                 result in
                 switch result {
                 case .success(let urls): read(urls)
@@ -168,9 +179,13 @@ struct ReconciliationView: View {
                     choices.period = due?.period
                     selectedShares = Set(incoming.prefix(ShareWriter.maximumCount).map(\.id))
                     initialized = true
+                    if let initialBatch { read([], shared: [initialBatch]) }
                 }
             }
-            .onDisappear { reading?.cancel() }
+            .onDisappear {
+                reading?.cancel()
+                pending = nil
+            }
             .onChange(of: phase) {
                 if phase == .background && !saving {
                     reading?.cancel()
@@ -217,7 +232,7 @@ struct ReconciliationView: View {
         } header: {
             Text("支付宝 · 微信支付 · 云闪付 · 银行卡")
         } footer: {
-            Text("支持 CSV、TSV 和 XLSX。最多 24 份、合计 96 MB 或 10,000 行，单份最多 16 MB。按默认平台账号核对，已设别名的账号请单独导入。")
+            Text("可混选 ZIP、CSV、TSV 和 XLSX。加密 ZIP 在本机逐个解锁。解压前后各限 24 份、合计 96 MB，单份 16 MB，最多 10,000 行。已设别名的账号请单独导入。")
         }
         if reading == nil {
             Section {
@@ -288,11 +303,13 @@ struct ReconciliationView: View {
 
     @ViewBuilder private func report(_ result: ReconciliationPlan) -> some View {
         Section {
-            Label(result.importCount == 0 ? "没有漏记的流水" : "已保存本次对账", systemImage: "checkmark.circle.fill")
+            Label(result.importCount == 0 ? "本次未发现新增流水" : "已保存本次对账", systemImage: "checkmark.circle.fill")
                 .font(.headline).foregroundStyle(FolioTheme.positive).accessibilityIdentifier("reconciliation.saved")
             LabeledContent("补录收支", value: "\(result.newCount) 笔")
             LabeledContent("关联凭证", value: "\(result.matches) 笔")
-            LabeledContent("跳过重复", value: "\(result.duplicates) 笔")
+            let repeated = result.repeatedInSelection
+            LabeledContent("账本已有", value: "\(result.duplicates - repeated) 笔")
+            if repeated > 0 { LabeledContent("本批重复", value: "\(repeated) 笔") }
             LabeledContent("待确认", value: "\(result.pending) 笔")
         } footer: {
             Text("待确认流水不影响余额。可在账单导入页继续核对，或在导入记录中按来源撤销。")
@@ -316,17 +333,23 @@ struct ReconciliationView: View {
     private func choose() {
         #if DEBUG
             if ledger.isolatedFixture != nil, let encoded = ProcessInfo.processInfo.environment["FOLIO_TEST_STATEMENT"],
-                let data = Data(base64Encoded: encoded),
-                let files = try? JSONDecoder().decode([String].self, from: data)
+                let data = Data(base64Encoded: encoded)
             {
+                var urls = [URL]()
                 do {
-                    let urls = try files.map { text in
-                        let url = URL.temporaryDirectory.appending(path: UUID().uuidString + ".csv")
-                        try Data(text.utf8).write(to: url, options: .withoutOverwriting)
-                        return url
+                    let files = try JSONDecoder().decode([String].self, from: data)
+                    for text in files {
+                        let archive = text.hasPrefix("zip:") ? Data(base64Encoded: String(text.dropFirst(4))) : nil
+                        let url = URL.temporaryDirectory.appending(
+                            path: UUID().uuidString + (archive == nil ? ".csv" : ".zip"))
+                        try (archive ?? Data(text.utf8)).write(to: url, options: .withoutOverwriting)
+                        urls.append(url)
                     }
                     read(urls, temporary: true)
-                } catch { issue = ImportError.access.errorDescription }
+                } catch {
+                    for url in urls { try? FileManager.default.removeItem(at: url) }
+                    issue = ImportError.access.errorDescription
+                }
                 return
             }
         #endif
@@ -343,18 +366,43 @@ struct ReconciliationView: View {
                 reading = nil
             }
             do {
-                let documents: [StatementDocument]
+                let batch: StatementBatchReader
                 if shared.isEmpty {
-                    documents = try await StatementBatchReader.read(urls)
+                    batch = try await StatementBatchReader.prepare(urls)
                 } else {
-                    documents = try await ledger.inbox.statements(shared)
+                    batch = try await ledger.inbox.statements(shared)
                 }
                 try Task.checkCancellation()
-                selection = Selection(documents: documents, files: shared.flatMap(\.files))
+                accept(batch)
             } catch {
                 if !Task.isCancelled {
                     issue = (error as? LocalizedError)?.errorDescription ?? ImportError.access.errorDescription
                 }
+            }
+        }
+    }
+
+    private func accept(_ batch: StatementBatchReader) {
+        guard let result = batch.result else {
+            pending = batch
+            return
+        }
+        pending = nil
+        selection = Selection(documents: result.documents, files: result.files)
+    }
+
+    private func unlock(_ batch: StatementBatchReader, password: String) {
+        guard reading == nil else { return }
+        issue = nil
+        reading = Task {
+            defer { reading = nil }
+            do {
+                let next = try await batch.unlocking(password: password)
+                try Task.checkCancellation()
+                accept(next)
+            } catch {
+                guard !Task.isCancelled else { return }
+                issue = (error as? LocalizedError)?.errorDescription ?? "无法解锁，请核对密码或重新选择文件。"
             }
         }
     }
@@ -394,11 +442,57 @@ struct ReconciliationView: View {
     }
 
     private func clearSelection() {
+        pending = nil
         plan = nil
         finished = nil
         selection = nil
         confirming = false
         choices = ReconciliationChoices(period: due?.period)
         issue = nil
+    }
+}
+
+private struct ArchivePasswordForm: View {
+    let number: Int
+    let count: Int
+    let bytes: Int
+    let busy: Bool
+    let issue: String?
+    let unlock: (String) -> Void
+    let cancel: () -> Void
+    @State private var password = ""
+
+    var body: some View {
+        Section {
+            Label("第 \(number) 份文件，共 \(count) 份", systemImage: "doc.zipper")
+                .font(.headline)
+            SecureField("ZIP 解压密码", text: $password)
+                .textInputAutocapitalization(.never).autocorrectionDisabled()
+                .privacySensitive().disabled(busy)
+                .submitLabel(.continue).onSubmit(submit)
+                .accessibilityIdentifier("reconciliation.password")
+            if let issue { Text(issue).font(.subheadline).foregroundStyle(FolioTheme.danger) }
+            if busy {
+                ProgressView("正在本机解压")
+            } else {
+                Button("解压并继续", action: submit)
+                    .disabled(password.isEmpty).accessibilityIdentifier("reconciliation.unlock")
+            }
+        } header: {
+            Text("加密 ZIP · \(ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file))")
+        } footer: {
+            Text("请填写导出账单时收到的解压密码。密码仅用于本次解压，不保存、不上传。全部文件解锁后再一起核对。")
+        }
+        Button("重新选择账单") {
+            password = ""
+            cancel()
+        }.disabled(busy)
+    }
+
+    private func submit() {
+        guard !busy, !password.isEmpty else { return }
+        let value = password
+        password = ""
+        unlock(value)
     }
 }

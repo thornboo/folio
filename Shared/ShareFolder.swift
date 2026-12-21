@@ -9,7 +9,7 @@ enum ShareFailure: Error, LocalizedError {
     var errorDescription: String? {
         switch self {
         case .unavailable: "无法访问共享收件箱，请检查 folio 和分享扩展的 App Groups 配置。"
-        case .unsupported: "请选择静态图片、CSV、TSV 或 XLSX 账单。压缩包请先解压。"
+        case .unsupported: "请选择静态图片、CSV、TSV、XLSX 账单或 ZIP 压缩包。"
         case .size: "每份文件最多 16 MB，一次最多 24 项、合计 96 MB。请分批分享。"
         case .full: "收件箱已满。请先在 folio 中处理或移除一些项目。"
         case .changed: "共享内容已变化，请刷新收件箱或重新分享。"
@@ -21,7 +21,7 @@ enum ShareFailure: Error, LocalizedError {
 /// Only random identifiers, ordinals, digests, format and origin codes cross
 /// the container boundary. Never use a provider's filename as a path.
 struct ShareFile: Identifiable, Hashable, Sendable {
-    enum Kind: String, Sendable { case image, csv, tsv, xlsx }
+    enum Kind: String, Sendable { case image, csv, tsv, xlsx, zip }
     /// Old three-part filenames belong to the share sheet. A shortcut always
     /// carries its origin, even when it can only queue a review.
     enum Origin: Hashable, Sendable {

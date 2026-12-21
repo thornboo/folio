@@ -21,10 +21,10 @@ enum MailBillReader {
     }
 
     static func extract(_ message: MailMessage) throws -> MailBill {
+        guard message.attachments.count <= ShareWriter.maximumCount else { throw MailBillError.limit }
         var parts: [MailBill.Part] = []
         if let body = try body(message) { parts.append(body) }
-        var bytes = 0
-        var files = 0
+        var budget = AttachmentBudget()
         for (index, item) in message.attachments.enumerated() {
             try Task.checkCancellation()
             let origin = "附件 \(index + 1)"
@@ -32,33 +32,61 @@ enum MailBillReader {
             do {
                 guard item.data.count <= ShareWriter.maximumBytes else { throw MailBillError.limit }
                 if format == "zip" {
-                    let zip = try XLSXArchive(item.data)
-                    let names = zip.filenames.filter { !$0.hasPrefix("__MACOSX/") && !$0.hasSuffix(".DS_Store") }
-                    guard names.count + files <= ShareWriter.maximumCount else { throw MailBillError.limit }
-                    guard !names.isEmpty else { throw MailBillError.archive }
-                    for (number, name) in names.enumerated() {
-                        try Task.checkCancellation()
-                        // ZIP names are never paths or display text. A nested archive stays unopened.
-                        let ext = (name as NSString).pathExtension.lowercased()
-                        let location = "\(origin) · 压缩包内第 \(number + 1) 份"
-                        try append(
-                            zip.read(name), format: ext, origin: location, to: &parts, bytes: &bytes, files: &files)
-                    }
+                    try archive(item.data, origin: origin, to: &parts, budget: &budget)
                 } else {
-                    try append(item.data, format: format, origin: origin, to: &parts, bytes: &bytes, files: &files)
+                    try budget.reserve(item.data.count)
+                    try append(item.data, format: format, origin: origin, to: &parts)
                 }
             } catch is CancellationError {
                 throw CancellationError()
-            } catch MailBillError.limit {
+            } catch MailBillError.limit, XLSXReader.Failure.limit {
                 throw MailBillError.limit
             } catch XLSXReader.Failure.encrypted {
-                parts.append(.init(origin: origin, notice: "压缩包已加密。请在本机解压后单独导入账单。"))
+                parts.append(.init(origin: origin, notice: "暂不支持这种加密方式，请在本机解压后单独导入账单。"))
             } catch {
                 parts.append(.init(origin: origin, notice: MailBillError.archive.errorDescription))
             }
         }
         try Task.checkCancellation()
         return try MailBill(parts: parts)
+    }
+
+    private struct AttachmentBudget {
+        var files = 0
+        var bytes = 0
+
+        mutating func reserve(_ count: Int) throws {
+            guard files < ShareWriter.maximumCount, (0...ShareWriter.maximumBytes).contains(count),
+                bytes + count <= 64 * 1_024 * 1_024
+            else { throw MailBillError.limit }
+            files += 1
+            bytes += count
+        }
+    }
+
+    private static func archive(
+        _ data: Data, origin: String, to parts: inout [MailBill.Part], budget: inout AttachmentBudget,
+        password: String? = nil
+    ) throws {
+        let zip = try XLSXArchive(data, allowingEncrypted: true)
+        let names = zip.filenames.filter { !$0.hasPrefix("__MACOSX/") && !$0.hasSuffix(".DS_Store") }
+        guard !names.isEmpty else { throw MailBillError.archive }
+        // Reserve even locked members against the original message's shared budget.
+        // Unlock uses these same immutable bytes and verifies each expanded size.
+        for name in names { try budget.reserve(zip.size(of: name)) }
+        if zip.needsPassword && password == nil {
+            parts.append(.init(origin: origin, notice: "ZIP 已加密。仅在本机解锁本次选中的附件，不保存密码。", lockedZIP: data))
+            return
+        }
+        for (number, name) in names.enumerated() {
+            try Task.checkCancellation()
+            let payload = try zip.read(name, password: password)
+            guard payload.count == (try zip.size(of: name)) else { throw MailBillError.archive }
+            // No filesystem paths or display names come from the archive. Never open nested ZIP files.
+            let ext = (name as NSString).pathExtension.lowercased()
+            let location = "\(origin) · 压缩包内第 \(number + 1) 份"
+            try append(payload, format: ext, origin: location, to: &parts)
+        }
     }
 
     private static func body(_ message: MailMessage) throws -> MailBill.Part? {
@@ -94,14 +122,7 @@ enum MailBillReader {
         }
     }
 
-    private static func append(
-        _ data: Data, format: String, origin: String, to parts: inout [MailBill.Part], bytes: inout Int,
-        files: inout Int
-    ) throws {
-        bytes += data.count
-        files += 1
-        guard files <= ShareWriter.maximumCount, bytes <= 64 * 1_024 * 1_024, data.count <= ShareWriter.maximumBytes
-        else { throw MailBillError.limit }
+    private static func append(_ data: Data, format: String, origin: String, to parts: inout [MailBill.Part]) throws {
         let title = "\(origin) · \(format.uppercased())"
         do {
             switch format {
@@ -125,15 +146,34 @@ enum MailBillReader {
         }
     }
 
-    /// The user supplies one opening password for one PDF, never for the whole message.
+    /// One password opens one selected attachment. Failure leaves the original preview intact.
     @concurrent
     static func unlock(_ bill: MailBill, at index: Int, password: String) async throws -> MailBill {
         try Task.checkCancellation()
         var parts = bill.parts
-        guard parts.indices.contains(index), let data = parts[index].lockedPDF else { throw MailBillError.pdf }
-        parts[index] = try pdf(data, origin: parts[index].origin, password: password)
+        guard parts.indices.contains(index) else { throw MailBillError.fileType }
+        let part = parts[index]
+        if let data = part.lockedPDF {
+            parts[index] = try pdf(data, origin: part.origin, password: password)
+        } else if let data = part.lockedZIP {
+            guard !password.isEmpty else { throw MailBillError.archivePassword }
+            var expanded = [MailBill.Part]()
+            var budget = AttachmentBudget()
+            do {
+                try archive(data, origin: part.origin, to: &expanded, budget: &budget, password: password)
+            } catch XLSXReader.Failure.encrypted {
+                throw MailBillError.archivePassword
+            } catch XLSXReader.Failure.limit {
+                throw MailBillError.limit
+            } catch is XLSXReader.Failure {
+                throw MailBillError.archive
+            }
+            parts.replaceSubrange(index...index, with: expanded)
+        } else {
+            throw MailBillError.fileType
+        }
         try Task.checkCancellation()
-        return try MailBill(parts: parts)
+        return try MailBill(parts: parts, manuallyUnlocked: true)
     }
 
     private static func pdf(_ data: Data, origin: String, password: String? = nil) throws -> MailBill.Part {

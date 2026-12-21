@@ -65,10 +65,10 @@ struct ReceiveBillsIntent: AppIntent {
     static var supportedModes: IntentModes { .foreground(.immediate) }
 
     static let title: LocalizedStringResource = "存到 folio 收件箱"
-    static let description = IntentDescription("接收截图、CSV、TSV 或 XLSX，在本机识别和查重。默认需核对。")
+    static let description = IntentDescription("接收截图、CSV、TSV、XLSX 或 ZIP，在本机识别和查重。ZIP 原件需在 folio 中打开核对。")
 
     @Parameter(
-        title: "截图或账单", supportedContentTypes: [.image, .commaSeparatedText, .tabSeparatedText, .spreadsheet],
+        title: "截图或账单", supportedContentTypes: [.image, .commaSeparatedText, .tabSeparatedText, .spreadsheet, .zip],
         inputConnectionBehavior: .connectToPreviousIntentResult
     )
     var files: [IntentFile]

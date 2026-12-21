@@ -260,7 +260,7 @@ final class MailSync {
         let bill = delivery.bill
         var result = item
         if bill.needsAttention || bill.documents.contains(where: \.requiresManualReview) {
-            result.reason = bill.parts.contains(where: { $0.lockedPDF != nil }) ? .locked : .incomplete
+            result.reason = bill.parts.contains(where: \.isLocked) ? .locked : .incomplete
         } else if !bill.hasDetails {
             result.reason = bill.parts.contains(where: { $0.summary != nil }) ? .summary : .unreadable
         } else {

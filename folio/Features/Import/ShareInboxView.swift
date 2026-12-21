@@ -51,7 +51,13 @@ struct ShareInboxView: View {
             }
         }
         .sheet(item: $selection) { batch in
-            AmountVisibilityGate { SharedReview(batch: batch, snapshot: snapshot) }
+            AmountVisibilityGate {
+                if batch.archive {
+                    ReconciliationView(initialBatch: batch)
+                } else {
+                    SharedReview(batch: batch, snapshot: snapshot)
+                }
+            }
         }
         .confirmationDialog(
             "移除这组共享副本？",
@@ -71,14 +77,14 @@ struct ShareInboxView: View {
     private func row(_ batch: SharedBatch) -> some View {
         let summary = inbox.summaries[batch.id]
         let issue = inbox.errors[batch.id]
-        let busy = inbox.scanning && summary == nil && issue == nil
+        let busy = !batch.archive && inbox.scanning && summary == nil && issue == nil
         return HStack(spacing: 6) {
             Button {
                 selection = batch
             } label: {
                 HStack(spacing: 12) {
                     FolioIconBadge(
-                        symbol: batch.photos ? "photo.on.rectangle" : "doc.text",
+                        symbol: batch.archive ? "doc.zipper" : batch.photos ? "photo.on.rectangle" : "doc.text",
                         color: FolioTheme.accent, size: 38)
                     VStack(alignment: .leading, spacing: 4) {
                         Text([summary?.source, batch.title].compactMap { $0 }.joined(separator: " · "))
@@ -90,7 +96,7 @@ struct ShareInboxView: View {
                         if let issue {
                             Text(issue).font(.caption).foregroundStyle(FolioTheme.danger)
                         } else {
-                            Text(summary?.detail ?? "本机识别中…")
+                            Text(batch.archive ? "点按在本机解压并核对" : summary?.detail ?? "本机识别中…")
                                 .font(.caption).foregroundStyle(.secondary).monospacedDigit()
                         }
                     }
@@ -101,8 +107,9 @@ struct ShareInboxView: View {
             }
             .buttonStyle(.plain)
             .disabled(busy)
-            .accessibilityHint("打开核对，设置本批授权")
-            .accessibilityIdentifier(batch.photos ? "inbox.photos" : "inbox.statement")
+            .accessibilityHint(batch.archive ? "在批量对账中打开" : "打开核对，设置本批授权")
+            .accessibilityIdentifier(
+                batch.archive ? "inbox.archive" : batch.photos ? "inbox.photos" : "inbox.statement")
 
             Button {
                 removing = batch

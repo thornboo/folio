@@ -21,7 +21,8 @@ struct ReconciliationResults: View {
                     amount("补录收入", \.incomeFen)
                 }
                 let skipped = plan.documents.reduce(0) { $0 + $1.skipped.count }
-                Text("重复 \(plan.duplicates) · 跳过 \(skipped) · 范围外 \(plan.outside)")
+                let repeated = plan.repeatedInSelection
+                Text("账本已有 \(plan.duplicates - repeated) · 本批重复 \(repeated) · 跳过 \(skipped) · 范围外 \(plan.outside)")
                     .font(.footnote).foregroundStyle(.secondary)
                 let historical = plan.groups.reduce(0) { $0 + $1.historyCount }
                 if historical > 0 {
@@ -33,7 +34,7 @@ struct ReconciliationResults: View {
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("reconciliation.summary")
         } footer: {
-            Text("仅补录的流水计入收支。展开各来源可查看关联依据，也可以把某笔留待确认。")
+            Text("仅补录计入收支。重复导出会逐笔查重，较早日期的新流水也能补录。展开来源可查看关联依据。")
         }
         .listRowBackground(FolioTheme.card)
 

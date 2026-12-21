@@ -7,6 +7,7 @@ struct SharedBatch: Identifiable, Sendable {
     let files: [ShareFile]
     var id: String { files.map(\.id).joined(separator: "|") }
     var photos: Bool { files.first?.kind == .image }
+    var archive: Bool { files.first?.kind == .zip }
     var title: String {
         let title = photos ? "账单截图 · \(files.count) 张" : (files.first?.kind.rawValue.uppercased() ?? "") + " 账单"
         if case .shortcut = files.first?.origin { return "快捷指令 · " + title }
@@ -154,6 +155,7 @@ final class ShareInbox {
             var imageEvents = Set<String>()
             for batch in batches.filter(\.photos) + batches.filter({ !$0.photos }) {
                 guard !Task.isCancelled, token == generation else { return }
+                if batch.archive { continue }
                 do {
                     let summary = try await summarize(batch, in: ledger, imageEvents: &imageEvents)
                     guard !Task.isCancelled, token == generation else { return }
@@ -177,7 +179,7 @@ final class ShareInbox {
         for batch in shares {
             try Task.checkCancellation()
             guard generation == token, activeRequest?.last == refreshID else { return }
-            guard let first = batch.files.first, policy.permits(first.origin) else { continue }
+            guard !batch.archive, let first = batch.files.first, policy.permits(first.origin) else { continue }
             let received = Int64(first.received.timeIntervalSince1970)
             let now = ledger.ruleClock.read()
             guard now.reliable else { throw ImportError.stale }
@@ -273,26 +275,21 @@ final class ShareInbox {
     }
 
     func statement(_ batch: SharedBatch, source: StatementSource?, alias: String) async throws -> StatementDocument {
-        guard let folder, let file = batch.files.first, !batch.photos else { throw ShareFailure.changed }
+        guard let folder, let file = batch.files.first, !batch.photos, !batch.archive else {
+            throw ShareFailure.changed
+        }
         return try await Self.decode(file, folder: folder, source: source, alias: alias)
     }
 
-    func statements(_ selected: [SharedBatch]) async throws -> [StatementDocument] {
+    func statements(_ selected: [SharedBatch]) async throws -> StatementBatchReader {
         let token = generation
-        guard !selected.isEmpty, selected.count <= ShareWriter.maximumCount,
-            selected.flatMap(\.files).reduce(0, { $0 + $1.size }) <= 96 * 1024 * 1024
-        else { throw ShareFailure.size }
-        var result = [StatementDocument]()
-        var count = 0
-        for batch in selected {
-            guard !batch.photos, batch.files.count == 1, batches.contains(where: { $0.id == batch.id })
-            else { throw ShareFailure.changed }
-            let document = try await statement(batch, source: nil, alias: "")
-            guard token == generation else { throw ShareFailure.changed }
-            count += document.lines.count + document.skipped.count
-            guard count <= 10_000 else { throw ImportError.size }
-            result.append(document)
-        }
+        guard let folder,
+            selected.allSatisfy({ item in
+                !item.photos && item.files.count == 1 && batches.contains { $0.id == item.id }
+            })
+        else { throw ShareFailure.changed }
+        let result = try await StatementBatchReader.prepare(selected.flatMap(\.files), in: folder)
+        guard token == generation else { throw ShareFailure.changed }
         return result
     }
 

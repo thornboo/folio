@@ -61,7 +61,7 @@ struct ImportCenter: View {
                                             Text("\(due.period.label) · \(due.sources.count) 个来源待核对")
                                                 .font(.caption).foregroundStyle(FolioTheme.accent)
                                         } else {
-                                            Text("多份账单一起查重，补录漏记收支").font(.caption).foregroundStyle(.secondary)
+                                            Text("ZIP 解压、多份账单查重与补漏").font(.caption).foregroundStyle(.secondary)
                                         }
                                     }
                                     Spacer(minLength: 4)
@@ -348,7 +348,7 @@ struct ImportCenter: View {
                 .font(.subheadline)
                 FolioDivider(inset: 0)
                 DisclosureGroup("支持哪些账单文件？") {
-                    Text("可直接导入支付宝、微信支付、云闪付和银行导出的 CSV、TSV 或 XLSX 文件。压缩包请先解压，单份上限 16 MB / 10,000 笔。")
+                    Text("支付宝、微信支付、云闪付和银行导出的 CSV、TSV 或 XLSX 都可以导入。ZIP 或多份文件请选「批量对账」。压缩包在本机解锁，核对后再入账。")
                         .font(.caption).foregroundStyle(.secondary).padding(.top, 4)
                 }
                 .font(.subheadline)

@@ -111,7 +111,7 @@ enum ImportError: LocalizedError, Equatable {
     var errorDescription: String? {
         switch self {
         case .possibleReturn: "同一账户已有相近的同额入账。请先核对，若已记成收入，请撤销该笔收入后再登记退款。"
-        case .unsupported: "请选择 CSV、TSV 或 XLSX 账单。压缩包请先解压。"
+        case .unsupported: "请选择 CSV、TSV 或 XLSX 账单。ZIP 压缩包请在批量对账中打开。"
         case .size: "请按较短的时间段导出，每份不超过 16 MB、10,000 笔。"
         case .access: "无法读取所选文件，请检查文件是否已下载并重新选择。"
         case .header: "没有识别到账单表头，请检查交易时间、金额、收支和商户列。"

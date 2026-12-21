@@ -102,17 +102,31 @@ struct ReconciliationPlan: Identifiable, Sendable {
     var matches: Int { groups.reduce(0) { $0 + $1.matchedCount } }
     var pending: Int { groups.reduce(0) { $0 + $1.reviewCount } }
     var duplicates: Int { groups.reduce(0) { $0 + $1.duplicates } }
+    /// The first duplicate of an identity already existed in the ledger. Later
+    /// occurrences belong to the current selection, regardless of file order.
+    var repeatedInSelection: Int {
+        groups.reduce(0) { total, group in
+            var seen = Set<String>()
+            return total
+                + group.items.count { item in
+                    !seen.insert(item.line.id).inserted && item.decision == .duplicate
+                }
+        }
+    }
     var importCount: Int { newCount + matches + pending }
 
     /// Filtered-out or malformed rows must remain available to reconcile later.
     func removableFiles(_ files: [ShareFile]) -> [ShareFile] {
         guard files.count == documents.count else { return [] }
-        return files.indices.compactMap { index in
-            let document = documents[index]
-            guard !document.lines.isEmpty, !document.requiresManualReview,
-                document.lines.allSatisfy({ input.choices.period?.contains($0.day) != false })
-            else { return nil }
-            return files[index]
+        var keep = Set<String>()
+        for (file, document) in zip(files, documents) {
+            if document.lines.isEmpty || document.requiresManualReview
+                || document.lines.contains(where: { input.choices.period?.contains($0.day) == false })
+            {
+                keep.insert(file.id)
+            }
         }
+        var removed = Set<String>()
+        return files.filter { !keep.contains($0.id) && removed.insert($0.id).inserted }
     }
 }

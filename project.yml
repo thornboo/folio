@@ -87,7 +87,10 @@ targets:
   folioUITests:
     type: bundle.ui-testing
     platform: iOS
-    sources: [folioUITests]
+    sources:
+      - folioUITests
+      - path: folioTests/Import/Samples/06-wallet-bank.zip
+        buildPhase: resources
     dependencies:
       - target: folio
 

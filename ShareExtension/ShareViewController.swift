@@ -26,7 +26,7 @@ private struct ShareView: View {
                 VStack(alignment: .leading, spacing: 18) {
                     Label("保存 \(session.count) 项到本机收件箱", systemImage: "tray.and.arrow.down")
                         .font(.headline)
-                    Text("文件仅保存在本机。打开 folio 后，符合已启用规则的支出会自动入账，其余内容留待核对。")
+                    Text("文件仅保存在本机。ZIP 压缩包请在 folio 内打开核对。其他账单中符合已启用规则的支出会在打开应用后自动入账。")
                         .foregroundStyle(.secondary)
                     if let issue = session.issue {
                         Label(issue, systemImage: "exclamationmark.triangle")
@@ -81,7 +81,7 @@ private final class ShareSession {
         self.context = context
         providers = context.inputItems.compactMap { $0 as? NSExtensionItem }.flatMap { $0.attachments ?? [] }
         if count == 0 {
-            issue = "请选择静态图片或 CSV、TSV、XLSX 账单文件。"
+            issue = ShareFailure.unsupported.errorDescription
         } else if count > ShareWriter.maximumCount {
             issue = "一次最多保存 \(ShareWriter.maximumCount) 项，请分批分享。"
         }
@@ -163,12 +163,13 @@ private enum Representation: Sendable {
 
     static func candidates(for provider: NSItemProvider) -> [Self] {
         let identifiers = provider.registeredTypeIdentifiers
-        let specific = identifiers.first { identifier in
+        let primary = identifiers.first { identifier in
             if identifier == "org.openxmlformats.spreadsheetml.sheet" { return true }
             guard let type = UTType(identifier) else { return false }
             return type.conforms(to: .image) || type.conforms(to: .commaSeparatedText)
                 || type.conforms(to: .tabSeparatedText)
         }
+        let specific = primary ?? identifiers.first { $0 == UTType.zip.identifier }
         let hasFileURL = identifiers.contains(UTType.fileURL.identifier)
         let isLinkOrText =
             provider.hasItemConformingToTypeIdentifier(UTType.url.identifier)

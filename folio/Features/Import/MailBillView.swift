@@ -84,7 +84,7 @@ struct MailBillView: View {
                         Label("试用虚构邮件", systemImage: "doc.text.magnifyingglass")
                     }.accessibilityIdentifier("mail.sample")
                 } footer: {
-                    Text("一次选择一封 .eml 邮件，最多 24 MB。可识别正文表格、还款摘要，以及 CSV、TSV、XLSX、文字 PDF 和普通 ZIP 附件。")
+                    Text("一次选择一封 .eml 邮件，最多 24 MB。支持正文表格、还款摘要、CSV、TSV、XLSX、文字 PDF 和 ZIP。加密附件需手动解锁并核对。")
                 }
                 Section {
                     Label("只在本机解析", systemImage: "lock.shield")
@@ -93,7 +93,7 @@ struct MailBillView: View {
                 }
             }
             if reading != nil { ProgressView("正在本机解析") }
-            if let issue { Text(issue).foregroundStyle(FolioTheme.danger) }
+            if preview == nil, let issue { Text(issue).foregroundStyle(FolioTheme.danger) }
         }
         .disabled(reading != nil)
         .navigationTitle("邮件账单")
@@ -109,6 +109,14 @@ struct MailBillView: View {
         .scrollContentBackground(.hidden)
         .folioCanvasBackground()
         .privacySensitive()
+        .alert(
+            "邮件操作未完成",
+            isPresented: Binding(get: { preview != nil && issue != nil }, set: { if !$0 { issue = nil } })
+        ) {
+            Button("好", role: .cancel) {}
+        } message: {
+            Text(issue ?? "")
+        }
         .confirmationDialog(
             "从待处理邮件中移除？",
             isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
@@ -212,12 +220,13 @@ struct MailBillView: View {
                     Text("跳过 \(document.skipped.count) 行，请核对原件。").font(.footnote).foregroundStyle(.secondary)
                 }
             }
-            if part.lockedPDF != nil {
-                MailPDFPassword { password in
+            if part.isLocked {
+                MailAttachmentPassword(format: part.lockedZIP == nil ? "PDF" : "ZIP") { password in
                     run(sample: preview.sample, item: preview.item) {
                         try await MailBillReader.unlock(preview.bill, at: index, password: password)
                     }
                 }
+                .id(part.origin)
             }
             if let notice = part.notice { Text(notice).font(.subheadline).foregroundStyle(.secondary) }
         } header: {
@@ -275,13 +284,17 @@ struct MailBillView: View {
     }
 }
 
-private struct MailPDFPassword: View {
+private struct MailAttachmentPassword: View {
     @State private var password = ""
+    let format: String
     let unlock: (String) -> Void
 
     var body: some View {
-        SecureField("PDF 打开密码", text: $password)
-        Button("仅解锁这份 PDF") {
+        SecureField(format == "ZIP" ? "ZIP 解压密码" : "PDF 打开密码", text: $password)
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+            .onDisappear { password = "" }
+        Button("仅解锁这份 \(format)") {
             unlock(password)
             password = ""
         }.disabled(password.isEmpty)

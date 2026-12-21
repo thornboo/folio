@@ -1,10 +1,38 @@
 import Foundation
 import Testing
 import UIKit
+import UniformTypeIdentifiers
 
 @testable import folio
 
 struct ShareFolderTests {
+    private final class Resources: NSObject {}
+
+    @Test func zipHandoffPreservesBytesAndDistinguishesWorkbooks() throws {
+        let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let folder = try ShareFolder(root: root)
+        let grant = UUID()
+        let writer = try ShareWriter(root: root, origin: .shortcut(grant))
+        // A ZIP containing a single synthetic bill.csv.
+        let zip = try #require(
+            Data(
+                base64Encoded: "UEsDBBQAAAAAAAKilV2iLMOYBwAAAAcAAAAIAAAAYmlsbC5jc3ZhLGIKMSwyUEsBAhQDFAAAAAAAAqKV"
+                    + "XaIsw5gHAAAABwAAAAgAAAAAAAAAAAAAAIABAAAAAGJpbGwuY3N2UEsFBgAAAAABAAEANgAAAC0AAAAAAA=="))
+        let book = try #require(Bundle(for: Resources.self).url(forResource: "03-wechat", withExtension: "xlsx"))
+        #expect(throws: ShareFailure.unsupported) {
+            try writer.append(data: Data("not a ZIP".utf8), suggestedName: "bill.zip", type: .zip)
+        }
+        try writer.append(data: zip, suggestedName: nil, type: .zip)
+        try writer.append(file: book, suggestedName: nil, type: .zip)
+        try writer.publish()
+        let files = try folder.files()
+        #expect(files.map(\.kind) == [.zip, .xlsx])
+        #expect(files.map(\.origin) == [.shortcut(nil), .shortcut(grant)])
+        let archive = try #require(files.first)
+        #expect(try folder.data(for: archive) == zip)
+    }
+
     @MainActor
     @Test func oneScreenshotAndAStatementShareAnEventWithoutSpendingTwice() async throws {
         let f = try await RulesFixture()
