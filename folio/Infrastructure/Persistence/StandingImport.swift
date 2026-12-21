@@ -53,7 +53,8 @@ enum StandingDelivery: Sendable {
     ) throws -> [ShareFile] {
         let grant = try permit.claimImport(on: queue)
         let policy = try PostingPolicy.read(in: workspace)
-        guard let first = files.first, files.allSatisfy({ $0.batch == first.batch && $0.received == first.received }),
+        guard let first = files.first, policy.permits(first.origin),
+            files.allSatisfy({ $0.batch == first.batch && $0.received == first.received && $0.origin == first.origin }),
             grant.scope.binding == workspace.binding, policy == expected, grant.now >= policy.changed
         else { throw ImportError.stale }
         let received = Int64(first.received.timeIntervalSince1970)

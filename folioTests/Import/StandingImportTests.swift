@@ -28,6 +28,49 @@ import Testing
         try writer.publish()
     }
 
+    @Test func shortcutPostingRequiresTheGrantAtReceiptAndAtCommit() async throws {
+        let f = try await RulesFixture()
+        defer { f.finish() }
+        let ledger = f.ledger
+        let policy = try await grant(f)
+        ledger.ruleClock = RuleClock()
+        let before = try f.data
+        let root = try #require(ledger.shareRoot)
+        func send(_ id: String, under grant: UUID?) throws {
+            let writer = try ShareWriter(root: root, origin: .shortcut(grant))
+            let text = "交易时间,商户,收支,金额,支付方式,当前状态,交易单号\n" + f.bill(id, "6")
+            try writer.append(data: Data(text.utf8), suggestedName: "bill.csv", type: nil)
+            try writer.publish()
+        }
+        #expect(policy.shortcutGrant == nil)
+        try send("NO-GRANT", under: nil)
+        try ledger.setShortcutPosting(true, binding: policy.binding)
+        let first = try #require(try await ledger.postingBook().policy.shortcutGrant)
+        try send("REVOKED", under: first)
+        try ledger.setShortcutPosting(false, binding: policy.binding)
+        try ledger.setShortcutPosting(true, binding: policy.binding)
+        let current = try await ledger.postingBook().policy
+        let second = try #require(current.shortcutGrant)
+        #expect(first != second)
+        try send("APPROVED", under: second)
+
+        let files = try ShareFolder(root: root).files()
+        let stale = try #require(files.first { $0.origin == .shortcut(first) })
+        let document = try await f.preview([f.bill("REVOKED", "6")]).document
+        await #expect(throws: ImportError.stale) {
+            try await ledger.postShared(.statement(stale, document), policy: current)
+        }
+        await ledger.inbox.load(in: ledger, snapshot: before)
+        let after = try f.data
+        #expect(ledger.inbox.count == 2 && ledger.inbox.issue == nil)
+        #expect(after.cashFen == before.cashFen.map { $0 - 600 })
+        // The share sheet can deliver a previously posted order again.
+        try share([f.bill("APPROVED", "6")], to: ledger)
+        await ledger.inbox.load(in: ledger, snapshot: after)
+        #expect(try f.data.cashFen == after.cashFen)
+        #expect(ledger.inbox.count == 2)
+    }
+
     @Test func inboxPostsOnlyKnownExpensesAndLeavesOtherItemsForReview() async throws {
         let f = try await RulesFixture()
         defer { f.finish() }

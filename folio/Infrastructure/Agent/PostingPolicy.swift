@@ -8,6 +8,14 @@ struct PostingPolicy: Codable, Equatable, Sendable {
     private(set) var version: UUID
     private(set) var changed: Int64 = 0
     private(set) var rules: [StandingRule] = []
+    private(set) var shortcutGrant: UUID?
+
+    func permits(_ origin: ShareFile.Origin) -> Bool {
+        switch origin {
+        case .shareSheet: true
+        case .shortcut(let grant): grant != nil && grant == shortcutGrant
+        }
+    }
 
     private static func url(in workspace: AgentWorkspace) -> URL {
         workspace.database.deletingLastPathComponent().appending(path: "StandingPosting")
@@ -32,13 +40,24 @@ struct PostingPolicy: Codable, Equatable, Sendable {
     }
 
     @MainActor
-    private func store(_ rules: [StandingRule], now: Int64, in workspace: AgentWorkspace) throws {
+    private func store(_ rules: [StandingRule], now: Int64, in workspace: AgentWorkspace, shortcuts: Bool? = nil) throws
+    {
         guard try Self.read(in: workspace) == self else { throw ImportError.stale }
         var next = self
+        if let shortcuts {
+            // A new grant never adopts queued items from before consent or revocation.
+            next.shortcutGrant = shortcuts ? UUID() : nil
+        }
         next.version = UUID()
         next.changed = max(changed, now)
         next.rules = rules
         try JSONEncoder().encode(next).write(to: Self.url(in: workspace), options: [.atomic, .completeFileProtection])
+    }
+
+    @MainActor
+    func setShortcutPosting(_ enabled: Bool, now: Int64, in workspace: AgentWorkspace) throws {
+        guard !enabled || (now >= changed && now > 0 && now <= 253_402_300_799) else { throw ImportError.stale }
+        try store(rules, now: enabled ? now : changed, in: workspace, shortcuts: enabled)
     }
 
     @MainActor

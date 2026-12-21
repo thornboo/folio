@@ -18,19 +18,48 @@ enum ShareFailure: Error, LocalizedError {
     }
 }
 
-/// Only random batch identifiers, ordinals, digests and format codes cross
+/// Only random identifiers, ordinals, digests, format and origin codes cross
 /// the container boundary. Never use a provider's filename as a path.
 struct ShareFile: Identifiable, Hashable, Sendable {
     enum Kind: String, Sendable { case image, csv, tsv, xlsx }
+    /// Old three-part filenames belong to the share sheet. A shortcut always
+    /// carries its origin, even when it can only queue a review.
+    enum Origin: Hashable, Sendable {
+        case shareSheet
+        case shortcut(UUID?)
+
+        var suffix: String {
+            switch self {
+            case .shareSheet: ""
+            case .shortcut(let grant): "." + (grant?.uuidString ?? "review")
+            }
+        }
+
+        init?(suffix: String?) {
+            guard let suffix else {
+                self = .shareSheet
+                return
+            }
+            if suffix == "review" {
+                self = .shortcut(nil)
+            } else if let grant = UUID(uuidString: suffix) {
+                self = .shortcut(grant)
+            } else {
+                return nil
+            }
+        }
+    }
+
     let batch: UUID
     let index: Int
     let digest: String
     let kind: Kind
     let received: Date
     let size: Int
+    var origin: Origin = .shareSheet
 
     var id: String { "\(batch.uuidString).\(index).\(digest)" }
-    var name: String { "\(index).\(digest).\(kind.rawValue)" }
+    var name: String { "\(index).\(digest).\(kind.rawValue)" + origin.suffix }
 
     static func fingerprint(_ data: Data) -> String {
         let alphabet = Array("0123456789abcdef".utf8)
@@ -96,16 +125,20 @@ struct ShareFolder: Sendable {
             let received = props.creationDate ?? .distantPast
             for file in try fm.contentsOfDirectory(at: batch, includingPropertiesForKeys: [.fileSizeKey]) {
                 let parts = file.lastPathComponent.components(separatedBy: ".")
-                guard parts.count == 3, let index = Int(parts[0]), (0..<ShareWriter.maximumCount).contains(index),
+                guard (3...4).contains(parts.count), let index = Int(parts[0]),
+                    (0..<ShareWriter.maximumCount).contains(index),
                     parts[1].utf8.count == 64, parts[1].allSatisfy(\.isHexDigit),
-                    let kind = ShareFile.Kind(rawValue: parts[2])
+                    let kind = ShareFile.Kind(rawValue: parts[2]),
+                    let origin = ShareFile.Origin(suffix: parts.count == 4 ? parts[3] : nil)
                 else { continue }
                 let info = try file.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey, .isSymbolicLinkKey])
                 guard info.isRegularFile == true, info.isSymbolicLink != true, let size = info.fileSize else {
                     continue
                 }
                 files.append(
-                    ShareFile(batch: id, index: index, digest: parts[1], kind: kind, received: received, size: size))
+                    ShareFile(
+                        batch: id, index: index, digest: parts[1], kind: kind, received: received, size: size,
+                        origin: origin))
             }
         }
         return files.sorted {

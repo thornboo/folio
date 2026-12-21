@@ -8,8 +8,9 @@ struct SharedBatch: Identifiable, Sendable {
     var id: String { files.map(\.id).joined(separator: "|") }
     var photos: Bool { files.first?.kind == .image }
     var title: String {
-        if photos { return "账单截图 · \(files.count) 张" }
-        return (files.first?.kind.rawValue.uppercased() ?? "") + " 账单"
+        let title = photos ? "账单截图 · \(files.count) 张" : (files.first?.kind.rawValue.uppercased() ?? "") + " 账单"
+        if case .shortcut = files.first?.origin { return "快捷指令 · " + title }
+        return title
     }
 
     static func group(_ files: [ShareFile]) -> [Self] {
@@ -176,7 +177,7 @@ final class ShareInbox {
         for batch in shares {
             try Task.checkCancellation()
             guard generation == token, activeRequest?.last == refreshID else { return }
-            guard let first = batch.files.first else { continue }
+            guard let first = batch.files.first, policy.permits(first.origin) else { continue }
             let received = Int64(first.received.timeIntervalSince1970)
             let now = ledger.ruleClock.read()
             guard now.reliable else { throw ImportError.stale }

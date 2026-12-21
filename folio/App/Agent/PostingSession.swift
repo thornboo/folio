@@ -22,6 +22,17 @@ extension LedgerSession {
         try stopPosting(nil, in: book)
     }
 
+    func setShortcutPosting(_ enabled: Bool, binding: UUID) throws {
+        let workspace = try postingWorkspaceToStop(binding: binding)
+        let time = ruleClock.read()
+        guard !enabled || (!saving && time.reliable) else { throw ImportError.stale }
+        let current = try PostingPolicy.read(in: workspace)
+        guard (current.shortcutGrant != nil) != enabled else { return }
+        if !enabled { postingPermit?.invalidate() }
+        try current.setShortcutPosting(enabled, now: time.seconds, in: workspace)
+        inbox.refresh()
+    }
+
     /// Revalidate scope after local OCR or file decoding, and again inside
     /// the write transaction. No cached summary is a posting authorization.
     func postShared(_ delivery: StandingDelivery, policy: PostingPolicy) async throws -> [ShareFile] {

@@ -8,6 +8,7 @@ final class ShareWriter: @unchecked Sendable {
     static let maximumCount = 24
     static let maximumBytes = 16 * 1024 * 1024
     private let folder: ShareFolder
+    private let origin: ShareFile.Origin
     private let batch = UUID()
     private let staging: URL
     private let lock = NSLock()
@@ -16,7 +17,8 @@ final class ShareWriter: @unchecked Sendable {
     private var bytes = 0
     private var incoming = [ShareFile]()
 
-    init(root: URL? = nil) throws {
+    init(root: URL? = nil, origin: ShareFile.Origin = .shareSheet) throws {
+        self.origin = origin
         folder = try ShareFolder(root: root)
         staging = folder.root.appending(path: ".partial-" + batch.uuidString)
         try FileManager.default.createDirectory(
@@ -46,7 +48,8 @@ final class ShareWriter: @unchecked Sendable {
             guard !incoming.contains(where: { $0.digest == digest }) else { return }
             let kind = try Self.kind(of: data, name: suggestedName, type: type)
             let file = ShareFile(
-                batch: batch, index: count - 1, digest: digest, kind: kind, received: .now, size: data.count)
+                batch: batch, index: count - 1, digest: digest, kind: kind, received: .now, size: data.count,
+                origin: origin)
             try data.write(
                 to: staging.appending(path: file.name), options: [.withoutOverwriting, .completeFileProtection])
             incoming.append(file)
