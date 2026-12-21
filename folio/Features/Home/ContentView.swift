@@ -34,7 +34,7 @@ enum LedgerSheet: Identifiable {
     case trial
     case account(AccountKind)
     case settings(String)
-    case record(String?)
+    case record(String?, draft: SpokenExpense? = nil)
     case editEntry(LedgerEntry, Bool)
     case close(String)
     case repay(String, String)
@@ -46,7 +46,9 @@ enum LedgerSheet: Identifiable {
             true
         case .settings(let id):
             snapshot.creditAccounts.contains { $0.id == id }
-        case .account, .addBill, .record, .detail:
+        case .record(_, let draft):
+            draft != nil
+        case .account, .addBill, .detail:
             false
         }
     }
@@ -59,7 +61,7 @@ enum LedgerSheet: Identifiable {
         case .trial: "planning.trial"
         case .account(let kind): "account.\(kind.rawValue)"
         case .settings(let id): "settings.\(id)"
-        case .record(let id): "record.\(id ?? "")"
+        case .record(let id, _): "record.\(id ?? "")"
         case .editEntry(let entry, _): "edit.\(entry.id)"
         case .close(let id): "close.\(id)"
         case .repay(_, let id): "repay.\(id)"
@@ -90,6 +92,29 @@ struct ContentView: View {
         let limit: Int
         let manual: Bool
         let retry: Int
+    }
+
+    private var shortcutID: UUID? {
+        guard phase == .active, !session.saving, route == nil else { return nil }
+        return session.shortcut?.id
+    }
+
+    private func openShortcut() {
+        guard let id = shortcutID, let destination = session.takeShortcut(id) else { return }
+        switch destination {
+        case .entry(let draft):
+            route = snapshot.isEmpty ? .account(.bank) : .record(nil, draft: draft)
+        case .inbox:
+            if snapshot.isEmpty {
+                homePath = []
+            } else {
+                if activityPath.last != .imports { activityPath.append(.imports) }
+                selectedTab = .activity
+            }
+        case .overview:
+            homePath = []
+            selectedTab = .home
+        }
     }
 
     private var inboxRequest: [UUID]? {
@@ -135,6 +160,7 @@ struct ContentView: View {
                 nativeTabView
             }
         }
+        .onChange(of: shortcutID, initial: true) { openShortcut() }
         .onChange(of: hidden) {
             if hidden {
                 session.inbox.clear()
@@ -360,8 +386,8 @@ struct ContentView: View {
             } else if let account = snapshot.accounts.first(where: { $0.id == id }) {
                 AccountEditor(kind: account.kind, accounts: snapshot.accounts, cash: account)
             }
-        case .record(let initialID):
-            QuickEntrySheet(snapshot: snapshot, initialAccountID: initialID)
+        case .record(let initialID, let draft):
+            QuickEntrySheet(snapshot: snapshot, initialAccountID: initialID, spoken: draft)
         case .editEntry(let entry, let fullEdit):
             QuickEntrySheet(snapshot: snapshot, editing: entry, fullEdit: fullEdit)
         case .close(let id):

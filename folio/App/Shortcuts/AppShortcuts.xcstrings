@@ -1,0 +1,86 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "Ask ${applicationName} how much I can spend": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "问${applicationName}还能花多少"
+          }
+        }
+      }
+    },
+    "Check available funds in ${applicationName}": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "查看${applicationName}的可支配金额"
+          }
+        }
+      }
+    },
+    "Dictate an expense to ${applicationName}": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用${applicationName}语音记账"
+          }
+        }
+      }
+    },
+    "Log a transaction in ${applicationName}": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用${applicationName}记一笔"
+          }
+        }
+      }
+    },
+    "Open my ${applicationName} inbox": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开${applicationName}收件箱"
+          }
+        }
+      }
+    },
+    "Open quick entry in ${applicationName}": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开${applicationName}快速记账"
+          }
+        }
+      }
+    },
+    "Record an expense with ${applicationName}": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用${applicationName}记录支出"
+          }
+        }
+      }
+    },
+    "Review bills in ${applicationName}": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用${applicationName}核对账单"
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

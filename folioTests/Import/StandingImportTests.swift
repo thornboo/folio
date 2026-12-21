@@ -1,3 +1,4 @@
+import AppIntents
 import Foundation
 import Testing
 
@@ -36,23 +37,21 @@ import Testing
         ledger.ruleClock = RuleClock()
         let before = try f.data
         let root = try #require(ledger.shareRoot)
-        func send(_ id: String, under grant: UUID?) throws {
-            let writer = try ShareWriter(root: root, origin: .shortcut(grant))
+        func send(_ id: String) async throws {
             let text = "交易时间,商户,收支,金额,支付方式,当前状态,交易单号\n" + f.bill(id, "6")
-            try writer.append(data: Data(text.utf8), suggestedName: "bill.csv", type: nil)
-            try writer.publish()
+            try await ledger.receiveShortcut([IntentFile(data: Data(text.utf8), filename: "bill.csv")])
         }
         #expect(policy.shortcutGrant == nil)
-        try send("NO-GRANT", under: nil)
+        try await send("NO-GRANT")
         try ledger.setShortcutPosting(true, binding: policy.binding)
         let first = try #require(try await ledger.postingBook().policy.shortcutGrant)
-        try send("REVOKED", under: first)
+        try await send("REVOKED")
         try ledger.setShortcutPosting(false, binding: policy.binding)
         try ledger.setShortcutPosting(true, binding: policy.binding)
         let current = try await ledger.postingBook().policy
         let second = try #require(current.shortcutGrant)
         #expect(first != second)
-        try send("APPROVED", under: second)
+        try await send("APPROVED")
 
         let files = try ShareFolder(root: root).files()
         let stale = try #require(files.first { $0.origin == .shortcut(first) })

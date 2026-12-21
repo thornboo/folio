@@ -4,6 +4,9 @@ import UIKit
 
 @MainActor @Observable
 final class LedgerSession {
+    /// Foreground App Intents and the SwiftUI scene share the same store and restore boundary.
+    static let live = LedgerSession()
+
     enum State {
         case loading
         case ready(LedgerSnapshot)
@@ -16,7 +19,7 @@ final class LedgerSession {
     private(set) var canRecover = false
     private(set) var ledgerIdentity = UUID()
     @ObservationIgnored private var restoration: Task<Void, Error>?
-    private var loading = false
+    @ObservationIgnored private var loading: Task<Void, Never>?
     private var store: LedgerStore?
     private var generation = UUID()
     @ObservationIgnored private var workspace: AgentWorkspace?
@@ -28,6 +31,7 @@ final class LedgerSession {
     private let file: URL
     private let practice: AgentDemo?
     let preferences: UserDefaults
+    var shortcut: ShortcutRequest?
     let inbox = ShareInbox()
     private(set) var reconciliation = ReconciliationSchedule()
     let agent = AgentSession()
@@ -95,14 +99,22 @@ final class LedgerSession {
 
     func load() async {
         if let restoration { _ = await restoration.result }
-        guard !saving, !loading else { return }
+        guard !saving else { return }
         guard UIApplication.shared.isProtectedDataAvailable else {
             lock()
             return
         }
-        loading = true
+        // A cold shortcut may arrive while the scene is opening the database.
+        if let loading { return await loading.value }
         let token = generation
-        defer { if token == generation { loading = false } }
+        let task = Task { await reload(token: token) }
+        loading = task
+        await task.value
+        if token == generation { loading = nil }
+    }
+
+    private func reload(token: UUID) async {
+        guard token == generation else { return }
         if store == nil && !canRecover { state = .loading }
         do {
             let db: LedgerStore
@@ -390,6 +402,7 @@ final class LedgerSession {
     }
 
     private func runRestore(_ work: @Sendable @escaping () async throws -> Void) async throws {
+        shortcut = nil
         invalidateRules()
         inbox.clear()
         models.clear(forgetSettings: true)
@@ -407,7 +420,7 @@ final class LedgerSession {
         // which may finish without a new snapshot or an intervening view update.
         models.clear()
         generation = UUID()
-        loading = false
+        loading = nil
         saving = true
         return generation
     }
@@ -416,6 +429,7 @@ final class LedgerSession {
     /// wait for the old database queue to relinquish its files.
     @discardableResult
     func lock() -> Task<Void, Never> {
+        shortcut = nil
         inbox.clear()
         reconciliation = .init()
         finances.clear()
@@ -428,7 +442,7 @@ final class LedgerSession {
         workspace = nil
         canRecover = false
         generation = UUID()
-        loading = false
+        loading = nil
         saving = false
         state = .locked
         let previous = store
@@ -437,6 +451,7 @@ final class LedgerSession {
     }
 
     private func showFailure(_ error: Error) {
+        shortcut = nil
         finances.clear()
         invalidateRules()
         models.clear(forgetSettings: true)

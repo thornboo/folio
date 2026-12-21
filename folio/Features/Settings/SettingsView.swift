@@ -144,6 +144,13 @@ struct SettingsView: View {
                 }
                 .accessibilityIdentifier("settings.models")
 
+                NavigationLink {
+                    AmountVisibilityGate { ShortcutSettingsView(snapshot: snapshot) }
+                } label: {
+                    Label("Siri 与快捷指令", systemImage: "waveform")
+                }
+                .accessibilityIdentifier("settings.shortcuts")
+
                 NavigationLink(value: LedgerDestination.rules) {
                     Label("自动分类", systemImage: "tag")
                 }

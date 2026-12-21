@@ -2,7 +2,7 @@ import SwiftUI
 
 @main
 struct FolioApp: App {
-    @State private var session = LedgerSession()
+    @State private var session = LedgerSession.live
     @State private var restored = false
     @AppStorage("appearanceMode") private var appearanceRaw = AppAppearance.system.rawValue
     @Environment(\.scenePhase) private var phase
@@ -46,7 +46,20 @@ struct FolioApp: App {
             .environment(session)
             .defaultAppStorage(session.preferences)
             .environment(\.locale, Locale(identifier: "zh_CN"))
-            .task { await session.load() }
+            .task {
+                #if DEBUG
+                    // Seed only an isolated UI test ledger. The simulator has no Siri dictation.
+                    if session.isolatedFixture != nil,
+                        let sample = ProcessInfo.processInfo.environment["FOLIO_TEST_SPOKEN_EXPENSE"]
+                    {
+                        let intent = SpokenExpenseIntent()
+                        intent.expense = sample
+                        _ = try? await intent.perform()
+                        return
+                    }
+                #endif
+                await session.load()
+            }
             .onChange(of: phase) {
                 if phase == .active {
                     Task { await session.load() }

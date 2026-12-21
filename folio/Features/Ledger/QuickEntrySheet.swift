@@ -168,8 +168,10 @@ struct QuickEntrySheet: View {
     @State private var request = UUID()
     @FocusState private var editingMemo: Bool
 
-    init(snapshot: LedgerSnapshot, initialAccountID: String? = nil, editing: LedgerEntry? = nil, fullEdit: Bool = true)
-    {
+    init(
+        snapshot: LedgerSnapshot, initialAccountID: String? = nil, editing: LedgerEntry? = nil, fullEdit: Bool = true,
+        spoken: SpokenExpense? = nil
+    ) {
         self.snapshot = snapshot
         self.editing = editing
         self.fullEdit = fullEdit
@@ -185,15 +187,18 @@ struct QuickEntrySheet: View {
             _memo = State(initialValue: editing.memo ?? "")
             _date = State(initialValue: editing.occurredAt)
         } else {
-            let source = initialAccountID ?? snapshot.accounts.first?.id ?? snapshot.creditAccounts.first?.id ?? ""
+            let chooseAccount = spoken != nil && snapshot.accounts.count + snapshot.creditAccounts.count > 1
+            let source =
+                chooseAccount
+                ? "" : (initialAccountID ?? snapshot.accounts.first?.id ?? snapshot.creditAccounts.first?.id ?? "")
             _kind = State(initialValue: .expense)
-            _keypad = State(initialValue: AmountKeypadEngine())
+            _keypad = State(initialValue: AmountKeypadEngine(initialFen: spoken?.amountFen))
             _accountID = State(initialValue: source)
             _destinationID = State(initialValue: snapshot.accounts.first(where: { $0.id != source })?.id ?? "")
             _category = State(initialValue: "")
-            _channel = State(
-                initialValue: snapshot.creditAccounts.first(where: { $0.id == source })?.kind == .payLater ? "支付宝" : "")
-            _memo = State(initialValue: "")
+            let payLater = snapshot.creditAccounts.first(where: { $0.id == source })?.kind == .payLater
+            _channel = State(initialValue: spoken?.channel ?? (payLater ? "支付宝" : ""))
+            _memo = State(initialValue: spoken?.memo ?? "")
             _date = State(initialValue: Date())
         }
     }
@@ -602,6 +607,10 @@ struct QuickEntrySheet: View {
     private var accountStrip: some View {
         if kind != .transfer {
             VStack(alignment: .leading, spacing: 8) {
+                if accountID.isEmpty {
+                    Text(kind == .expense ? "请选择实际扣款账户" : "请选择收款账户")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                }
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
                         ForEach(accounts) { account in
