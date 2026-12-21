@@ -82,6 +82,30 @@ struct MailboxTests {
         #expect(await !changed.commands().contains("UID FETCH BODY"))
     }
 
+    @Test func incrementalPagesRestartOnUIDChangeAndSkipAlreadyExaminedHeaders() async throws {
+        let bytes = try fixture()
+        var messages = Dictionary(uniqueKeysWithValues: (1...11).map { ($0, bytes) })
+        messages[12] = Data("From: bills@example.invalid\r\nSubject: 账单验证码\r\n\r\n".utf8)
+        let stream = ExampleIMAPStream(messages: messages)
+        defer { stream.close() }
+        let client = IMAPClient(stream: stream)
+        let account = try MailboxAccount(provider: .qq, login: "demo@qq.com", sender: "bills@example.invalid")
+        try await client.open(account, secret: "offline")
+        let first = try await client.page(account, validity: 72, after: .max)
+        #expect(first.validity == 73 && first.hasMore && first.scannedThrough == 10)
+        #expect(first.messages.map(\.id) == Array(UInt32(1)...10))
+        let next = try await client.page(account, validity: first.validity, after: first.scannedThrough)
+        #expect(!next.hasMore && next.messages.map(\.id) == [11] && next.scannedThrough == 12)
+        let idle = try await client.page(account, validity: next.validity, after: next.scannedThrough)
+        #expect(idle.messages.isEmpty && idle.scannedThrough == 12)
+        #expect(await stream.commands().filter { $0 == "UID FETCH HEADERS" }.count == 2)
+        let selected = try await client.candidate(account, validity: 73, uid: 11)
+        #expect(selected == next.messages.first)
+        await #expect(throws: MailboxError.stale) { try await client.candidate(account, validity: 73, uid: 12) }
+        await #expect(throws: MailboxError.stale) { try await client.candidate(account, validity: 72, uid: 11) }
+        #expect(await !stream.commands().contains("UID FETCH BODY"))
+    }
+
     @Test func untrustedInputCannotExpandScopeOrInjectCommands() async throws {
         let account = try MailboxAccount(provider: .qq, login: "demo@qq.com", sender: "bills@example.invalid")
         #expect(!account.matches(subject: "账单", from: "bills@example.invalid <fake@example.invalid>"))

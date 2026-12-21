@@ -12,17 +12,22 @@ final class ExampleIMAPStream: IMAPStream, @unchecked Sendable {
     private let lock = NSLock()
     private var phase = Phase.fresh
     private var output = Data()
-    private var search: (tag: String, bytes: Int)?
+    private var search: (tag: String, bytes: Int, minimum: Int)?
     private var history: [String] = []
 
-    init(message: Data, validity: UInt32 = 73, rejectLogin: Bool = false) {
-        self.validity = validity
-        self.rejectLogin = rejectLogin
-        messages = [
+    convenience init(message: Data, validity: UInt32 = 73, rejectLogin: Bool = false) {
+        let messages = [
             41: message,  // Original 05-bill.eml with attachments, byte for byte.
             42: Self.example("示例信用卡账单", "本期应还款额：人民币 360.00\r\n最低还款额：36.00 元\r\n到期还款日：2025年2月25日"),
             43: Self.example("账单验证码", "这是一封虚构的验证邮件。"),
         ]
+        self.init(messages: messages, validity: validity, rejectLogin: rejectLogin)
+    }
+
+    init(messages: [Int: Data], validity: UInt32 = 73, rejectLogin: Bool = false) {
+        self.messages = messages
+        self.validity = validity
+        self.rejectLogin = rejectLogin
     }
 
     func commands() async -> [String] { lock.withLock { history } }
@@ -59,13 +64,16 @@ final class ExampleIMAPStream: IMAPStream, @unchecked Sendable {
             if let pending = search {
                 // A client may send the literal and its terminating CRLF separately.
                 if pending.bytes > 0, data.count == pending.bytes {
-                    search = (pending.tag, 0)
+                    search = (pending.tag, 0, pending.minimum)
                     return
                 }
                 guard data.count - 2 == pending.bytes, data.suffix(2).elementsEqual([13, 10])
                 else { throw MailboxError.connection }
                 search = nil
-                line("* SEARCH 41 42 43")
+                // In a reversed n:* range IMAP still returns the highest UID.
+                let start = min(pending.minimum, messages.keys.max() ?? 0)
+                let ids = messages.keys.filter { $0 >= start }.sorted()
+                line("* SEARCH" + ids.map { " \($0)" }.joined())
                 line("\(pending.tag) OK SEARCH completed")
                 return
             }
@@ -95,17 +103,20 @@ final class ExampleIMAPStream: IMAPStream, @unchecked Sendable {
         } else if phase == .authenticated, command == "EXAMINE INBOX" || command == "EXAMINE \"INBOX\"" {
             history.append("EXAMINE")
             phase = .examined
-            line("* 3 EXISTS")
+            line("* \(messages.count) EXISTS")
             line("* OK [UIDVALIDITY \(validity)] UIDs valid")
+            if let last = UInt32(exactly: messages.keys.max() ?? 0), last < UInt32.max {
+                line("* OK [UIDNEXT \(last + 1)] Next UID")
+            }
             line("\(tag) OK [READ-ONLY] EXAMINE completed")
             return
-        } else if phase == .examined,
-            let query = command.wholeMatch(
-                of: #/UID SEARCH CHARSET UTF-8 UNDELETED SINCE \S+(?: FROM "[^"]*")? SUBJECT \{([0-9]+)\}/#),
-            let bytes = Int(query.1)
+        } else if phase == .examined, command.hasPrefix("UID SEARCH CHARSET UTF-8 UNDELETED "),
+            let query = command.dropFirst("UID SEARCH CHARSET UTF-8 UNDELETED ".count).wholeMatch(
+                of: #/(?:SINCE \S+|UID ([0-9]+):\*)(?: FROM "[^"]*")? SUBJECT \{([0-9]+)\}/#),
+            let bytes = Int(query.2)
         {
             history.append("UID SEARCH")
-            search = (tag, bytes)
+            search = (tag, bytes, query.1.flatMap { Int($0) } ?? 1)
             line("+ Send subject")
             return
         } else if phase == .examined, command.hasPrefix("UID FETCH ") {
@@ -130,10 +141,12 @@ final class ExampleIMAPStream: IMAPStream, @unchecked Sendable {
         else { throw MailboxError.connection }
         history.append(headersOnly ? "UID FETCH HEADERS" : "UID FETCH BODY")
         for id in ids {
-            guard let uid = Int(id), let message = messages[uid] else { throw MailboxError.connection }
+            guard let uid = Int(id) else { throw MailboxError.connection }
+            guard let message = messages[uid] else { continue }
             let literal = headersOnly ? Self.headers(message) : message
             let section = headersOnly ? header : ""
-            line("* \(uid - 40) FETCH (UID \(uid) RFC822.SIZE \(message.count) BODY[\(section)] {\(literal.count)}")
+            let sequence = messages.keys.filter { $0 <= uid }.count
+            line("* \(sequence) FETCH (UID \(uid) RFC822.SIZE \(message.count) BODY[\(section)] {\(literal.count)}")
             output.append(literal)
             line(")")
         }

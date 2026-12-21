@@ -1,6 +1,14 @@
 import Foundation
 
-/// One short, read-only session per user action. Commands are private so a mail
+struct MailboxPage: Sendable {
+    let validity: UInt32
+    let messages: [MailboxCandidate]
+    /// Includes header-only exclusions. Save only after processing the whole page.
+    let scannedThrough: UInt32
+    let hasMore: Bool
+}
+
+/// One short, read-only session per action. Commands are private so a mail
 /// subject, server response or downstream model can never supply a command.
 actor IMAPClient {
     private struct Reply {
@@ -14,6 +22,7 @@ actor IMAPClient {
     private var budget = MailMIME.maxBytes + 3 * 1_024 * 1_024
     private let deadline = ContinuousClock.now.advanced(by: .seconds(90))
     private var validity: UInt32?
+    private var nextUID: UInt32?
 
     init(stream: any IMAPStream) { self.stream = stream }
 
@@ -33,24 +42,71 @@ actor IMAPClient {
             _ = try await command(#"ID ("name" "folio" "version" "1.0")"#, failure: .login)
         }
         let status = try await command("EXAMINE INBOX", failure: .inbox)
-        let versions = status.compactMap { response -> UInt32? in
-            guard response.line.hasPrefix("* OK "),
-                let match = response.line.firstMatch(of: #/\[UIDVALIDITY ([0-9]+)\]/#)
-            else { return nil }
-            return UInt32(match.1)
+        for response in status {
+            guard let match = response.line.firstMatch(of: #/^\* OK \[(UIDVALIDITY|UIDNEXT) ([0-9]+)\]/#)
+            else { continue }
+            guard let value = UInt32(match.2), value > 0 else { throw MailboxError.inbox }
+            if match.1 == "UIDVALIDITY" {
+                guard validity == nil else { throw MailboxError.inbox }
+                validity = value
+            } else {
+                guard nextUID == nil else { throw MailboxError.inbox }
+                nextUID = value
+            }
         }
-        guard versions.count == 1, let version = versions.first, version > 0 else { throw MailboxError.inbox }
-        validity = version
+        guard validity != nil else { throw MailboxError.inbox }
     }
 
     func search(_ account: MailboxAccount, today: Date = .now) async throws -> MailboxSearch {
         guard let validity else { throw MailboxError.inbox }
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.calendar = Calendar(identifier: .gregorian)
-        formatter.dateFormat = "d-MMM-yyyy"
-        let since = formatter.string(from: Calendar.current.date(byAdding: .day, value: -29, to: today) ?? today)
-        var request = "UID SEARCH CHARSET UTF-8 UNDELETED SINCE \(since)"
+        let ids = try await matchingIDs(account, after: nil, today: today)
+        let latest = ids.sorted(by: >).prefix(20)
+        let result = try await headers(latest, account: account, validity: validity)
+        return MailboxSearch(
+            messages: result.messages.sorted { $0.id > $1.id }, examined: result.examined, total: ids.count)
+    }
+
+    func page(
+        _ account: MailboxAccount, validity previous: UInt32?, after: UInt32, today: Date = .now
+    ) async throws -> MailboxPage {
+        guard let validity else { throw MailboxError.inbox }
+        let cursor = previous == validity ? after : nil
+        let ids = try await matchingIDs(account, after: cursor, today: today)
+        let batch = ids.sorted().prefix(10)
+        let result = try await headers(batch, account: account, validity: validity)
+        // A message can disappear between SEARCH and FETCH. Retry without
+        // skipping any UID whose header we did not receive.
+        guard result.examined == batch.count else { throw MailboxError.stale }
+        let hasMore = ids.count > batch.count
+        var through = batch.last ?? cursor ?? 0
+        // An empty first window must not reopen older history on the next run.
+        // UIDNEXT is sampled at EXAMINE, before SEARCH, never after the scan.
+        if !hasMore, let nextUID, nextUID > 0 { through = max(through, nextUID - 1) }
+        return MailboxPage(
+            validity: validity, messages: result.messages.sorted { $0.id < $1.id },
+            scannedThrough: through, hasMore: hasMore)
+    }
+
+    func candidate(_ account: MailboxAccount, validity: UInt32, uid: UInt32) async throws -> MailboxCandidate {
+        guard validity == self.validity, uid > 0 else { throw MailboxError.stale }
+        let result = try await headers([uid], account: account, validity: validity)
+        guard let match = result.messages.first else { throw MailboxError.stale }
+        return match
+    }
+
+    private func matchingIDs(_ account: MailboxAccount, after: UInt32?, today: Date) async throws -> Set<UInt32> {
+        var request = "UID SEARCH CHARSET UTF-8 UNDELETED"
+        if let after, after > 0 || nextUID != nil {
+            guard after < UInt32.max else { return [] }
+            request += " UID \(after + 1):*"
+        } else {
+            let formatter = DateFormatter()
+            formatter.locale = Locale(identifier: "en_US_POSIX")
+            formatter.calendar = Calendar(identifier: .gregorian)
+            formatter.dateFormat = "d-MMM-yyyy"
+            let since = formatter.string(from: Calendar.current.date(byAdding: .day, value: -29, to: today) ?? today)
+            request += " SINCE \(since)"
+        }
         if !account.sender.isEmpty { request += " FROM \(quoted(account.sender))" }
         // UTF-8 subject is a synchronizing literal. Do not fall back to ALL
         // when a provider rejects server-side filtering.
@@ -63,20 +119,26 @@ actor IMAPClient {
             found = true
             for token in item.line.split(separator: " ").dropFirst(2) {
                 guard let uid = UInt32(token), uid > 0 else { throw MailboxError.protocolError }
-                ids.insert(uid)
+                // n:* can include the highest UID even when it is less than n.
+                if uid > (after ?? 0) { ids.insert(uid) }
             }
         }
         guard found else { throw MailboxError.search }
-        let latest = ids.sorted(by: >).prefix(20)
-        guard !latest.isEmpty else { return MailboxSearch(messages: [], examined: 0, total: 0) }
-        let list = latest.map(String.init).joined(separator: ",")
+        return ids
+    }
+
+    private func headers(
+        _ selected: ArraySlice<UInt32>, account: MailboxAccount, validity: UInt32
+    ) async throws -> (messages: [MailboxCandidate], examined: Int) {
+        guard !selected.isEmpty else { return ([], 0) }
+        let list = selected.map(String.init).joined(separator: ",")
         let replies = try await command(
             "UID FETCH \(list) (UID RFC822.SIZE BODY.PEEK[HEADER.FIELDS (FROM SUBJECT DATE)])", maxLiteral: 65_536)
         var candidates = [MailboxCandidate]()
         var seen = Set<UInt32>()
         for reply in replies where reply.literal != nil {
             let (uid, size, bytes) = try fetch(reply, header: true)
-            guard latest.contains(uid), seen.insert(uid).inserted else { throw MailboxError.protocolError }
+            guard selected.contains(uid), seen.insert(uid).inserted else { throw MailboxError.protocolError }
             guard let header = try? MailMIME.envelope(bytes),
                 account.matches(subject: header.subject, from: header.sender),
                 let sender = MailboxAccount.address(header.sender)
@@ -86,7 +148,7 @@ actor IMAPClient {
                     accountID: account.id, validity: validity, id: uid,
                     size: size, date: header.date, subject: header.subject, sender: sender))
         }
-        return MailboxSearch(messages: candidates.sorted { $0.id > $1.id }, examined: seen.count, total: ids.count)
+        return (candidates, seen.count)
     }
 
     func read(_ candidate: MailboxCandidate, account: MailboxAccount) async throws -> MailBill {
