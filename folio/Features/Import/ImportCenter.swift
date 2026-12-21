@@ -11,6 +11,7 @@ struct ImportCenter: View {
     @State private var showReceipts = false
     @State private var showPostingRules = false
     @State private var showReconciliation = false
+    @State private var showMail = false
     @State private var reading: Task<Void, Never>?
     @State private var preview: ImportPreview?
     @State private var review: ImportEvidence?
@@ -70,6 +71,25 @@ struct ImportCenter: View {
                         }.buttonStyle(.plain).disabled(hidden).accessibilityIdentifier("imports.reconcile")
                     }
                     ShareInboxView(snapshot: snapshot, hidden: hidden)
+                    if !hidden, !session.mailSync.pending.isEmpty || session.mailSync.warning != nil {
+                        Button {
+                            showMail = true
+                        } label: {
+                            FolioCard(padding: 16) {
+                                HStack(spacing: 12) {
+                                    FolioIconBadge(symbol: "envelope", color: FolioTheme.accent)
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        let count = session.mailSync.pending.count
+                                        Text(count > 0 ? "\(count) 封账单邮件待处理" : "检查邮箱同步").font(.headline)
+                                        Text(session.mailSync.warning ?? "查看摘要、解锁附件或核对明细")
+                                            .font(.caption).foregroundStyle(.secondary)
+                                    }
+                                    Spacer()
+                                    Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(.tertiary)
+                                }
+                            }
+                        }.buttonStyle(.plain).privacySensitive().accessibilityIdentifier("imports.mailQueue")
+                    }
                     if !inbox.pending.isEmpty {
                         pendingCard
                     }
@@ -162,6 +182,9 @@ struct ImportCenter: View {
         }
         .sheet(isPresented: $showReconciliation) {
             AmountVisibilityGate { ReconciliationView() }
+        }
+        .sheet(isPresented: $showMail) {
+            AmountVisibilityGate { ReconciliationView(openMail: true) }
         }
         .sheet(item: $review) { event in
             AmountVisibilityGate { ImportReviewView(event: event, snapshot: snapshot) }
@@ -325,7 +348,7 @@ struct ImportCenter: View {
                 .font(.subheadline)
                 FolioDivider(inset: 0)
                 DisclosureGroup("支持哪些账单文件？") {
-                    Text("支付宝、微信支付导出的个人对账单（先解压邮件附件）以及银行/云闪付的 CSV、TSV 或 XLSX 文件，单份上限 16 MB / 10,000 笔。")
+                    Text("可直接导入支付宝、微信支付、云闪付和银行导出的 CSV、TSV 或 XLSX 文件。压缩包请先解压，单份上限 16 MB / 10,000 笔。")
                         .font(.caption).foregroundStyle(.secondary).padding(.top, 4)
                 }
                 .font(.subheadline)
@@ -475,7 +498,9 @@ private struct ImportBatchCard: View {
                 HStack {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(batch.source.name).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
-                        if batch.reconciliationID != nil {
+                        if batch.fromMailbox {
+                            Text("邮箱附件 · 持续授权").font(.caption2).foregroundStyle(FolioTheme.accent)
+                        } else if batch.reconciliationID != nil {
                             Text("批量对账").font(.caption2).foregroundStyle(FolioTheme.accent)
                         } else if batch.standing != nil {
                             Text(batch.fromImages ? "凭证图片 · 持续授权" : "账单文件 · 持续授权")

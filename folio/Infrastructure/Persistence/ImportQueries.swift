@@ -147,6 +147,8 @@ enum ImportQueries {
                        AND h.entity_id=b.id AND h.field='reconciliation') AS reconciliation,
                     EXISTS(SELECT 1 FROM change_log h WHERE h.operation_id=b.id AND h.entity='import_batches'
                        AND h.entity_id=b.id AND h.field='standing_import') AS standing,
+                    EXISTS(SELECT 1 FROM change_log h WHERE h.operation_id=b.id AND h.entity='import_batches'
+                       AND h.entity_id=b.id AND h.field='mail_delivery') AS mail_delivery,
                     (SELECT new_value FROM change_log h WHERE h.operation_id=b.id AND h.entity='import_batches'
                        AND h.entity_id=b.id AND h.field='image_import') AS image_import
                 FROM import_batches b JOIN operations o ON o.id=b.operation_id
@@ -166,7 +168,7 @@ enum ImportQueries {
                 duplicate: row["duplicate_count"], skipped: row["skipped_count"], retained: row["retained_count"],
                 fromImages: origin != nil, authorizedImages: origin == "authorized",
                 standing: (row["standing"] as Bool) ? expenses[id, default: []] : nil,
-                reconciliationID: row["reconciliation"])
+                reconciliationID: row["reconciliation"], fromMailbox: row["mail_delivery"])
         }
         return ImportInbox(pending: rows.filter(\.isPending), batches: batches, linked: links)
     }

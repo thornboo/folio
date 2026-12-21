@@ -103,7 +103,10 @@ struct ActivityTabView: View {
                             Image(systemName: "tray.and.arrow.down")
                                 .symbolRenderingMode(.hierarchical)
                                 .font(.subheadline.weight(.semibold))
-                            let count = hidden ? 0 : snapshot.imports.pending.count + ledger.inbox.count
+                            let count =
+                                hidden
+                                ? 0
+                                : snapshot.imports.pending.count + ledger.inbox.count + ledger.mailSync.pending.count
                             Text(count == 0 ? "导入" : "收件箱(\(count))")
                                 .font(.subheadline.weight(.semibold))
                         }

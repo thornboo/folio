@@ -14,6 +14,7 @@ struct MailboxView: View {
     @State private var accounts: [MailboxAccount] = []
     @State private var search: Search?
     @State private var editing: MailboxAccount?
+    @State private var managing = false
     @State private var deleting: MailboxAccount?
     @State private var editor = false
     @State private var confirming = false
@@ -56,18 +57,30 @@ struct MailboxView: View {
                         .regularMaterial, in: RoundedRectangle(cornerRadius: 18))
                 }
             }
-            .confirmationDialog("移除这个邮箱？", isPresented: $confirming, titleVisibility: .visible, presenting: deleting) {
+            .confirmationDialog("管理邮箱", isPresented: $managing, titleVisibility: .visible, presenting: editing) {
                 account in
+                Button("编辑邮箱") { editor = true }
+                Button("移除邮箱", role: .destructive) {
+                    deleting = account
+                    confirming = true
+                }
+                Button("取消", role: .cancel) {}
+            } message: { account in
+                Text(account.maskedLogin)
+            }
+            .alert("移除这个邮箱？", isPresented: $confirming, presenting: deleting) { account in
                 Button("移除邮箱", role: .destructive) {
                     guard let service else { return }
+                    ledger.mailSync.cancel()
                     run("正在移除") {
                         try await service.remove(account)
                         accounts = try await service.accounts()
+                        try ledger.mailSync.prune(to: accounts, in: ledger)
                     }
                 }.accessibilityIdentifier("mailbox.confirmRemove")
                 Button("取消", role: .cancel) {}
             } message: { account in
-                Text("从本机钥匙串移除 \(account.maskedLogin) 的凭据。保留邮箱中的邮件和已导入的账单。如需撤销授权码，请前往邮箱设置。")
+                Text("移除 \(account.maskedLogin) 的本机凭据、同步授权和待处理邮件记录。原邮件和已导入的账单会保留。如需撤销授权码，请前往邮箱设置。")
             }
             .sheet(isPresented: $editor, onDismiss: reload) {
                 if let service { MailboxEditor(service: service, original: editing) }
@@ -109,19 +122,19 @@ struct MailboxView: View {
                                 Text("查找账单").font(.subheadline.weight(.medium)).foregroundStyle(FolioTheme.accent)
                             }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                         }.buttonStyle(.plain).accessibilityIdentifier("mailbox.find")
-                        Menu {
-                            Button("编辑邮箱") {
-                                editing = account
-                                editor = true
-                            }
-                            Button("移除邮箱", role: .destructive) {
-                                deleting = account
-                                confirming = true
-                            }
+                        Button {
+                            editing = account
+                            managing = true
                         } label: {
                             Image(systemName: "ellipsis.circle").font(.title3).frame(minWidth: 44, minHeight: 44)
                         }.buttonStyle(.borderless).accessibilityLabel("管理邮箱").accessibilityIdentifier("mailbox.manage")
                     }
+                    NavigationLink {
+                        MailSyncSettings(account: account)
+                    } label: {
+                        let track = ledger.mailSync.track(account)
+                        LabeledContent("自动同步", value: track.issue != nil ? "需要检查" : track.enabled ? "已开启" : "未开启")
+                    }.accessibilityIdentifier("mailbox.syncSettings")
                 }
                 Button {
                     editing = nil
@@ -134,7 +147,7 @@ struct MailboxView: View {
         } header: {
             Text("QQ 邮箱 · 163 邮箱 · 自定义 IMAP")
         } footer: {
-            Text("建议使用独立的账单邮箱。授权码可能允许访问整个邮箱，folio 只在你发起查找时以只读方式筛选收件箱。")
+            Text("邮箱适合补充银行月结单或主动申请的账单。支付宝、微信等账单可直接从支付 App 导出后分享给 folio，无需绑定邮箱。")
         }
         Section {
             Button {
@@ -146,8 +159,8 @@ struct MailboxView: View {
             Text("用虚构邮件体验筛选和解析，不连接邮箱，也不写入账本。")
         }
         Section {
-            Label("点开后才读取正文", systemImage: "lock.shield")
-            Text("先按主题和发件人查找近 30 天的邮件，最多核对最新 20 封的邮件头。点选一封后才下载它的正文和附件，不标已读、不删除、不转发。")
+            Label("只读访问收件箱", systemImage: "lock.shield")
+            Text("手动查找近 30 天的邮件，最多核对最新 20 封的邮件头，点开才下载正文和附件。自动同步需单独开启。folio 不标已读、不删除、不转发。")
                 .font(.subheadline).foregroundStyle(.secondary)
         }
     }
@@ -222,6 +235,7 @@ struct MailboxView: View {
             try Task.checkCancellation()
             service = current
             accounts = list
+            try ledger.mailSync.prune(to: list, in: ledger)
         }
     }
 

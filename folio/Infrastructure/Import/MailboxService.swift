@@ -60,6 +60,13 @@ actor MailboxService {
 
     func accounts() throws -> [MailboxAccount] { try credentials().map(\.account) }
 
+    /// Check the exact saved revision again inside the posting transaction.
+    nonisolated static func contains(_ account: MailboxAccount, binding: UUID) throws -> Bool {
+        let item = DeviceKeychainItem(service: serviceName, account: binding, unavailable: MailboxError.storage)
+        guard let data = try item.read() else { return false }
+        return try JSONDecoder().decode([Credential].self, from: data).contains { $0.account == account }
+    }
+
     /// A verified edit takes effect atomically. Failed login leaves the old
     /// endpoint and credential intact. Filter edits can keep the same secret.
     func save(_ account: MailboxAccount, secret: String, replacing old: MailboxAccount? = nil) async throws {
@@ -107,6 +114,39 @@ actor MailboxService {
             throw MailboxError.stale
         }
         return try await connected(credential) { try await $0.search(account) }
+    }
+
+    func page(_ account: MailboxAccount, track: MailboxTrack, today: Date) async throws -> MailboxPage {
+        guard !isExample, !account.sender.isEmpty, track.enabled,
+            let credential = try credentials().first(where: { $0.account == account })
+        else { throw MailboxError.stale }
+        return try await connected(credential) {
+            try await $0.page(account, validity: track.validity, after: track.cursor, today: today)
+        }
+    }
+
+    struct Delivery: Sendable {
+        let account: MailboxAccount
+        let message: MailboxCandidate
+        let bill: MailBill
+
+        fileprivate init(_ account: MailboxAccount, _ message: MailboxCandidate, _ bill: MailBill) {
+            self.account = account
+            self.message = message
+            self.bill = bill
+        }
+    }
+
+    func resolve(_ item: MailQueueItem) async throws -> Delivery {
+        guard !isExample, let credential = try credentials().first(where: { $0.account.id == item.accountID }),
+            !credential.account.sender.isEmpty
+        else { throw MailboxError.stale }
+        let account = credential.account
+        return try await connected(credential) { client in
+            let message = try await client.candidate(account, validity: item.validity, uid: item.uid)
+            guard MailQueueItem.digest(message) == item.fingerprint else { throw MailboxError.stale }
+            return try await Delivery(account, message, client.read(message, account: account))
+        }
     }
 
     func read(_ message: MailboxCandidate) async throws -> MailBill {

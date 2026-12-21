@@ -163,6 +163,7 @@ struct ContentView: View {
         .onChange(of: shortcutID, initial: true) { openShortcut() }
         .onChange(of: hidden) {
             if hidden {
+                session.mailSync.cancel()
                 session.inbox.clear()
                 session.finances.clear()
                 session.invalidateRules()
@@ -172,6 +173,7 @@ struct ContentView: View {
         .task(id: inboxRequest) {
             guard inboxRequest != nil else { return }
             await session.inbox.load(in: session, snapshot: snapshot)
+            if !Task.isCancelled, phase == .active, !hidden { session.mailSync.start(in: session) }
         }
         .task(id: analysisRequest) {
             // A single inactive window must not clear another window's report.
@@ -247,7 +249,7 @@ struct ContentView: View {
                     }
                 }
             }
-            .badge(hidden ? 0 : snapshot.imports.pending.count + session.inbox.count)
+            .badge(hidden ? 0 : snapshot.imports.pending.count + session.inbox.count + session.mailSync.pending.count)
 
             Tab(FolioTab.plan.title, systemImage: FolioTab.plan.symbol, value: FolioTab.plan) {
                 NavigationStack(path: $planPath) {

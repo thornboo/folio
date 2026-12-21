@@ -2,6 +2,54 @@ import XCTest
 
 @MainActor
 final class ReconciliationUITests: LedgerAppTests {
+    func testOptionalMailboxSyncAndReviewQueue() {
+        let app = launch()
+        addAccount(app, name: "工资卡", balance: "5000")
+        openImports(in: app)
+        tap(app.buttons["imports.reconcile"])
+        tap(app.buttons["reconciliation.mail"])
+        tap(app.buttons["mail.mailbox"])
+        tap(app.buttons["mailbox.add"])
+        input("demo@qq.com", in: app.textFields["mailbox.login"])
+        input("offline", in: app.secureTextFields["mailbox.secret"])
+        input("bills@example.invalid", in: app.textFields["mailbox.sender"])
+        tap(app.buttons["mailbox.save"])
+        tap(app.buttons["mailbox.syncSettings"].firstMatch)
+        let toggle = app.switches["mail.sync.enabled"].firstMatch
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        XCTAssertEqual(toggle.value as? String, "0")
+        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        XCTAssertTrue(app.buttons["mail.sync.now"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["mail.sync.now"].wait(for: \.isEnabled, toEqual: true, timeout: 6))
+        capture(app, "8F3-Sync")
+        let source = app.switches["mail.sync.source.alipay"].firstMatch
+        XCTAssertEqual(source.value as? String, "0")
+        source.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        let allow = app.alerts.firstMatch.buttons["mail.sync.confirm"].firstMatch
+        XCTAssertTrue(allow.waitForExistence(timeout: 5))
+        capture(app, "8F3-Permission")
+        tap(allow)
+        XCTAssertEqual(source.value as? String, "1")
+        tap(app.navigationBars["邮箱同步"].buttons.firstMatch)
+        tap(app.buttons["mailbox.back"])
+        let summary = app.buttons["mail.pending.42"].firstMatch
+        XCTAssertTrue(summary.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["mail.pending.41"].exists)
+        XCTAssertFalse(app.buttons["mail.pending.43"].exists)
+        capture(app, "8F3-Queue")
+        tap(summary)
+        XCTAssertTrue(app.buttons["mail.reset"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["mail.review"].exists)
+        tap(app.buttons["mail.reset"])
+        tap(app.buttons["mail.mailbox"])
+        tap(app.buttons["mailbox.manage"])
+        tap(app.buttons["移除邮箱"].firstMatch)
+        tap(app.alerts.firstMatch.buttons["mailbox.confirmRemove"].firstMatch)
+        XCTAssertTrue(app.buttons["mailbox.syncSettings"].firstMatch.waitForNonExistence(timeout: 5))
+        tap(app.buttons["mailbox.back"])
+        XCTAssertFalse(app.buttons["mail.pending.41"].exists)
+    }
+
     func testFindBillsInAnOfflineMailbox() {
         let app = launch()
         addAccount(app, name: "工资卡", balance: "5000")

@@ -72,12 +72,8 @@ struct PostingRulesView: View {
                     let active = book.rules.count { book.status($0) == .active }
                     Text(active == 0 ? "还没有启用的规则" : "\(active) 条规则已启用")
                         .font(.title2.bold()).accessibilityIdentifier("posting.summary")
-                    Text(
-                        book.policy.shortcutGrant == nil
-                            ? "规则只处理启用后发生、并由你分享到 folio 的支出。新商户、超额和异常交易留待确认。"
-                            : "系统分享和已授权的快捷指令共用规则与限额。新商户、超额和异常交易留待确认。"
-                    )
-                    .font(.subheadline).foregroundStyle(.secondary)
+                    Text("只处理授权后发生的支出。系统分享与另行授权的快捷指令、邮箱附件共用限额。新商户、超额和异常交易留待确认。")
+                        .font(.subheadline).foregroundStyle(.secondary)
                     if book.rules.contains(where: \.enabled) {
                         Button("全部停用", role: .destructive) { pause(nil, in: book) }
                             .font(.subheadline.weight(.semibold)).frame(minHeight: 44)

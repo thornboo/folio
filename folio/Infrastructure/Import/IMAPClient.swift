@@ -162,11 +162,21 @@ actor IMAPClient {
         guard bodies.count == 1, let reply = bodies.first else { throw MailboxError.stale }
         let (uid, size, bytes) = try fetch(reply, header: false)
         guard uid == candidate.id, size == candidate.size, bytes.count == size else { throw MailboxError.stale }
-        let envelope = try MailMIME.envelope(bytes)
-        guard envelope.subject == candidate.subject, MailboxAccount.address(envelope.sender) == candidate.sender,
+        guard let envelope = try? MailMIME.envelope(bytes),
+            envelope.subject == candidate.subject, MailboxAccount.address(envelope.sender) == candidate.sender,
             envelope.date == candidate.date, account.matches(subject: envelope.subject, from: envelope.sender)
         else { throw MailboxError.stale }
-        return try MailBillReader.decode(bytes)
+        do {
+            return try MailBillReader.decode(bytes)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch let issue as MailBillError {
+            throw issue
+        } catch {
+            // A broken MIME part is local to this UID. Keep it available for
+            // review without blocking every newer message on this account.
+            throw MailBillError.noBill
+        }
     }
 
     func logout() async {

@@ -104,6 +104,7 @@ struct ImportBatch: Identifiable, Sendable {
     var authorizedImages = false
     var standing: [StandingExpense]? = nil
     var reconciliationID: String? = nil
+    var fromMailbox = false
 }
 
 struct ImportInbox: Sendable {

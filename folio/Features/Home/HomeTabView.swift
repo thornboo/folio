@@ -216,7 +216,7 @@ struct HomeTabView: View {
                 }.padding(14).background(FolioTheme.card, in: RoundedRectangle(cornerRadius: 18))
             }.buttonStyle(.plain).privacySensitive().accessibilityIdentifier("home.reconciliation")
         }
-        let incoming = hidden ? 0 : ledger.inbox.count
+        let incoming = hidden ? 0 : ledger.inbox.count + ledger.mailSync.pending.count
         let report = hidden ? nil : snapshot.imports.postedToday()
         let pending = snapshot.imports.pending.count
         if incoming > 0 || pending > 0 || report != nil {
@@ -228,7 +228,7 @@ struct HomeTabView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(
                             incoming > 0
-                                ? "收件箱有 \(incoming) 份共享账单"
+                                ? "收件箱有 \(incoming) 份待处理账单"
                                 : pending > 0 ? "有 \(pending) 笔导入流水待确认" : "今日自动入账 \(report?.count ?? 0) 笔"
                         )
                         .font(.subheadline.weight(.semibold))

@@ -33,6 +33,7 @@ final class LedgerSession {
     let preferences: UserDefaults
     var shortcut: ShortcutRequest?
     let inbox = ShareInbox()
+    let mailSync = MailSync()
     private(set) var reconciliation = ReconciliationSchedule()
     let agent = AgentSession()
     let habits = HabitSession()
@@ -42,6 +43,7 @@ final class LedgerSession {
 
     #if DEBUG
         @ObservationIgnored private(set) var isolatedFixture: UUID?
+        @ObservationIgnored var simulatedMailbox: MailboxService.Factory?
     #endif
 
     var acceptsShares: Bool { practice == nil }
@@ -54,7 +56,8 @@ final class LedgerSession {
         #if DEBUG
             if isolatedFixture != nil || file != URL.applicationSupportDirectory.appending(path: "folio/ledger.sqlite")
             {
-                service = MailboxService(binding: binding, factory: { _ in try MailboxService.exampleStream() })
+                service = MailboxService(
+                    binding: binding, factory: simulatedMailbox ?? { _ in try MailboxService.exampleStream() })
             } else {
                 service = MailboxService(binding: binding)
             }
@@ -66,6 +69,7 @@ final class LedgerSession {
     }
 
     private func closeMailbox() {
+        mailSync.clear()
         if let mail { Task { try? await mail.invalidate() } }
         mail = nil
     }
@@ -323,6 +327,7 @@ final class LedgerSession {
         if workspace == nil {
             workspace = try? AgentWorkspace.current(beside: file, existing: data.imports.batches)
             reconciliation = workspace.map(ReconciliationSchedule.load) ?? .init()
+            if let workspace { mailSync.restore(workspace, in: self) }
         }
         state = .ready(data)
     }
@@ -433,6 +438,7 @@ final class LedgerSession {
         models.clear(forgetSettings: true)
         agent.clear()
         let previousMail = mail ?? workspace.map { MailboxService(binding: $0.binding) }
+        mailSync.clear(retire: self === LedgerSession.live)
         mail = nil
         try AgentWorkspace.invalidate(beside: file)
         workspace = nil
@@ -487,6 +493,7 @@ final class LedgerSession {
     private func showFailure(_ error: Error) {
         shortcut = nil
         closeMailbox()
+        workspace = nil
         finances.clear()
         invalidateRules()
         models.clear(forgetSettings: true)

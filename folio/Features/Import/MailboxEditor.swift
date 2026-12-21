@@ -3,6 +3,7 @@ import SwiftUI
 struct MailboxEditor: View {
     let service: MailboxService
     let original: MailboxAccount?
+    @Environment(LedgerSession.self) private var ledger
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
     @State private var provider: MailboxProvider
@@ -77,7 +78,10 @@ struct MailboxEditor: View {
                 } header: {
                     Text("收件箱筛选")
                 } footer: {
-                    Text("近 30 天，最多核对最新 20 封的邮件头。授权码可能允许访问整个邮箱，建议使用独立账单邮箱。")
+                    Text("手动查找可留空发件人。开启自动同步需要填写完整发件人地址。授权码可能允许访问整个邮箱，建议使用独立账单邮箱。")
+                    if original != nil {
+                        Text("保存修改后，旧的同步授权和待处理邮件记录将移除。请重新开启同步并核对自动入账权限。")
+                    }
                 }
                 Section {
                     Label("凭据保存在本机钥匙串", systemImage: "lock.shield")
@@ -141,6 +145,7 @@ struct MailboxEditor: View {
             let draft = try account()
             let password = secret
             secret = ""
+            ledger.mailSync.cancel()
             verifying = Task {
                 defer { verifying = nil }
                 do {

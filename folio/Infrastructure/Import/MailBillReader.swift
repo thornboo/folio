@@ -107,7 +107,7 @@ enum MailBillReader {
             switch format {
             case "csv", "tsv", "xlsx":
                 let document = try StatementReader.decode(data, format: format)
-                parts.append(.init(origin: title, documents: [document]))
+                parts.append(.init(origin: title, documents: [document], statementFile: true))
             case "pdf":
                 parts.append(try pdf(data, origin: title))
             default:

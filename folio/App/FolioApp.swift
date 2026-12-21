@@ -2,6 +2,7 @@ import SwiftUI
 
 @main
 struct FolioApp: App {
+    @UIApplicationDelegateAdaptor(MailRefreshDelegate.self) private var mailDelegate
     @State private var session = LedgerSession.live
     @State private var restored = false
     @AppStorage("appearanceMode") private var appearanceRaw = AppAppearance.system.rawValue
@@ -64,6 +65,7 @@ struct FolioApp: App {
                 if phase == .active {
                     Task { await session.load() }
                 } else {
+                    session.mailSync.cancel()
                     if phase == .background { session.inbox.clear() }
                     session.finances.clear()
                     session.invalidateRules()

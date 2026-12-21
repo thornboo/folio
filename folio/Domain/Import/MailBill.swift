@@ -16,12 +16,19 @@ struct MailBill: Sendable {
         var notice: String?
         // Retain a locked PDF only for this preview. No raw envelope, headers or password.
         var lockedPDF: Data?
+        // Only structured file exports can use a file posting rule.
+        var statementFile = false
     }
 
     let parts: [Part]
     var documents: [StatementDocument] { parts.flatMap(\.documents) }
     var hasDetails: Bool { documents.contains { !$0.lines.isEmpty } }
     var needsAttention: Bool { parts.contains { $0.notice != nil || $0.lockedPDF != nil } }
+
+    var canPostFiles: Bool {
+        hasDetails && !needsAttention && parts.allSatisfy { $0.documents.isEmpty || $0.statementFile }
+            && documents.allSatisfy { !$0.lines.isEmpty && !$0.requiresManualReview }
+    }
 
     init(parts: [Part]) throws {
         guard !parts.isEmpty else { throw MailBillError.noBill }

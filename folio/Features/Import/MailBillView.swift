@@ -5,6 +5,7 @@ struct MailBillView: View {
     private struct Preview {
         let bill: MailBill
         let sample: Bool
+        var item: MailQueueItem?
     }
 
     @Environment(\.scenePhase) private var phase
@@ -14,11 +15,21 @@ struct MailBillView: View {
     @State private var mailbox = false
     @State private var reading: Task<Void, Never>?
     @State private var issue: String?
-    let review: ([StatementDocument]) -> Void
+    @State private var removing: MailQueueItem?
+    @State private var labels = [UUID: String]()
+    let review: ([StatementDocument], MailQueueItem?) -> Void
 
     var body: some View {
         List {
             if let preview {
+                if let item = preview.item {
+                    Section {
+                        Label("已从邮箱读取", systemImage: "envelope.open")
+                        Button("标为已处理") { removing = item }
+                    } footer: {
+                        Text("仅从本机待处理列表移除。查看摘要无需入账，核对完整明细后会自动移除。")
+                    }
+                }
                 if preview.sample {
                     Section {
                         VStack(alignment: .leading, spacing: 6) {
@@ -37,7 +48,10 @@ struct MailBillView: View {
                 if !preview.sample && preview.bill.hasDetails {
                     Section {
                         Button(preview.bill.needsAttention ? "只核对已识别的明细" : "继续核对明细") {
-                            review(preview.bill.documents)
+                            let partial =
+                                preview.bill.needsAttention
+                                || preview.bill.documents.contains(where: \.requiresManualReview)
+                            review(preview.bill.documents, partial ? nil : preview.item)
                         }
                         .font(.headline).accessibilityIdentifier("mail.review")
                     } footer: {
@@ -45,6 +59,8 @@ struct MailBillView: View {
                     }
                 }
             } else if reading == nil {
+                if let error = ledger.mailSync.warning { Text(error).foregroundStyle(FolioTheme.danger) }
+                if !ledger.mailSync.pending.isEmpty { inbox }
                 Section {
                     Button {
                         mailbox = true
@@ -52,7 +68,7 @@ struct MailBillView: View {
                         Label("从邮箱查找", systemImage: "tray.full")
                     }.accessibilityIdentifier("mail.mailbox")
                 } footer: {
-                    Text("连接 QQ 邮箱、163 邮箱或自定义 IMAP，也可先试用模拟邮箱。")
+                    Text("适合银行月结单和主动申请发送到邮箱的账单。支付 App 内的流水可直接导出并分享到 folio。")
                 }
                 Section {
                     Button(action: choose) {
@@ -93,6 +109,21 @@ struct MailBillView: View {
         .scrollContentBackground(.hidden)
         .folioCanvasBackground()
         .privacySensitive()
+        .confirmationDialog(
+            "从待处理邮件中移除？",
+            isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
+            titleVisibility: .visible, presenting: removing
+        ) { item in
+            Button("移除待办", role: .destructive) {
+                do {
+                    try ledger.mailSync.dismiss(item, in: ledger)
+                    reset()
+                } catch { issue = MailboxError.message(error) }
+            }
+            Button("取消", role: .cancel) {}
+        } message: { _ in
+            Text("不会删除原邮件或修改账本。以后仍可手动查找。")
+        }
         .sheet(isPresented: $mailbox) {
             AmountVisibilityGate {
                 MailboxView { bill, sample in
@@ -111,6 +142,53 @@ struct MailBillView: View {
         }
         .onChange(of: phase) { if phase == .background { reset() } }
         .onDisappear(perform: reset)
+    }
+
+    private var inbox: some View {
+        Section {
+            ForEach(ledger.mailSync.pending) { item in
+                HStack(spacing: 10) {
+                    Button {
+                        run(sample: false, item: item) {
+                            let service = try ledger.mailboxService()
+                            let delivery = try await service.resolve(item)
+                            guard phase == .active, ledger.modelBinding == service.binding,
+                                ledger.mailSync.pending.contains(item)
+                            else { throw MailSyncError.stale }
+                            return delivery.bill
+                        }
+                    } label: {
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text(item.reason.title).font(.headline)
+                            if let details = item.details { Text(details).font(.caption).foregroundStyle(.secondary) }
+                            let account = labels[item.accountID] ?? "账单邮箱"
+                            let date = item.mailDate ?? Date(timeIntervalSince1970: TimeInterval(item.received))
+                            let when = date.formatted(date: .abbreviated, time: .shortened)
+                            Text(item.mailDate == nil ? "\(account) · 发现于 \(when)" : "\(account) · \(when)")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                        .disabled(item.reason == .tooLarge || item.reason == .changed || ledger.mailSync.running)
+                        .accessibilityIdentifier("mail.pending.\(item.uid)")
+                    Button {
+                        removing = item
+                    } label: {
+                        Image(systemName: "minus.circle").frame(minWidth: 44, minHeight: 44)
+                    }.buttonStyle(.borderless).accessibilityLabel("移除待办")
+                }
+            }
+        } header: {
+            HStack {
+                Text("待处理邮件 · \(ledger.mailSync.pending.count) 封")
+                if ledger.mailSync.running { ProgressView().controlSize(.small) }
+            }
+        } footer: {
+            Text("点选后从原邮箱重新读取，核对时会再次查重。无法打开时可直接导入原附件。")
+        }
+        .task(id: ledger.mailSync.pending.map(\.accountID)) {
+            guard let accounts = try? await ledger.mailboxService().accounts(), !Task.isCancelled else { return }
+            labels = Dictionary(uniqueKeysWithValues: accounts.map { ($0.id, $0.maskedLogin) })
+        }
     }
 
     private func details(_ part: MailBill.Part, at index: Int, in preview: Preview) -> some View {
@@ -136,7 +214,7 @@ struct MailBillView: View {
             }
             if part.lockedPDF != nil {
                 MailPDFPassword { password in
-                    run(sample: preview.sample) {
+                    run(sample: preview.sample, item: preview.item) {
                         try await MailBillReader.unlock(preview.bill, at: index, password: password)
                     }
                 }
@@ -171,14 +249,16 @@ struct MailBillView: View {
         run(sample: sample) { try await MailBillReader.read(url) }
     }
 
-    private func run(sample: Bool, operation: @escaping @MainActor () async throws -> MailBill) {
+    private func run(
+        sample: Bool, item: MailQueueItem? = nil, operation: @escaping @MainActor () async throws -> MailBill
+    ) {
         guard reading == nil else { return }
         issue = nil
         reading = Task {
             do {
                 let bill = try await operation()
                 guard !Task.isCancelled else { return }
-                preview = Preview(bill: bill, sample: sample)
+                preview = Preview(bill: bill, sample: sample, item: item)
             } catch {
                 guard !Task.isCancelled else { return }
                 issue = (error as? LocalizedError)?.errorDescription ?? ImportError.access.errorDescription

@@ -113,13 +113,13 @@ enum StandingDelivery: Sendable {
     }
 }
 
-private struct StandingPlan {
+struct StandingPlan {
     let preview: ImportPreview
     let applied: [Int: StandingRule]
 
     init(
         _ db: Database, preview: ImportPreview, rules: [StandingRule], received: Int64,
-        grant: RulePermit.ImportGrant, usage: inout PostingHistory
+        grant: RulePermit.ImportGrant, usage: inout PostingHistory, authorizedAfter: Int64 = 0
     ) throws {
         let document = preview.document
         let planner = try ImportQueries.planner(db, document: document)
@@ -158,7 +158,7 @@ private struct StandingPlan {
                 options.reviewReasons[item.id] = .candidate
             } else if matching.count != 1 || line.method == "未注明方式" {
                 options.reviewReasons[item.id] = .postingScope
-            } else if line.seconds <= matching[0].granted || line.seconds > received {
+            } else if line.seconds <= max(matching[0].granted, authorizedAfter) || line.seconds > received {
                 options.reviewReasons[item.id] = .postingDate
             } else if !familiar.shops(document.source, account).contains(line.merchant) {
                 options.reviewReasons[item.id] = .postingMerchant

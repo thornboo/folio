@@ -204,7 +204,7 @@ struct PostingRuleEditor: View {
             单笔 \(Yuan.format(value.singleFen))，每日 \(Yuan.format(value.dailyFen))
             每月 \(Yuan.format(value.monthlyFen))，\(term)
 
-            只处理启用后发生、并由你分享到 folio 的支出。新商户、超额和异常交易仍需确认。
+            只处理启用后发生的支出。分享和另行授权的快捷指令、邮箱附件共用适用的规则与限额。新商户、超额和异常交易仍需确认。
             """
     }
 

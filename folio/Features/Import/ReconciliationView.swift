@@ -6,6 +6,7 @@ struct ReconciliationView: View {
         let documents: [StatementDocument]
         let files: [ShareFile]
         var fromMail = false
+        var mailItem: MailQueueItem?
     }
 
     private struct Request: Equatable {
@@ -33,6 +34,10 @@ struct ReconciliationView: View {
     @State private var issue: String?
     @State private var retry = 0
     @State private var initialized = false
+
+    init(openMail: Bool = false) {
+        _mail = State(initialValue: openMail)
+    }
 
     private var snapshot: LedgerSnapshot? {
         if case .ready(let value) = ledger.state { return value }
@@ -65,7 +70,7 @@ struct ReconciliationView: View {
                         Section {
                             Label("邮件明细 · 等待确认", systemImage: "envelope")
                         } footer: {
-                            Text("已排除还款摘要。请核对来源、金额和账户，邮件不会自动入账或完成本期对账。")
+                            Text("已排除还款摘要。请核对来源、金额和账户。本次需确认后导入，不会自动完成本期对账。")
                         }
                     } else {
                         periodPicker
@@ -96,10 +101,10 @@ struct ReconciliationView: View {
             .navigationTitle(finished == nil ? "批量对账" : "对账结果")
             .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(isPresented: $mail) {
-                MailBillView { documents in
+                MailBillView { documents, item in
                     choices = ReconciliationChoices()
                     issue = nil
-                    selection = Selection(documents: documents, files: [], fromMail: true)
+                    selection = Selection(documents: documents, files: [], fromMail: true, mailItem: item)
                     mail = false
                 }
             }
@@ -222,7 +227,7 @@ struct ReconciliationView: View {
                     Label("邮件账单", systemImage: "envelope")
                 }.accessibilityIdentifier("reconciliation.mail")
             } footer: {
-                Text("从本地 .eml 文件提取正文和附件，或试用虚构邮件。")
+                Text("用银行月结单或申请导出的邮件补漏。可选择 .eml 文件、设置邮箱同步或试用虚构邮件。")
             }
         }
         if !incoming.isEmpty && reading == nil {
@@ -375,6 +380,11 @@ struct ReconciliationView: View {
             do {
                 if shown.importCount > 0 { try await ledger.commitReconciliation(shown) }
                 finished = shown
+                if let item = selection.mailItem {
+                    do { try ledger.mailSync.dismiss(item, in: ledger) } catch {
+                        issue = "对账已完成。待处理邮件未移除，请返回邮箱核对，无需再次入账。"
+                    }
+                }
                 await ledger.inbox.remove(shown.removableFiles(selection.files))
             } catch {
                 issue = "账本已变化或暂时无法保存，请重新核对。"
