@@ -24,7 +24,7 @@ extension LedgerStore {
             savings: savings,
             plan: try PlanningQueries.plan(db, today: today, cash: cash, accounts: accounts, entries: entries),
             expenseCategories: try ManualJournal.expenseCategories(db),
-            balanceChecks: try BalanceQueries.checks(db))
+            balanceChecks: try BalanceQueries.checks(db), fundItems: try FundQueries.items(db))
     }
 
     /// The payment form and the write transaction must agree on funds held by this account.
@@ -96,6 +96,9 @@ enum ManualJournal {
     static func entries(_ db: Database, id: String? = nil) throws -> [LedgerEntry] {
         var sql = """
             SELECT t.id, t.kind, t.business_day, t.occurred_at, t.memo, t.channel,
+                   (EXISTS(SELECT 1 FROM fund_events e WHERE e.transaction_id=t.id)
+                    OR t.id IN (SELECT expense_id FROM v_fund_progress WHERE kind='refund' AND is_open=1))
+                    AS fund_linked,
                    -credit.amount_minor AS amount, src.id AS account_id, src.name AS account_name,
                    dst.id AS destination_id, dst.name AS destination_name,
                    \(categoryPath) AS category, undo.occurred_at AS reversed_at, item.statement_id,
@@ -170,7 +173,8 @@ enum ManualJournal {
                 historical: row["historical"] ?? false,
                 linkedWish: (row["wish_id"] as String?).map { .init(id: $0, name: row["wish_name"]) },
                 savingsLinkedFen: row["savings_linked"],
-                classification: kind == .expense || kind == .income ? classification : nil)
+                classification: kind == .expense || kind == .income ? classification : nil,
+                fundLinked: row["fund_linked"])
         }
     }
 }

@@ -183,6 +183,11 @@ extension ImportPreview {
 final class ImportPostings {
     private var cards: [String: CreditAccount]?
     private var used: [String: Int64] = [:]
+
+    func resetCredit() {
+        cards = nil
+        used.removeAll()
+    }
     private var days: Set<String> = []
 
     private init() {}

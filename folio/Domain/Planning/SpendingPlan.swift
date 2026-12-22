@@ -24,6 +24,8 @@ struct SpendingPlan: Sendable {
         var installments: [Installment]
         /// Already reserved for this debt, including any converted wish savings.
         var earmarkedFen: Int64 = 0
+        /// A confirmed charge awaiting settlement affects the forecast before it becomes posted principal.
+        var awaitingSettlement = false
     }
 
     struct Projection: Sendable {
@@ -64,7 +66,7 @@ struct SpendingPlan: Sendable {
             guard !debt.id.isEmpty else { throw Failure.invalidSchedule }
             guard seen.insert(debt.id).inserted else { throw Failure.duplicateDebt }
             let coverage = try debt.coverage()
-            principal = try sumFen(principal, coverage.principal)
+            if !debt.awaitingSettlement { principal = try sumFen(principal, coverage.principal) }
             due = try sumFen(due, coverage.due)
             extra = try sumFen(extra, coverage.extra)
         }

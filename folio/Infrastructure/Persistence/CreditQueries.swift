@@ -2,15 +2,34 @@ import GRDB
 
 /// Keep account, schedule, return history and statement totals in the same transaction.
 enum CreditQueries {
+    /// One row per active hold, including older holds without a fund item.
+    /// A preauthorization starts its repayment cycle only when the issuer confirms the charge.
+    static let activeHoldsSQL = """
+        SELECT h.id, h.account_id, h.amount_minor, h.started_at,
+               coalesce((SELECT max(e.business_day) FROM fund_events e
+                         WHERE e.item_id=h.id AND e.action='processing'),
+                        CASE WHEN f.kind='expense' THEN f.business_day END) AS charge_day
+        FROM holds h JOIN credit_profiles p ON p.account_id=h.account_id
+        LEFT JOIN fund_items f ON f.id=h.id
+        WHERE h.ended_at IS NULL
+        """
+
     static func accounts(_ db: Database) throws -> [CreditAccount] {
         let profiles = try Row.fetchAll(
             db,
             sql: """
+                WITH active AS (\(activeHoldsSQL)), held AS (
+                    SELECT account_id, sum(amount_minor) AS total,
+                           sum(amount_minor) FILTER (WHERE charge_day IS NOT NULL) AS pending
+                    FROM active GROUP BY account_id
+                )
                 SELECT a.id, a.kind, a.name, a.known_from, a.opening_through, p.credit_limit_minor, p.statement_day,
-                       p.payment_day, p.pay_from_id, b.balance_minor, b.difference_minor
+                       p.payment_day, p.pay_from_id, b.balance_minor, b.difference_minor,
+                       coalesce(h.total,0) AS held, coalesce(h.pending,0) AS pending_expense
                 FROM accounts a
                 LEFT JOIN credit_profiles p ON p.account_id = a.id
                 JOIN v_debt_coverage b ON b.account_id = a.id
+                LEFT JOIN held h ON h.account_id=a.id
                 WHERE a.kind IN ('credit_card', 'pay_later') AND a.archived_at IS NULL
                 ORDER BY a.rowid
                 """)
@@ -122,7 +141,8 @@ enum CreditQueries {
                 statementDay: close, paymentDay: pay, payFromID: row["pay_from_id"],
                 outstandingFen: owed, unbilledFen: unbilled, unbilled: items, statements: bills,
                 openingThrough: row["opening_through"], creditBalanceFen: max(0, -balance),
-                history: histories[id] ?? CreditHistory())
+                history: histories[id] ?? CreditHistory(), heldFen: row["held"],
+                pendingExpenseFen: row["pending_expense"])
         }
     }
 

@@ -59,16 +59,28 @@ struct CreditAccount: Identifiable, Sendable, AccountOpening {
     /// Refunded value still held by this issuer, unavailable to other accounts.
     var creditBalanceFen: Int64 = 0
     var history = CreditHistory()
+    /// All active holds consume capacity. Only confirmed charges also claim the card's surplus.
+    var heldFen: Int64 = 0
+    var pendingExpenseFen: Int64 = 0
 
     var terms: CreditTerms {
         CreditTerms(limitFen: limitFen, statementDay: statementDay, paymentDay: paymentDay, payFromID: payFromID)
     }
 
     var billedFen: Int64 { outstandingFen - unbilledFen }
-    var availableFen: Int64? { limitFen.map { max(0, $0 - outstandingFen) } }
-    var purchaseCapacityFen: Int64? {
-        availableFen.map { min($0, Int64.max - creditBalanceFen) + creditBalanceFen }
+    var availableFen: Int64? { limitFen.map { max(0, max(0, $0 - outstandingFen) - heldFen) } }
+    var availableCreditBalanceFen: Int64 { max(0, creditBalanceFen - pendingExpenseFen) }
+    var purchaseCapacityFen: Int64? { purchaseCapacity(releasing: 0) }
+
+    /// Settlement replaces its own hold. Subtract other holds before clamping,
+    /// since a hold can also encumber surplus above the issuer's credit limit.
+    func purchaseCapacity(releasing amount: Int64) -> Int64? {
+        guard let limitFen else { return nil }
+        let remainingHolds = heldFen - min(heldFen, max(0, amount))
+        let room = max(0, limitFen - outstandingFen) - remainingHolds
+        return max(0, min(room, Int64.max - creditBalanceFen) + creditBalanceFen)
     }
+
     var overLimitFen: Int64 { max(0, outstandingFen - (limitFen ?? outstandingFen)) }
     var nextUnpaid: CreditStatement? {
         statements.filter { !$0.isPaid }.min { $0.dueOn < $1.dueOn }

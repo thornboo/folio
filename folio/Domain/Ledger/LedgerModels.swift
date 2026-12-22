@@ -103,6 +103,7 @@ struct LedgerEntry: Identifiable, Sendable {
     var linkedWish: WishLink?
     var savingsLinkedFen: Int64 = 0
     var classification: LedgerClassification?
+    var fundLinked = false
 
     var unassignedTransferFen: Int64 {
         kind == .transfer && !isReversed && !historical ? max(0, amountFen - savingsLinkedFen) : 0
@@ -128,6 +129,7 @@ struct LedgerEntry: Identifiable, Sendable {
             && linkedBill == nil
             && linkedWish == nil
             && savingsLinkedFen == 0
+            && !fundLinked
             && sources.isEmpty
     }
 
@@ -151,6 +153,11 @@ struct LedgerSnapshot: Sendable {
     let plan: CashPlan
     var expenseCategories: [LedgerCategory] = []
     var balanceChecks: [BalanceCheck] = []
+    var fundItems: [FundItem] = []
+
+    var paidDepositFen: Int64? {
+        try? fundItems.filter { $0.kind == .deposit && $0.isOpen }.reduce(0) { try sumFen($0, $1.amountFen) }
+    }
 
     var isEmpty: Bool { accounts.isEmpty && creditAccounts.isEmpty }
 
@@ -160,9 +167,10 @@ struct LedgerSnapshot: Sendable {
 
     /// Card credit is an asset, but is not cash available to pay another card.
     var netFundsFen: Int64? {
-        guard let cashFen, let creditDebtFen, let cardCreditFen else { return nil }
+        guard let cashFen, let creditDebtFen, let cardCreditFen, let paidDepositFen else { return nil }
         let (net, overflow) = cashFen.addingReportingOverflow(cardCreditFen - creditDebtFen)
-        return overflow ? nil : net
+        let (total, excess) = net.addingReportingOverflow(paidDepositFen)
+        return overflow || excess ? nil : total
     }
 
     /// Only estimates depend on a valid planning schedule. Confirmed statements

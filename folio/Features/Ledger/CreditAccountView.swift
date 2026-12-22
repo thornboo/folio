@@ -57,6 +57,12 @@ struct CreditAccountView: View {
                 Text("仅抵扣本账户消费，不计入可用现金。")
                     .font(FolioFont.caption).foregroundStyle(FolioTheme.secondaryText)
             }
+            if !hidden && card.heldFen > 0 {
+                PlanValueLine("冻结及待结算", amount: Yuan.format(card.heldFen))
+                    .accessibilityIdentifier("credit.held")
+                Text("这部分金额已占用额度，尚未计入总欠款。")
+                    .font(FolioFont.caption).foregroundStyle(FolioTheme.secondaryText)
+            }
             if !hidden, let limit = card.limitFen, let available = card.availableFen {
                 creditLimit(limit, available: available)
             }
@@ -100,7 +106,7 @@ struct CreditAccountView: View {
     private func creditLimit(_ limit: Int64, available: Int64) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             if limit > 0 {
-                let ratio = Double(card.outstandingFen) / Double(limit)
+                let ratio = Double(limit - available) / Double(limit)
                 FolioProgressBar(
                     fraction: ratio, tint: ratio > 0.85 ? FolioTheme.warning : FolioTheme.accent, height: 6)
             }
@@ -157,6 +163,8 @@ struct CreditAccountView: View {
                     LabeledContent("还款日", value: "每月 \(card.paymentDay) 日")
                     FolioDivider(inset: 0)
                     LabeledContent("默认还款账户", value: snapshot.accounts.first { $0.id == card.payFromID }?.name ?? "每次选择")
+                    FolioDivider(inset: 0)
+                    FundCenterLink(snapshot: snapshot, hidden: hidden, accountID: card.id)
                     FolioDivider(inset: 0)
                     NavigationLink(value: LedgerDestination.history(.account(card.id))) {
                         HStack {

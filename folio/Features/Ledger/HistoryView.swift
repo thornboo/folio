@@ -145,6 +145,7 @@ struct HistoryView: View {
                         .font(FolioFont.caption).foregroundStyle(FolioTheme.secondaryText)
                 }
             }
+            FundCenterLink(snapshot: snapshot, hidden: hidden, accountID: account.id)
             if let onRecord {
                 Button(action: onRecord) {
                     Label("记一笔", systemImage: "plus")
@@ -312,6 +313,7 @@ struct EntryDetail: View {
         !hidden && entry.kind == .expense && !entry.isReversed && !entry.historical
             && entry.refundedFen < entry.amountFen && entry.occurredAt <= Date()
             && snapshot.creditAccounts.contains { $0.id == entry.draft.accountID && $0.kind.isCredit }
+            && !snapshot.fundItems.contains { $0.expenseID == entry.id && $0.isOpen }
     }
 
     private var accountLabel: String {
@@ -474,6 +476,10 @@ struct EntryDetail: View {
                                     }
                             }
                         }
+                    }
+
+                    if !hidden && entry.kind == .expense && !entry.isReversed && !entry.historical {
+                        FundRefundSection(snapshot: snapshot, purchase: entry)
                     }
 
                     if canRefund {

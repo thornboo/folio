@@ -40,7 +40,7 @@ struct WalletTabView: View {
         .alert("净资金怎么算", isPresented: $showingCalculation) {
             Button("知道了", role: .cancel) {}
         } message: {
-            Text("净资金 = 可用现金 + 信用账户溢缴款 − 信用欠款。可用现金已扣除冻结款，包含储蓄和心愿预留。溢缴款只抵扣同一信用账户的消费，不计入可用现金。")
+            Text("净资金 = 可用现金 + 待退押金 + 信用账户溢缴款 − 信用欠款。可用现金已扣除冻结款，包含储蓄和心愿预留。押金退回后才可使用，溢缴款只抵扣同一信用账户的消费。")
         }
     }
 
@@ -69,22 +69,28 @@ struct WalletTabView: View {
 
     private var reconciliation: some View {
         let count = snapshot.balanceChecks.count { $0.needsReview }
-        return Button {
-            push(.balances)
-        } label: {
-            FolioCard {
-                FolioLedgerLine(symbol: "checkmark.circle", tint: FolioTheme.accent, disclosure: true) {
-                    Text("余额核对").font(FolioFont.headline)
-                    Text("查找差额 · 查看调整记录").font(FolioFont.caption).foregroundStyle(FolioTheme.secondaryText)
-                } value: {
-                    if !hidden && count > 0 {
-                        Text("\(count) 个待核对").font(FolioFont.detail).foregroundStyle(FolioTheme.warning)
+        return FolioCard(padding: 0) {
+            VStack(spacing: 0) {
+                Button {
+                    push(.balances)
+                } label: {
+                    FolioLedgerLine(symbol: "checkmark.circle", tint: FolioTheme.accent, disclosure: true) {
+                        Text("余额核对").font(FolioFont.headline)
+                        Text("查找差额 · 查看调整记录").font(FolioFont.caption).foregroundStyle(FolioTheme.secondaryText)
+                    } value: {
+                        if !hidden && count > 0 {
+                            Text("\(count) 个待核对").font(FolioFont.detail).foregroundStyle(FolioTheme.warning)
+                        }
                     }
                 }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("wallet.balance")
+                FolioDivider()
+                FundCenterLink(snapshot: snapshot, hidden: hidden)
             }
+            .padding(.horizontal, FolioLayout.cardInset)
+            .padding(.vertical, 4)
         }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("wallet.balance")
     }
 
     private func toolIcon(_ symbol: String) -> some View {
@@ -114,6 +120,10 @@ struct WalletTabView: View {
                 rightValue: shown(snapshot.creditDebtFen), rightID: "wallet.debt")
             if !hidden, let credit = snapshot.cardCreditFen, credit > 0 {
                 PlanValueLine("信用账户溢缴款", amount: Yuan.format(credit))
+            }
+            if !hidden, let deposit = snapshot.paidDepositFen, deposit > 0 {
+                PlanValueLine("待退押金", amount: Yuan.format(deposit))
+                    .accessibilityIdentifier("wallet.deposit")
             }
             if !hidden, let payment = snapshot.nextCreditPayment {
                 FolioDivider(inset: 0)
@@ -280,6 +290,8 @@ struct WalletTabView: View {
                         if card.unbilledFen > 0 {
                             Text("未出账 \(Yuan.format(card.unbilledFen))")
                         }
+                    } else if card.heldFen > 0 {
+                        Text("冻结及待结算 \(Yuan.format(card.heldFen))")
                     } else if card.creditBalanceFen > 0 {
                         Text("溢缴款 \(Yuan.format(card.creditBalanceFen))")
                     } else if card.unbilledFen > 0 {

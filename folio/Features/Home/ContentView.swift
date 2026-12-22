@@ -20,6 +20,7 @@ enum LedgerDestination: Hashable {
     case history(HistoryScope)
     case balances
     case balance(String)
+    case funds(String?)
     case credit(String)
     case statement(String, String)
 }
@@ -376,6 +377,10 @@ struct ContentView: View {
             }
         case .balances:
             AmountVisibilityGate { BalanceCenter(snapshot: snapshot) }
+        case .funds(let accountID):
+            AmountVisibilityGate {
+                FundCenter(snapshot: snapshot, accountID: accountID) { route = .detail($0) }
+            }
         case .balance(let id):
             if let account = snapshot.balanceAccounts.first(where: { $0.id == id }) {
                 AmountVisibilityGate {

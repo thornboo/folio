@@ -37,8 +37,60 @@ enum BackupValidation {
             if version >= 7 { try checkAgentReceipts(db, version: version) }
             if version >= 8 { try checkAgentRules(db) }
             if version >= 11 { try checkReconciliation(db) }
+            if version >= 12 { try checkFunds(db) }
             return version
         }
+    }
+
+    private static func checkFunds(_ db: Database) throws {
+        // A structurally valid SQLite file can still be missing a hold or a deposit leg.
+        // Recalculate from posted journals, including reversals, before accepting it.
+        let invalid = try Row.fetchOne(
+            db,
+            sql: """
+                WITH deposits AS (
+                    SELECT id, account_id, -amount_minor AS delta, 0 AS reversed
+                    FROM fund_items WHERE kind='deposit'
+                    UNION ALL
+                    SELECT e.id, f.account_id, f.amount_minor, e.reversed FROM v_fund_events e
+                    JOIN fund_items f ON f.id=e.item_id WHERE f.kind='deposit'
+                )
+                SELECT 1 FROM v_fund_progress f LEFT JOIN holds h ON h.id=f.id
+                WHERE f.settled_minor>f.amount_minor OR f.started_at NOT BETWEEN -62135596800 AND 253402300799
+                  OR ((f.kind IN ('hold','preauthorization','expense'))<>(h.id IS NOT NULL))
+                  OR (h.id IS NOT NULL AND (h.account_id<>f.account_id OR h.amount_minor<>f.amount_minor
+                      OR h.started_at<>f.started_at OR (h.ended_at IS NULL)<>f.is_open
+                      OR h.settled_by IS NOT f.settled_by))
+                UNION ALL
+                SELECT 1 FROM v_fund_progress WHERE kind='refund' AND is_open=1
+                    GROUP BY expense_id HAVING count(*)>1
+                UNION ALL
+                SELECT 1 FROM v_fund_progress f WHERE f.kind='refund' AND NOT EXISTS (
+                    SELECT 1 FROM transactions t JOIN postings p ON p.transaction_id=t.id
+                    WHERE t.id=f.expense_id AND t.kind='expense' AND t.business_day<=f.business_day
+                    AND p.account_id=f.account_id AND p.amount_minor<=-f.amount_minor
+                    AND (f.is_open=0 OR NOT EXISTS (SELECT 1 FROM transactions r
+                        WHERE r.kind='reversal' AND r.related_id=t.id)))
+                UNION ALL
+                SELECT 1 FROM fund_events e JOIN fund_items f ON f.id=e.item_id
+                WHERE e.business_day<f.business_day OR e.occurred_at NOT BETWEEN -62135596800 AND 253402300799
+                    OR (e.action='settled' AND NOT EXISTS (
+                        SELECT 1 FROM transactions t JOIN postings p ON p.transaction_id=t.id
+                        WHERE t.id=e.transaction_id AND p.account_id=f.account_id
+                        AND t.kind=CASE WHEN f.kind IN ('income','refund') THEN f.kind ELSE 'expense' END
+                        AND p.amount_minor=CASE WHEN t.kind='expense' THEN -e.amount_minor ELSE e.amount_minor END
+                        AND (f.kind<>'refund' OR t.related_id=f.expense_id)))
+                UNION ALL
+                SELECT 1 FROM deposits d WHERE NOT EXISTS (
+                    SELECT 1 FROM transactions t JOIN operations o ON o.id=t.operation_id
+                    JOIN postings p ON p.transaction_id=t.id JOIN postings s ON s.transaction_id=t.id
+                    WHERE t.id=d.id AND t.kind='transfer' AND o.action='reconcile'
+                    AND p.account_id=d.account_id AND p.amount_minor=d.delta
+                    AND s.account_id='system.suspense' AND s.amount_minor=-d.delta
+                    AND d.reversed=EXISTS (SELECT 1 FROM transactions r WHERE r.kind='reversal' AND r.related_id=t.id))
+                LIMIT 1
+                """)
+        guard invalid == nil else { throw BackupError.invalid }
     }
 
     private static func checkReconciliation(_ db: Database) throws {

@@ -44,7 +44,7 @@ extension PlanningQueries {
         }
     }
 
-    /// Only remaining installments affect cash. Statements group them for display.
+    /// Group outstanding installments and confirmed pending charges by their actual or estimated due date.
     private static func obligations(_ db: Database, window: PlanningWindow, protectCredit: Bool) throws
         -> (debts: [SpendingPlan.Debt], payments: [CreditDue])
     {
@@ -114,6 +114,58 @@ extension PlanningQueries {
             dueItem.amountFen = try sumFen(dueItem.amountFen, amount)
             grouped[key] = dueItem
         }
+        try appendPendingCharges(db, window: window, protectCredit: protectCredit, debts: &debts, grouped: &grouped)
         return (debts, grouped.values.sorted { ($0.dueOn, $0.name, $0.id) < ($1.dueOn, $1.name, $1.id) })
+    }
+
+    private static func appendPendingCharges(
+        _ db: Database, window: PlanningWindow, protectCredit: Bool,
+        debts: inout [SpendingPlan.Debt], grouped: inout [String: CreditDue]
+    ) throws {
+        let charges = try Row.fetchAll(
+            db,
+            sql: """
+                WITH active AS (\(CreditQueries.activeHoldsSQL))
+                SELECT h.*, a.name, p.statement_day, p.payment_day, p.pay_from_id, b.balance_minor,
+                       (SELECT max(closes_on) FROM credit_statements WHERE account_id=h.account_id) AS last_close
+                FROM active h JOIN accounts a ON a.id=h.account_id
+                JOIN credit_profiles p ON p.account_id=h.account_id
+                JOIN v_account_balances b ON b.account_id=h.account_id
+                WHERE h.charge_day IS NOT NULL AND a.archived_at IS NULL
+                ORDER BY h.account_id, h.charge_day, h.started_at, h.id
+                """)
+        // Allocate each card's remaining surplus once, oldest pending charge first.
+        var surplus: [String: Int64] = [:]
+        for row in charges {
+            let card: String = row["account_id"]
+            let amount: Int64 = row["amount_minor"]
+            guard let balance: Int64 = row["balance_minor"], balance != .min else {
+                throw PlanningError.inconsistentDebt
+            }
+            let available = surplus[card] ?? max(0, -balance)
+            let offset = min(available, amount)
+            surplus[card] = available - offset
+            let principal = amount - offset
+            guard principal > 0 else { continue }
+            guard
+                let close = CreditCycle.closingDay(
+                    for: row["charge_day"], statementDay: row["statement_day"], after: row["last_close"]),
+                let due = CreditCycle.dueDay(for: close, paymentDay: row["payment_day"])
+            else { throw PlanningError.missingSchedule }
+            let id: String = row["id"]
+            debts.append(
+                .init(
+                    id: "pending.\(id)", policy: protectCredit ? .fullPrincipal : .currentPeriod,
+                    installments: [.init(sequence: 1, dueInWindow: window.includes(due), principalFen: principal)],
+                    awaitingSettlement: true))
+            let key = "\(card).\(due)"
+            var payment =
+                grouped[key]
+                ?? CreditDue(
+                    id: key, name: row["name"], dueOn: due, payerID: row["pay_from_id"], amountFen: 0,
+                    estimated: true, creditID: card, statementID: nil)
+            payment.amountFen = try sumFen(payment.amountFen, principal)
+            grouped[key] = payment
+        }
     }
 }

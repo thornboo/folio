@@ -120,7 +120,7 @@ struct CashPlan: Sendable {
         simulation.wishesFen -= applyingWishFen
         var due: String?
         var payerGap: FundingGap?
-        let cardCreditUsed = min(amountFen, credit?.creditBalanceFen ?? 0)
+        let cardCreditUsed = min(amountFen, credit?.availableCreditBalanceFen ?? 0)
         if let credit {
             guard
                 let close = CreditCycle.closingDay(

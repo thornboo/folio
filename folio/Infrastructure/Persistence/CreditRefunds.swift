@@ -29,7 +29,7 @@ extension LedgerStore {
     /// refundable amount includes only returns that have not been reversed.
     static func postRefund(
         _ db: Database, command: LedgerCommand, original: LedgerEntry, amountFen: Int64,
-        evidence: ImportEvidence? = nil
+        evidence: ImportEvidence? = nil, trackingID: String? = nil, automatic: Bool = false
     ) throws {
         guard original.kind == .expense, !original.isReversed, amountFen > 0,
             amountFen <= original.amountFen - original.refundedFen, command.day >= original.businessDay,
@@ -37,7 +37,12 @@ extension LedgerStore {
         else { throw CreditError.invalidRefund }
         let account = original.draft.accountID
         let kind = try command.checkAccount(account, in: db, allowCredit: true, timing: .refund)
-        guard kind.isCredit || evidence != nil else { throw CreditError.invalidRefund }
+        let pendingID = try FundQueries.refundID(db, expense: original.id)
+        guard trackingID == nil || trackingID == pendingID,
+            kind.isCredit || evidence != nil || trackingID != nil
+        else { throw CreditError.invalidRefund }
+        let pending = try pendingID.map { try FundQueries.open(db, id: $0, on: command.day) }
+        if let pending, amountFen > pending.remainingFen { throw FundError.invalidSettlement }
         if let evidence {
             guard evidence.canRefund(original), evidence.line.amountFen == amountFen else {
                 throw ImportError.invalidChoice
@@ -54,6 +59,11 @@ extension LedgerStore {
         try command.insertLine(db, account: account, amount: amountFen)
         try command.insertLine(db, account: counterpart(db, kind: .expense), amount: -amountFen)
         try command.post(db, on: original.businessDay)
+        if let pending {
+            try FundQueries.append(
+                db, item: pending, command: command, action: .settled, amount: amountFen,
+                transaction: command.id, automatic: automatic)
+        }
         if kind.isCredit { _ = try CreditQueries.account(account, in: db) }
     }
 }

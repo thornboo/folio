@@ -201,6 +201,7 @@ extension LedgerStore {
             }
 
             guard original.refundedFen == 0 else { throw LedgerError.dependentRefund }
+            guard !original.fundLinked else { throw FundError.linkedEntry }
             guard original.statementID == nil else { throw CreditError.billedPurchase }
             guard original.linkedBill == nil else { throw PlanningError.linkedExpense }
             guard original.linkedWish == nil else { throw WishError.linked }
@@ -255,6 +256,9 @@ extension LedgerStore {
         }
         guard !original.isReversed else { throw LedgerError.alreadyReversed }
         guard original.refundedFen == 0 else { throw LedgerError.dependentRefund }
+        if original.kind == .expense, try FundQueries.refundID(db, expense: original.id) != nil {
+            throw FundError.pendingRefund
+        }
         guard original.savingsLinkedFen == 0 else { throw SavingsError.linked }
         guard command.seconds >= Int64(original.occurredAt.timeIntervalSince1970) else {
             throw LedgerError.invalidDate
@@ -281,6 +285,7 @@ extension LedgerStore {
             affectedDay = day
         }
         try command.post(db, batch: batch, on: affectedDay)
+        if original.fundLinked { try FundQueries.reopen(db, original: original, undo: command) }
         if original.kind == .repayment {
             try command.restoreDebtReserves(db, repayment: original.id)
         }
