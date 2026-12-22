@@ -15,8 +15,11 @@ struct BillEditor: View {
     var body: some View {
         LedgerForm(title: "添加待付", canSave: valid) {
             Section {
-                TextField("名称，例如房租、宽带、会员", text: $name).accessibilityIdentifier("bill.name")
-                AmountInput(text: $amount, id: "bill.amount")
+                TextField("名称，例如房租、宽带、会员", text: $name)
+                    .accessibilityLabel("待付名称").accessibilityIdentifier("bill.name")
+                AmountInput(text: $amount, id: "bill.amount").privacySensitive()
+            } header: {
+                Text("待付名称与金额")
             } footer: {
                 Text("花呗和信用卡还款会自动带入，无需在这里重复添加。")
             }
@@ -87,7 +90,7 @@ struct BillSettlement: View {
             saveTitle: linking ? "关联" : "登记付款"
         ) {
             Section {
-                LabeledContent(bill.name, value: Yuan.format(bill.amountFen)).font(.headline)
+                PlanValueLine(bill.name, amount: Yuan.format(bill.amountFen), emphasis: true)
                 LabeledContent("计划付款日", value: bill.dueOn)
                 if let day = bill.monthlyDay { LabeledContent("重复", value: "每月 \(day) 日") }
             }

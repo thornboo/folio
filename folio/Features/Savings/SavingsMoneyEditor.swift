@@ -123,13 +123,18 @@ struct SavingsMoneyEditor: View {
             }
             if mode != .transfer || transfer != nil {
                 Section {
-                    AmountInput(text: $amount, id: "savings.amount")
+                    AmountInput(text: $amount, id: "savings.amount").privacySensitive()
                     HStack {
-                        Text("最多 \(Yuan.format(maximum))").font(.subheadline).foregroundStyle(.secondary)
+                        FolioLedgerAmount("最多 \(Yuan.format(maximum))")
+                            .font(FolioFont.detail).foregroundStyle(FolioTheme.secondaryText)
                         Spacer()
-                        Button("全部") { amount = Yuan.input(maximum) }
-                            .accessibilityIdentifier("savings.maximum")
-                            .disabled(maximum == 0)
+                        Button { amount = Yuan.input(maximum) } label: {
+                            Text("全部").font(FolioFont.detail.weight(.semibold))
+                                .frame(minWidth: FolioLayout.minHit, minHeight: FolioLayout.minHit)
+                        }
+                        .buttonStyle(.borderless)
+                        .accessibilityIdentifier("savings.maximum")
+                        .disabled(maximum == 0)
                     }
                 } header: {
                     Text(mode == .transfer ? "本次关联金额" : (mode == .reserve ? "预留金额" : "取出金额"))
@@ -182,18 +187,18 @@ struct SavingsMoneyEditor: View {
             if let funding {
                 "本次方案上限 \(Yuan.format(funding.maximumFen))。已为这张卡的待付款和储蓄留足余额。只在账本中预留，不转账。"
             } else {
-                "钱留在原账户，预留金额会从可支配金额中扣除。"
+                "钱留在原账户，银行余额不变。可支配金额会减少同样的数额。"
             }
         case .transfer:
             if transfer != nil {
-                "优先转存本目标在转出账户的已有预留，超出的部分才算新增储蓄。"
+                "先转存本目标在转出账户的已有预留。只有超出的部分会减少可支配金额。"
             } else if options.isEmpty {
                 "请先在账本中记录或导入一次账户间转账。已关联本目标的流水可在存取记录中核对。"
             } else {
-                "请选择已经记过的转账，可只关联其中一部分。"
+                "选择一笔已记入账本的转账，也可以只关联其中一部分。"
             }
         case .withdraw:
-            "取出会恢复可支配金额，不计入收入。若钱已转回，选取对应流水即可。"
+            "取出会释放预留，增加可支配金额。若钱已转回，可关联对应流水。"
         }
     }
 
@@ -218,7 +223,8 @@ struct SavingsMoneyEditor: View {
         return Section {
             if let plan = snapshot.plan.projection {
                 LabeledContent("操作后可支配", value: Yuan.format(plan.discretionaryFen - change))
-                    .fontWeight(.semibold).accessibilityIdentifier("savings.after")
+                    .font(FolioFont.headline).foregroundStyle(FolioTheme.text)
+                    .accessibilityIdentifier("savings.after")
             }
             if let transfer {
                 if mode == .transfer {
@@ -232,10 +238,10 @@ struct SavingsMoneyEditor: View {
             }
             LabeledContent("操作后已存", value: Yuan.format(goal.reservedFen + change))
         } header: {
-            Text("确认变化")
+            Text("确认前预览")
         } footer: {
             if change == 0 {
-                Text("仅更新存放账户，可支配金额不变。")
+                Text("这笔钱已预留。只更新存放账户，可支配金额不变。")
             } else if let plan = snapshot.plan.projection {
                 let direction = change > 0 ? "减少" : "增加"
                 Text("当前可支配 \(Yuan.format(plan.discretionaryFen))，本次\(direction) \(Yuan.format(abs(change)))。")
@@ -246,6 +252,8 @@ struct SavingsMoneyEditor: View {
                 Text("只更新账本中的储蓄记录，不会操作银行卡。")
             }
         }
+        .monospacedDigit()
+        .privacySensitive()
     }
 }
 
@@ -268,6 +276,7 @@ private struct SavingsTransferPicker: View {
         List {
             if withdrawal {
                 Button("不关联转回流水") { select("") }.accessibilityIdentifier("savings.noTransfer")
+                    .listRowBackground(FolioTheme.card)
             }
             ForEach(filtered) { entry in
                 Button {
@@ -276,15 +285,25 @@ private struct SavingsTransferPicker: View {
                     HStack {
                         SavingsTransferLabel(entry: entry)
                         Spacer()
-                        if selectedID == entry.id { Image(systemName: "checkmark").foregroundStyle(FolioTheme.accent) }
+                        if selectedID == entry.id {
+                            Image(systemName: "checkmark").foregroundStyle(FolioTheme.accent)
+                                .accessibilityHidden(true)
+                        }
                     }
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .listRowBackground(FolioTheme.card)
+                .accessibilityAddTraits(selectedID == entry.id ? .isSelected : [])
                 .accessibilityIdentifier("savings.candidate.\(entry.id)")
             }
-            if filtered.isEmpty { Text("没有符合条件的转账").foregroundStyle(.secondary) }
+            if filtered.isEmpty {
+                Text("没有符合条件的转账").foregroundStyle(FolioTheme.secondaryText)
+                    .listRowBackground(FolioTheme.card)
+            }
         }
+        .scrollContentBackground(.hidden)
+        .background(FolioTheme.canvas.ignoresSafeArea())
         .navigationTitle(withdrawal ? "选择转回流水" : "选择已有转账")
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $search, prompt: "搜索账户、金额、日期或备注")
@@ -300,17 +319,20 @@ private struct SavingsTransferLabel: View {
     let entry: LedgerEntry
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Text(entry.subtitle).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
-            Text("\(entry.localTimeLabel) · \(Yuan.format(entry.amountFen))")
-                .font(.footnote).foregroundStyle(.secondary)
-            if let memo = entry.memo { Text(memo).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
+        FolioLedgerLine(symbol: "arrow.left.arrow.right", tint: FolioTheme.transfer) {
+            Text(entry.subtitle).font(FolioFont.headline)
+            Text(entry.localTimeLabel).font(FolioFont.caption).foregroundStyle(FolioTheme.secondaryText)
+            if let memo = entry.memo {
+                Text(memo).font(FolioFont.caption).foregroundStyle(FolioTheme.secondaryText).lineLimit(2)
+            }
+        } value: {
+            FolioLedgerAmount(Yuan.format(entry.amountFen))
+                .font(FolioFont.amount).foregroundStyle(FolioTheme.transfer)
             if entry.savingsLinkedFen > 0 {
-                Text("还可关联 \(Yuan.format(entry.unassignedTransferFen))")
-                    .font(.caption.weight(.medium)).foregroundStyle(FolioTheme.accent)
+                FolioLedgerAmount("还可关联 \(Yuan.format(entry.unassignedTransferFen))")
+                    .font(FolioFont.caption).foregroundStyle(FolioTheme.secondaryText)
             }
         }
-        .padding(.vertical, 3)
         .privacySensitive()
     }
 }

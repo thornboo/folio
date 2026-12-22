@@ -13,8 +13,16 @@ struct SavingsHistoryRow: View {
     private var title: String {
         switch event.kind {
         case .reserve: "原卡预留"
-        case .transfer: event.movedFen == 0 ? "转账存入" : "关联转账"
-        case .withdraw: event.transferID == nil ? "取出" : "转回取出"
+        case .transfer: event.isUndone ? "转账存入" : "已关联转账"
+        case .withdraw: event.transferID == nil ? "取出储蓄" : "转回取出"
+        }
+    }
+
+    private var symbol: String {
+        switch event.kind {
+        case .reserve: "banknote"
+        case .transfer: "arrow.left.arrow.right"
+        case .withdraw: "arrow.up.right"
         }
     }
 
@@ -32,28 +40,43 @@ struct SavingsHistoryRow: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(title).font(.subheadline.weight(.semibold))
-                if event.isUndone { Text("已撤销").font(.caption).foregroundStyle(.secondary) }
-                Spacer(minLength: 2)
-                Text(effect).font(.subheadline.bold()).monospacedDigit().privacySensitive()
+        let tint = event.isUndone ? FolioTheme.secondaryText : FolioTheme.transfer
+        VStack(alignment: .leading, spacing: 0) {
+            FolioLedgerLine(symbol: symbol, tint: tint) {
+                Text(title).font(FolioFont.headline)
+                    .foregroundStyle(event.isUndone ? FolioTheme.secondaryText : FolioTheme.text)
+                Text(path).font(FolioFont.caption).foregroundStyle(FolioTheme.secondaryText)
+                Text(event.day).font(FolioFont.caption).foregroundStyle(FolioTheme.secondaryText)
+            } value: {
+                FolioLedgerAmount(effect).font(FolioFont.amount)
+                    .foregroundStyle(hidden ? FolioTheme.secondaryText : tint)
                     .strikethrough(event.isUndone && !hidden)
+                    .accessibilityLabel(hidden ? "金额已隐藏" : effect)
+                if event.isUndone {
+                    Text(event.transferID == nil ? "已撤销" : "已解除关联")
+                        .font(FolioFont.caption).foregroundStyle(FolioTheme.secondaryText)
+                }
             }
-            Text("\(event.day) · \(path)").font(.caption).foregroundStyle(.secondary)
-            if !hidden && event.movedFen > 0 {
-                Text("关联 \(Yuan.format(event.amountFen))，其中已预留 \(Yuan.format(event.movedFen))")
-                    .font(.caption).foregroundStyle(.secondary).privacySensitive()
+            if !hidden && event.movedFen > 0 && !event.isUndone {
+                Text(event.changeFen == 0
+                    ? "\(Yuan.format(event.movedFen)) 已在原卡预留，可支配金额不变。"
+                    : "关联 \(Yuan.format(event.amountFen))，其中 \(Yuan.format(event.movedFen)) 已预留，只扣差额。")
+                    .font(FolioFont.caption).foregroundStyle(FolioTheme.secondaryText).privacySensitive()
             }
             if entry != nil || (!hidden && canUndo) {
                 HStack {
                     if let entry {
-                        Button("查看转账") { onOpenEntry(entry) }
-                            .accessibilityIdentifier("savings.receipt")
+                        Button { onOpenEntry(entry) } label: {
+                            Text("查看转账").frame(minHeight: FolioLayout.minHit)
+                        }
+                        .accessibilityIdentifier("savings.receipt")
                     }
                     Spacer()
                     if !hidden && canUndo {
-                        Button(event.transferID == nil ? "撤销" : "解除关联") { confirming = true }
+                        Button { confirming = true } label: {
+                            Text(event.transferID == nil ? "撤销" : "解除关联")
+                                .frame(minWidth: FolioLayout.minHit, minHeight: FolioLayout.minHit)
+                        }
                             .accessibilityIdentifier("savings.undo")
                             .confirmationDialog(
                                 event.transferID == nil ? "撤销这笔\(title)？" : "解除这笔转账的储蓄关联？",
@@ -66,15 +89,14 @@ struct SavingsHistoryRow: View {
                             }
                     }
                 }
-                .font(.footnote.weight(.medium))
-                .frame(minHeight: 32)
+                .font(FolioFont.detail.weight(.medium))
             }
             if !hidden && !event.isUndone && !canUndo && event.transferID != nil {
                 Text("如需解除关联，请先核对并撤销后续存取。")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(FolioFont.caption).foregroundStyle(FolioTheme.secondaryText)
+                    .padding(.bottom, FolioLayout.rowGap)
             }
         }
-        .foregroundStyle(event.isUndone ? Color.secondary : .primary)
         .tint(FolioTheme.accent)
     }
 

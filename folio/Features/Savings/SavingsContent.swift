@@ -9,39 +9,36 @@ struct SavingsContent: View {
     private var book: SavingsBook { snapshot.savings }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            SavingsBanner(
-                balance: book.totalFen, monthly: book.monthlyNetFen, hidden: $hidden, isOverview: true)
+        VStack(alignment: .leading, spacing: FolioLayout.sectionGap) {
+            FolioPlanSummary(
+                title: "储蓄总额", amount: hidden ? "••••••" : Yuan.format(book.totalFen),
+                amountID: "savings.total"
+            ) {
+                SavingsMonthlyNet(amount: book.monthlyNetFen, hidden: hidden, id: "savings.monthlyNet")
+                if !book.goals.isEmpty {
+                    Text("原卡预留后再关联转账，只从可支配金额里扣除新增的部分。")
+                        .font(FolioFont.caption).foregroundStyle(FolioTheme.secondaryText)
+                }
+            }
 
             if book.goals.isEmpty {
-                FolioCard(padding: 24) {
-                    VStack(spacing: 12) {
-                        FolioIconBadge(symbol: "banknote.fill", color: FolioTheme.positive, size: 52)
-                        Text("先给存款起个名字").font(.headline)
-                        Text("钱可以留在原卡，也可以关联已记的转账。同一笔钱只预留一次。")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .multilineTextAlignment(.center)
-                        Button {
-                            creating = true
-                        } label: {
-                            Label("新建储蓄目标", systemImage: "plus")
-                        }
-                        .buttonStyle(FolioPrimaryActionStyle())
-                        .padding(.top, 4)
-                        .accessibilityIdentifier("savings.first")
-                    }
-                    .frame(maxWidth: .infinity)
-                }
+                emptyState
             } else {
-                VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: 8) {
                     FolioSectionHeader("储蓄目标", subtitle: "\(book.goals.count) 项")
-                    ForEach(book.goals) { goal in
-                        NavigationLink(value: LedgerDestination.savingsGoal(goal.id)) {
-                            goalCard(goal)
+                        .padding(.horizontal, 4)
+                    FolioCard(padding: 0) {
+                        VStack(spacing: 0) {
+                            ForEach(book.goals) { goal in
+                                if goal.id != book.goals.first?.id { FolioDivider() }
+                                NavigationLink(value: LedgerDestination.savingsGoal(goal.id)) {
+                                    goalRow(goal)
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityIdentifier("savings.row.\(goal.draft.name)")
+                            }
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("savings.row.\(goal.draft.name)")
+                        .padding(.horizontal, FolioLayout.cardInset)
                     }
                 }
                 if !hidden && book.goals.contains(where: { $0.draft.hasSchedule && !$0.draft.paused }) {
@@ -51,65 +48,82 @@ struct SavingsContent: View {
         }
     }
 
-    private func goalCard(_ goal: SavingsGoal) -> some View {
+    private var emptyState: some View {
+        FolioCard(padding: FolioLayout.widePageInset) {
+            VStack(spacing: FolioLayout.rowGap) {
+                FolioIconBadge(symbol: "target", color: FolioTheme.transfer, size: 52)
+                Text("先定一个储蓄目标").font(FolioFont.section)
+                Text("钱可以留在原卡，也可以关联已记的转账。同一笔钱只预留一次。")
+                    .font(FolioFont.detail).foregroundStyle(FolioTheme.secondaryText)
+                Button {
+                    creating = true
+                } label: {
+                    Label("新建储蓄目标", systemImage: "plus")
+                }
+                .buttonStyle(FolioPrimaryActionStyle())
+                .padding(.top, 4)
+                .accessibilityIdentifier("savings.first")
+            }
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+        }
+    }
+
+    private func goalRow(_ goal: SavingsGoal) -> some View {
         let draft = goal.draft
-        return FolioCard(padding: 16) {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text(draft.name).font(.headline).lineLimit(2)
-                    Spacer(minLength: 8)
-                    Text(hidden ? "••••" : Yuan.format(goal.reservedFen))
-                        .font(.headline).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
-                        .privacySensitive()
-                    Image(systemName: "chevron.right").font(.caption2.bold()).foregroundStyle(.tertiary)
-                }
+        return VStack(alignment: .leading, spacing: 0) {
+            FolioLedgerLine(symbol: draft.targetFen == nil ? "banknote" : "target",
+                            tint: FolioTheme.transfer, disclosure: true) {
+                Text(draft.name).font(FolioFont.headline)
                 if !hidden, let target = draft.targetFen {
-                    FolioProgressBar(
-                        fraction: Double(goal.reservedFen) / Double(target),
-                        tint: goal.reservedFen >= target ? FolioTheme.positive : FolioTheme.accent)
+                    Text("目标 \(Yuan.format(target))")
+                        .font(FolioFont.caption).monospacedDigit()
+                        .foregroundStyle(FolioTheme.secondaryText).privacySensitive()
                 }
-                HStack {
-                    if hidden {
-                        Text("金额已隐藏")
-                    } else if let target = draft.targetFen {
-                        Text(goal.reservedFen >= target ? "已达成目标" : "目标 \(Yuan.format(target))")
-                    } else {
-                        Text("本月净存入 \(Yuan.format(goal.monthlyNetFen))")
-                    }
-                    Spacer(minLength: 6)
-                    if draft.paused {
-                        Text("建议已暂停")
-                    } else if let day = draft.targetDay {
-                        Text(day)
-                    }
+                if draft.paused {
+                    Text("建议已暂停").font(FolioFont.caption).foregroundStyle(FolioTheme.secondaryText)
+                } else if let day = draft.targetDay {
+                    Text("\(day) 前").font(FolioFont.caption).foregroundStyle(FolioTheme.secondaryText)
                 }
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .privacySensitive()
+            } value: {
+                FolioLedgerAmount(hidden ? "••••" : Yuan.format(goal.reservedFen))
+                    .font(FolioFont.amount)
+                    .foregroundStyle(hidden ? FolioTheme.secondaryText : FolioTheme.text)
+                    .accessibilityLabel(hidden ? "金额已隐藏" : "已存 \(Yuan.format(goal.reservedFen))")
+                if !hidden, let target = draft.targetFen {
+                    FolioLedgerAmount(goal.gapLabel(to: target))
+                        .font(FolioFont.caption).foregroundStyle(FolioTheme.secondaryText)
+                } else if !hidden {
+                    FolioLedgerAmount("本月净存入 \(Yuan.format(goal.monthlyNetFen))")
+                        .font(FolioFont.caption).foregroundStyle(FolioTheme.secondaryText)
+                }
+            }
+            if !hidden, let target = draft.targetFen {
+                FolioProgressBar(fraction: Double(goal.reservedFen) / Double(target), height: 6)
+                    .padding(.leading, 50)
+                    .padding(.bottom, FolioLayout.rowGap)
             }
         }
+        .contentShape(Rectangle())
     }
 
     @ViewBuilder
     private var guidance: some View {
         if snapshot.plan.projection == nil {
             Text(snapshot.plan.issue?.errorDescription ?? "添加现金账户后就可以预留储蓄。")
-                .font(.footnote).foregroundStyle(.secondary)
+                .font(FolioFont.caption).foregroundStyle(FolioTheme.secondaryText)
         } else if !snapshot.imports.pending.isEmpty || !snapshot.plan.gaps.isEmpty {
-            Text("有账单待确认或扣款账户余额不足，请核对后再安排储蓄。")
-                .font(.footnote).foregroundStyle(FolioTheme.warning)
+            Label("有账单待确认或扣款账户余额不足，请核对后再安排储蓄。", systemImage: "exclamationmark.triangle")
+                .font(FolioFont.caption).foregroundStyle(FolioTheme.warning)
         } else if snapshot.plan.livingCostFen == nil {
             Button(action: onOpenSettings) {
-                FolioCard(padding: 15) {
-                    HStack(spacing: 12) {
-                        FolioIconBadge(symbol: "slider.horizontal.3", color: FolioTheme.accent, size: 36)
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text("设置基本生活费").font(.subheadline.weight(.semibold))
-                            Text("留足日常开销后，查看本月储蓄建议。").font(.caption).foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Image(systemName: "chevron.right").font(.caption2.bold()).foregroundStyle(.tertiary)
-                    }
+                FolioCard(padding: 0) {
+                    FolioLedgerLine(symbol: "slider.horizontal.3", tint: FolioTheme.accent, disclosure: true) {
+                        Text("设置基本生活费").font(FolioFont.headline)
+                        Text("留足日常开销后，查看本月储蓄建议。")
+                            .font(FolioFont.caption).foregroundStyle(FolioTheme.secondaryText)
+                    } value: { EmptyView() }
+                    .padding(.horizontal, FolioLayout.cardInset)
                 }
             }
             .buttonStyle(.plain)
@@ -122,35 +136,32 @@ extension SavingsDraft {
     var hasSchedule: Bool { monthlyFen != nil || incomePercent != nil }
 }
 
-struct SavingsBanner: View {
-    let balance: Int64
-    let monthly: Int64
-    @Binding var hidden: Bool
-    var isOverview = false
+extension SavingsGoal {
+    func gapLabel(to target: Int64) -> String {
+        reservedFen >= target ? "已达成目标" : "还差 \(Yuan.format(target - reservedFen))"
+    }
+}
+
+struct SavingsMonthlyNet: View {
+    let amount: Int64
+    let hidden: Bool
+    let id: String
 
     var body: some View {
-        LedgerBanner {
-            HStack {
-                Label(isOverview ? "储蓄总额" : "已存金额", systemImage: "banknote.fill")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(FolioTheme.positive)
-                if isOverview {
-                    Spacer()
-                    CreditVisibilityButton(hidden: $hidden).foregroundStyle(.secondary)
-                }
+        let label = Text("本月净存入").font(FolioFont.detail).foregroundStyle(FolioTheme.secondaryText)
+        let value = FolioLedgerAmount(hidden ? "••••" : (amount > 0 ? "+" : "") + Yuan.format(amount))
+            .font(FolioFont.amount).foregroundStyle(FolioTheme.text)
+            .accessibilityIdentifier(id)
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline) {
+                label.fixedSize()
+                Spacer(minLength: 8)
+                value.fixedSize()
             }
-            Text(hidden ? "••••••" : Yuan.format(balance))
-                .font(.system(.largeTitle, design: .rounded, weight: .bold))
-                .monospacedDigit().lineLimit(1).minimumScaleFactor(0.45)
-                .privacySensitive().accessibilityIdentifier(isOverview ? "savings.total" : "savings.value")
-            HStack {
-                Text("本月净存入")
-                Text(hidden ? "••••" : (monthly > 0 ? "+" : "") + Yuan.format(monthly))
-                    .fontWeight(.semibold).monospacedDigit()
-                    .privacySensitive().accessibilityIdentifier(isOverview ? "savings.monthlyNet" : "savings.goalNet")
+            VStack(alignment: .leading, spacing: 4) {
+                label
+                value
             }
-            .font(.subheadline)
-            .foregroundStyle(.secondary)
         }
     }
 }

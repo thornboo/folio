@@ -65,7 +65,8 @@ struct SavingsGoalEditor: View {
                 Text("储蓄目标")
             } footer: {
                 if let goal, goal.reservedFen > 0 {
-                    Text("已存 \(Yuan.format(goal.reservedFen))，调高或取消目标金额都不会改变已存余额。")
+                    Text("已存 \(Yuan.format(goal.reservedFen))。调整目标金额不会改变已存余额。")
+                        .monospacedDigit().privacySensitive()
                 } else {
                     Text("只填名称就能开始存钱。留空目标金额，可以一直存下去。")
                 }
@@ -85,8 +86,9 @@ struct SavingsGoalEditor: View {
                         Text("到账收入的")
                         TextField("1 至 100", text: $percent)
                             .keyboardType(.numberPad).multilineTextAlignment(.trailing)
+                            .monospacedDigit().privacySensitive()
                             .accessibilityLabel("收入比例").accessibilityIdentifier("savings.percent")
-                        Text("%").foregroundStyle(.secondary)
+                        Text("%").foregroundStyle(FolioTheme.secondaryText)
                     }
                 }
                 if schedule != .none, goal != nil {
@@ -119,8 +121,9 @@ struct SavingsGoalEditor: View {
             Text(label)
             TextField(placeholder, text: text)
                 .keyboardType(.decimalPad).multilineTextAlignment(.trailing)
+                .monospacedDigit().privacySensitive()
                 .accessibilityLabel(label).accessibilityIdentifier(id)
-            Text("元").foregroundStyle(.secondary)
+            Text("元").foregroundStyle(FolioTheme.secondaryText)
         }
     }
 }

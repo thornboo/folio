@@ -1,17 +1,17 @@
 import SwiftUI
 
 struct PlanView: View {
+    @Environment(\.horizontalSizeClass) private var widthClass
     let snapshot: LedgerSnapshot
     @Binding var hidden: Bool
     let present: (LedgerSheet) -> Void
 
     var body: some View {
         ScrollView {
-            PlanContent(snapshot: snapshot, hidden: $hidden, present: present, onOpenWishes: nil)
-                .frame(maxWidth: 640)
-                .padding(.horizontal, 16)
-                .padding(.top, 10)
-                .padding(.bottom, 32)
+            PlanContent(snapshot: snapshot, hidden: $hidden, present: present)
+                .frame(maxWidth: FolioLayout.maxContentWidth)
+                .padding(.horizontal, widthClass == .regular ? FolioLayout.widePageInset : FolioLayout.pageInset)
+                .padding(.vertical, FolioLayout.cardInset)
                 .frame(maxWidth: .infinity)
         }
         .folioCanvasBackground()
@@ -19,8 +19,10 @@ struct PlanView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             CreditVisibilityButton(hidden: $hidden)
-            Button("设置") { present(.planningSettings) }
+            Button("计划设置", systemImage: "gearshape") { present(.planningSettings) }
                 .accessibilityIdentifier("plan.settings")
+            Button("添加待付", systemImage: "plus") { present(.addBill) }
+                .accessibilityIdentifier("plan.addBill")
         }
     }
 }
@@ -29,10 +31,13 @@ struct PlanContent: View {
     let snapshot: LedgerSnapshot
     @Binding var hidden: Bool
     let present: (LedgerSheet) -> Void
-    let onOpenWishes: (() -> Void)?
-    var showWishesShortcut: Bool = true
+    var openSegment: ((PlanSegment) -> Void)? = nil
+
     @Environment(LedgerSession.self) private var ledger
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var funding: FundingPresentation?
+    @State private var showingCalculation = false
+    @State private var showAllPayments = false
 
     private var plan: CashPlan { snapshot.plan }
     private var window: PlanningWindow { plan.window }
@@ -42,441 +47,474 @@ struct PlanContent: View {
         let current = rows.filter { window.includes($0.day) }
         let later = rows.filter { !window.includes($0.day) }
 
-        VStack(alignment: .leading, spacing: 18) {
-            heroCard
-            if !hidden && !plan.gaps.isEmpty {
-                gapsCard
+        VStack(alignment: .leading, spacing: FolioLayout.sectionGap) {
+            if let result = plan.projection, !snapshot.accounts.isEmpty {
+                summary(result)
+            } else {
+                missingBalance
             }
-            upcomingCard(current: current)
-            if let projection = plan.projection {
-                funnelCard(projection)
+            if !hidden && !plan.gaps.isEmpty {
+                gaps
+            }
+            payments(current, thisPeriod: true)
+            if let result = plan.projection {
+                reserves(result)
+                if let available = result.availableToAllocateFen, let cost = plan.livingCostFen {
+                    livingCosts(cost: cost, available: available, gap: result.livingShortfallFen)
+                }
             }
             if !later.isEmpty {
-                laterCard(later: later)
+                payments(later, thisPeriod: false)
             }
-            if showWishesShortcut {
-                wishesShortcutCard
+            if openSegment == nil && (plan.wishesFen == 0 || plan.projection == nil) {
+                NavigationLink(value: LedgerDestination.wishlist) {
+                    Label("查看心愿单", systemImage: "heart")
+                        .font(FolioFont.headline)
+                        .frame(maxWidth: .infinity, minHeight: FolioLayout.minHit)
+                }
+                .accessibilityIdentifier("plan.wishes")
             }
         }
         .sheet(item: $funding) { item in
             PersonalPlanView(item: item)
         }
+        .sheet(isPresented: $showingCalculation) {
+            AmountVisibilityGate { PlanCalculation(plan: plan) }
+        }
     }
 
-    private var heroCard: some View {
-        FolioCard(padding: 20) {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack {
-                    Text(window.usesPayday ? "发薪前还能花" : "未来 30 天还能花")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    FolioHelpTip(
-                        title: "计算周期说明",
-                        message: window.usesPayday
-                            ? "按当前已到账的现金起算，算到下次发薪日前一天（含已逾期款项）。未到账工资暂不提前计入。"
-                            : "从今天起滚动查看未来 30 天的待付和预留，设置发薪日后可按工资周期规划。"
-                    )
-                }
-
-                if let projection = plan.projection {
-                    Text(shown(projection.discretionaryFen))
-                        .font(.system(size: 36, weight: .bold, design: .rounded))
-                        .monospacedDigit()
-                        .contentTransition(.numericText())
-                        .foregroundStyle(!hidden && projection.discretionaryFen < 0 ? FolioTheme.warning : .primary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.45)
-                        .accessibilityIdentifier("plan.discretionary")
-                        .privacySensitive()
-
-                    if !hidden && projection.discretionaryFen < 0 {
-                        Label("当前资金有缺口，建议核对待付和预留", systemImage: "exclamationmark.triangle.fill")
-                            .font(.subheadline.weight(.medium))
-                            .foregroundStyle(FolioTheme.warning)
-                    } else {
-                        Text("\(window.days) 天 · 日均可用 \(shown(plan.dailyFen ?? 0))")
-                            .font(.subheadline.weight(.medium))
-                            .monospacedDigit()
-                            .foregroundStyle(.secondary)
-                            .privacySensitive()
-                    }
-                } else {
-                    Text(plan.issue?.errorDescription ?? "添加现金账户后自动开始规划。")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                }
-
-                FolioDivider(inset: 0)
-
-                HStack(spacing: 10) {
-                    if window.usesPayday {
-                        Label("下次发薪 \(window.endExclusive)", systemImage: "calendar")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
-                            .background(FolioTheme.cardSecondary, in: Capsule())
-                    } else {
-                        Button {
-                            present(.planningSettings)
-                        } label: {
-                            Label("设置发薪日", systemImage: "calendar.badge.plus")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(FolioTheme.accent)
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 7)
-                                .background(FolioTheme.accentSoft, in: Capsule())
+    private func summary(_ result: SpendingPlan.Projection) -> some View {
+        let deficit = !hidden && result.discretionaryFen < 0
+        let estimated = !hidden && ledger.acceptsShares && ledger.reconciliationStatus(for: snapshot).estimated
+        let period = window.usesPayday ? "发薪前" : "未来 30 天"
+        return FolioPlanSummary(
+            title: period + (estimated ? "预计可支配" : "可支配"),
+            amount: hidden ? "••••••" : Yuan.format(result.discretionaryFen),
+            amountID: "plan.discretionary", tint: deficit ? FolioTheme.warning : FolioTheme.text,
+            details: { showingCalculation = true }
+        ) {
+            VStack(alignment: .leading, spacing: 6) {
+                if deficit {
+                    Label(result.projectedCashFen < 0 ? "现金不足以覆盖本期待付" : "扣除预留后，本期资金有缺口",
+                          systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(FolioTheme.warning)
+                } else if let daily = plan.dailyFen {
+                    let pace = Text("剩余 \(window.days) 天 · 日均 \(shown(daily))")
+                        .font(FolioFont.headline)
+                        .accessibilityIdentifier("plan.daily")
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 8) {
+                            pace.fixedSize()
+                            Spacer(minLength: 0)
+                            payday.fixedSize()
                         }
-                        .buttonStyle(.plain)
-                    }
-                    Spacer()
-                    if plan.projection != nil {
-                        Button {
-                            present(.trial)
-                        } label: {
-                            Label("买前试算", systemImage: "sparkles")
+                        VStack(alignment: .leading, spacing: 6) {
+                            pace
+                            payday
                         }
-                        .buttonStyle(FolioPrimaryActionStyle())
-                        .accessibilityIdentifier("plan.trial")
                     }
                 }
+                let caption = !hidden && result.projectedCashFen < 0 ? "扣款后预计余额" : "扣完待付还剩"
+                Text("\(caption) \(shown(result.projectedCashFen))")
+                    .foregroundStyle(FolioTheme.secondaryText)
+                    .accessibilityIdentifier("plan.projected")
+                if estimated {
+                    Text("如有未记支出，实际可用金额可能更低")
+                        .font(FolioFont.caption).foregroundStyle(FolioTheme.secondaryText)
+                }
+                if window.expiredPayday && !hidden {
+                    Text("上次发薪日已过，已改按未来 30 天规划。")
+                        .font(FolioFont.caption).foregroundStyle(FolioTheme.secondaryText)
+                }
+            }
+            .font(FolioFont.detail)
+            .monospacedDigit()
+            .privacySensitive()
+            .fixedSize(horizontal: false, vertical: true)
 
-                if !hidden, plan.projection != nil, !snapshot.accounts.isEmpty {
-                    FolioDivider(inset: 0)
+            FolioDivider(inset: 0)
+            let layout = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(spacing: 4)) : AnyLayout(HStackLayout(spacing: 8))
+            layout {
+                Button { present(.trial) } label: {
+                    Label("买前试算", systemImage: "plus.forwardslash.minus")
+                        .frame(maxWidth: .infinity, minHeight: FolioLayout.minHit)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityIdentifier("plan.trial")
+                if !hidden {
+                    if !typeSize.isAccessibilitySize { Divider().frame(height: 20) }
                     Button {
                         guard let key = ledger.analysisKey, key.revision == snapshot.revision else { return }
                         funding = FundingPresentation(key: key, intent: .balanced)
                     } label: {
-                        HStack(spacing: 10) {
-                            Label("个性化方案", systemImage: "slider.horizontal.3")
-                                .font(.subheadline.weight(.semibold))
-                            Spacer(minLength: 0)
-                            Text("算算还能存多少").font(.footnote).foregroundStyle(Color.secondary)
-                            Image(systemName: "chevron.right").font(.caption.bold())
-                        }
-                        .foregroundStyle(FolioTheme.accent)
-                        .frame(minHeight: 44).contentShape(Rectangle())
+                        Label("个性化方案", systemImage: "slider.horizontal.3")
+                            .frame(maxWidth: .infinity, minHeight: FolioLayout.minHit)
+                            .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
-                    .padding(.vertical, -6)
+                    .accessibilityHint("算算还能存多少")
                     .accessibilityIdentifier("plan.personal")
                 }
-
-                if window.expiredPayday && !hidden {
-                    Text("上次设置的发薪日已过，当前已自动切换为未来 30 天视图。")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
-        }
-    }
-
-    private var gapsCard: some View {
-        FolioCard(padding: 16, cornerRadius: 20) {
-            VStack(alignment: .leading, spacing: 10) {
-                Label("扣款账户余额提醒", systemImage: "exclamationmark.triangle.fill")
-                    .font(.subheadline.weight(.bold))
-                    .foregroundStyle(FolioTheme.warning)
-                ForEach(plan.gaps) { gap in
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("「\(gap.name)」还差 \(Yuan.format(gap.amountFen))")
-                            .font(.subheadline.weight(.semibold))
-                            .monospacedDigit()
-                        Text("从 \(gap.firstShortDay) 起余额可能不足，记得提前转入。")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-            }
-        }
-    }
-
-    private func funnelCard(_ result: SpendingPlan.Projection) -> some View {
-        let totalCash = max(snapshot.cashFen ?? 0, 1)
-        let billsAndDebt = max(Int64(0), plan.fixedPaymentsFen + result.dueFen)
-        let reserves = result.extraDebtReserveFen + plan.wishesFen + plan.settings.emergencyFen + plan.savingsFen
-        let free = max(Int64(0), result.discretionaryFen)
-
-        return FolioCard(padding: 18) {
-            VStack(alignment: .leading, spacing: 14) {
-                HStack {
-                    Text("资金分配一览")
-                        .font(.headline.weight(.bold))
-                    Spacer()
-                    FolioHelpTip(
-                        title: "钱是怎么算出来的",
-                        message: "从可用现金中扣除固定待付、待还款和各项预留。已预留的钱转入储蓄卡时，只改变存放账户。"
-                    )
-                }
-
-                if !hidden && (snapshot.cashFen ?? 0) > 0 {
-                    VStack(spacing: 8) {
-                        GeometryReader { proxy in
-                            let billShare = min(1, Double(billsAndDebt) / Double(totalCash))
-                            let reserveShare = min(max(0, 1 - billShare), Double(reserves) / Double(totalCash))
-                            let freeShare = min(max(0, 1 - billShare - reserveShare), Double(free) / Double(totalCash))
-                            HStack(spacing: 3) {
-                                if billShare > 0.01 {
-                                    Capsule().fill(Color(red: 0.96, green: 0.47, blue: 0.18))
-                                        .frame(width: max(8, proxy.size.width * billShare - 3))
-                                }
-                                if reserveShare > 0.01 {
-                                    Capsule().fill(Color(red: 0.55, green: 0.35, blue: 0.95))
-                                        .frame(width: max(8, proxy.size.width * reserveShare - 3))
-                                }
-                                if freeShare > 0.01 {
-                                    Capsule().fill(FolioTheme.positive)
-                                        .frame(width: max(8, proxy.size.width * freeShare))
-                                }
-                            }
-                        }
-                        .frame(height: 10)
-
-                        HStack(spacing: 14) {
-                            legendDot("待付/还款", color: Color(red: 0.96, green: 0.47, blue: 0.18))
-                            legendDot("各项预留", color: Color(red: 0.55, green: 0.35, blue: 0.95))
-                            legendDot("自由支配", color: FolioTheme.positive)
-                            Spacer()
-                        }
-                    }
-                }
-
-                VStack(spacing: 10) {
-                    if let cash = snapshot.cashFen {
-                        breakdownRow("当前可用现金", amount: cash)
-                    }
-                    if plan.fixedPaymentsFen > 0 {
-                        breakdownRow("固定待付", amount: -plan.fixedPaymentsFen)
-                    }
-                    if result.dueFen > 0 {
-                        breakdownRow(plan.hasEstimates ? "本期还款（含预计）" : "本期还款", amount: -result.dueFen)
-                    }
-                    FolioDivider(inset: 0)
-                    breakdownRow("扣完待付还剩", amount: result.projectedCashFen, emphasis: true)
-                    if result.extraDebtReserveFen > 0 {
-                        breakdownRow("下期信用预留", amount: -result.extraDebtReserveFen)
-                    }
-                    if plan.savingsFen > 0 {
-                        breakdownRow("储蓄预留", amount: -plan.savingsFen)
-                            .accessibilityIdentifier("plan.savings")
-                    }
-                    if plan.wishesFen > 0 {
-                        breakdownRow("心愿预留", amount: -plan.wishesFen)
-                    }
-                    if plan.settings.emergencyFen > 0 {
-                        breakdownRow("应急金", amount: -plan.settings.emergencyFen)
-                    }
-                    FolioDivider(inset: 0)
-                    breakdownRow(
-                        "可自由支配",
-                        amount: result.discretionaryFen,
-                        emphasis: true,
-                        tint: !hidden && result.discretionaryFen < 0 ? FolioTheme.warning : FolioTheme.accent
-                    )
-                }
-
-                if let available = result.availableToAllocateFen, let cost = plan.livingCostFen {
-                    VStack(spacing: 8) {
-                        breakdownRow("剩余基本生活费", amount: cost)
-                        breakdownRow("还可额外安排", amount: available, emphasis: true, tint: FolioTheme.positive)
-                        if !hidden, let gap = result.livingShortfallFen, gap > 0 {
-                            Label("基本生活费还差 \(Yuan.format(gap))。", systemImage: "exclamationmark.triangle.fill")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(FolioTheme.warning)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                    }
-                    .padding(12)
-                    .background(
-                        FolioTheme.cardSecondary,
-                        in: RoundedRectangle(cornerRadius: FolioRadius.control, style: .continuous))
-                }
-            }
-        }
-    }
-
-    private func legendDot(_ title: String, color: Color) -> some View {
-        HStack(spacing: 5) {
-            Circle().fill(color).frame(width: 7, height: 7)
-            Text(title).font(.caption2).foregroundStyle(.secondary)
-        }
-    }
-
-    private func breakdownRow(_ label: String, amount: Int64, emphasis: Bool = false, tint: Color? = nil) -> some View {
-        HStack {
-            Text(label)
-                .font(.subheadline.weight(emphasis ? .semibold : .regular))
-                .foregroundStyle(emphasis ? .primary : .secondary)
-            Spacer()
-            Text(shown(amount))
-                .font(.subheadline.weight(emphasis ? .bold : .medium))
-                .monospacedDigit()
-                .foregroundStyle(tint ?? (emphasis ? Color.primary : Color.secondary))
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
-                .privacySensitive()
-        }
-    }
-
-    private func upcomingCard(current: [Upcoming]) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            FolioSectionHeader("本期待付", subtitle: "\(current.count) 笔") {
-                Button {
-                    present(.addBill)
-                } label: {
-                    Label("添加待付", systemImage: "plus")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(FolioTheme.accent)
-                        .padding(.horizontal, 11)
-                        .padding(.vertical, 6)
-                        .background(FolioTheme.accentSoft, in: Capsule())
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("plan.addBill")
-            }
-
-            if current.isEmpty {
-                FolioCard(padding: 18, cornerRadius: 20) {
-                    HStack(spacing: 12) {
-                        FolioIconBadge(symbol: "calendar.badge.checkmark", color: FolioTheme.positive, size: 38)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("本期暂无待付账单")
-                                .font(.subheadline.weight(.semibold))
-                            Text("可添加房租、水电或订阅；信用卡还款会自动带入。")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                }
-            } else {
-                FolioCard(padding: 6) {
-                    VStack(spacing: 0) {
-                        ForEach(Array(current.enumerated()), id: \.element.id) { index, item in
-                            upcomingRow(item)
-                            if index < current.count - 1 {
-                                FolioDivider(inset: 62)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    private func laterCard(later: [Upcoming]) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            FolioSectionHeader("之后要付", subtitle: "\(later.count) 笔")
-            FolioCard(padding: 6) {
-                VStack(spacing: 0) {
-                    ForEach(Array(later.enumerated()), id: \.element.id) { index, item in
-                        upcomingRow(item)
-                        if index < later.count - 1 {
-                            FolioDivider(inset: 62)
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var wishesShortcutCard: some View {
-        let content = FolioCard(padding: 16, cornerRadius: 20) {
-            HStack(spacing: 12) {
-                FolioIconBadge(symbol: "heart.fill", color: Color(red: 0.92, green: 0.30, blue: 0.50), size: 38)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("心愿单").font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
-                    Text(plan.wishesFen > 0 ? "已为心愿预留 \(shown(plan.wishesFen))" : "把想买的东西放进心愿单慢慢攒")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-                Spacer()
-                Image(systemName: "chevron.right").font(.caption2.bold()).foregroundStyle(.tertiary)
-            }
-        }
-        if let onOpenWishes {
-            Button(action: onOpenWishes) { content }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("plan.wishes")
-        } else {
-            NavigationLink(value: LedgerDestination.wishlist) { content }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("plan.wishes")
-        }
-    }
-
-    @ViewBuilder
-    private func upcomingRow(_ item: Upcoming) -> some View {
-        switch item {
-        case .bill(let bill):
-            Button {
-                present(.bill(bill))
-            } label: {
-                HStack {
-                    itemContent(item)
-                    Image(systemName: "chevron.right").font(.caption2.bold()).foregroundStyle(.tertiary)
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 10)
-                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityIdentifier("plan.bill.\(bill.name)")
-        case .debt(let payment):
-            if snapshot.creditAccounts.contains(where: { $0.id == payment.creditID }) {
-                let destination =
-                    payment.statementID.map { LedgerDestination.statement(payment.creditID, $0) }
-                    ?? .credit(payment.creditID)
-                NavigationLink(value: destination) {
-                    HStack {
-                        itemContent(item)
-                        Image(systemName: "chevron.right").font(.caption2.bold()).foregroundStyle(.tertiary)
+            .font(FolioFont.detail.weight(.semibold))
+            .foregroundStyle(FolioTheme.accent)
+            .padding(.vertical, -8)
+        }
+    }
+
+    @ViewBuilder private var payday: some View {
+        if window.usesPayday {
+            let day = CreditCycle.date(window.endExclusive)
+            let date = day?.formatted(.dateTime.month().day().locale(Locale(identifier: "zh_CN")))
+            Text("\(window.days <= 365 ? date ?? window.endExclusive : window.endExclusive)发薪")
+                .font(FolioFont.caption).foregroundStyle(FolioTheme.secondaryText)
+        } else {
+            Button { present(.planningSettings) } label: {
+                Text("设置发薪日")
+                    .font(FolioFont.detail.weight(.medium)).foregroundStyle(FolioTheme.accent)
+                    .frame(minHeight: FolioLayout.minHit).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.vertical, -10)
+            .accessibilityIdentifier("plan.payday")
+        }
+    }
+
+    private var missingBalance: some View {
+        let needsAccount = snapshot.accounts.isEmpty
+        return FolioCard(padding: FolioLayout.heroInset) {
+            VStack(alignment: .leading, spacing: FolioLayout.rowGap) {
+                Text(needsAccount ? "从添加现金账户开始" : "资金计划待核对")
+                    .font(FolioFont.section)
+                    .accessibilityIdentifier("plan.discretionary")
+                Text(plan.issue?.errorDescription ?? "添加银行卡或现金账户后，就能计算这段时间还能花多少。")
+                    .font(FolioFont.detail).foregroundStyle(FolioTheme.secondaryText)
+                Button(needsAccount ? "添加账户" : "核对计划设置") {
+                    present(needsAccount ? .account(.bank) : .planningSettings)
+                }
+                .buttonStyle(FolioPrimaryActionStyle())
+                .accessibilityIdentifier("plan.resolve")
+            }
+        }
+    }
+
+    private var gaps: some View {
+        FolioCard {
+            VStack(alignment: .leading, spacing: FolioLayout.rowGap) {
+                Label("扣款账户余额不足", systemImage: "exclamationmark.triangle")
+                    .font(FolioFont.headline).foregroundStyle(FolioTheme.warning)
+                ForEach(plan.gaps) { gap in
+                    Text("\(gap.name) 从 \(gap.firstShortDay) 起可能不足，本期还差 \(Yuan.format(gap.amountFen))。")
+                        .font(FolioFont.detail).monospacedDigit().privacySensitive()
+                }
+            }
+        }
+    }
+
+    private func payments(_ rows: [Upcoming], thisPeriod: Bool) -> some View {
+        // Keep overdue items and today's payments visible even in a long list.
+        let limit = thisPeriod ? max(3, rows.prefix { $0.day <= window.today }.count) : rows.count
+        let visible = rows.prefix(showAllPayments ? rows.count : limit)
+        return VStack(alignment: .leading, spacing: 8) {
+            FolioSectionHeader(thisPeriod ? "本期待付" : "之后要付") {
+                if thisPeriod, let result = plan.projection {
+                    total(plan.fixedPaymentsFen + result.dueFen, id: "plan.due")
+                } else {
+                    Text("\(rows.count) 笔").font(FolioFont.detail).foregroundStyle(FolioTheme.secondaryText)
+                }
+            }
+            .padding(.horizontal, 4)
+
+            if rows.isEmpty {
+                Button { present(.addBill) } label: {
+                    FolioCard {
+                        HStack(spacing: FolioLayout.rowGap) {
+                            FolioIconBadge(symbol: "calendar.badge.plus", color: FolioTheme.accent)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("本期暂无待付").font(FolioFont.headline).foregroundStyle(FolioTheme.text)
+                                Text("添加房租、水电费或订阅").font(FolioFont.detail)
+                                    .foregroundStyle(FolioTheme.accent)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
                     }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 10)
-                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityIdentifier("plan.credit.\(payment.name)")
+                .accessibilityIdentifier("plan.firstBill")
             } else {
-                itemContent(item)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 10)
+                FolioCard(padding: 0) {
+                    VStack(spacing: 0) {
+                        ForEach(visible) { item in
+                            if item.id != rows.first?.id { FolioDivider() }
+                            paymentRow(item)
+                        }
+                        if rows.count > limit {
+                            FolioDivider(inset: 0)
+                            Button { showAllPayments.toggle() } label: {
+                                Label(showAllPayments ? "收起" : "查看全部 \(rows.count) 笔",
+                                      systemImage: showAllPayments ? "chevron.up" : "chevron.down")
+                                    .font(FolioFont.detail.weight(.medium)).foregroundStyle(FolioTheme.accent)
+                                    .frame(maxWidth: .infinity, minHeight: FolioLayout.minHit)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("plan.allPayments")
+                        }
+                    }
+                    .padding(.horizontal, FolioLayout.cardInset)
+                }
+            }
+            if !thisPeriod {
+                Text("这些款项不计入本期待付，已提前留出的还款金列在「已预留」中。")
+                    .font(FolioFont.caption).foregroundStyle(FolioTheme.secondaryText)
+                    .padding(.horizontal, 4)
             }
         }
     }
 
-    private func itemContent(_ item: Upcoming) -> some View {
+    @ViewBuilder private func paymentRow(_ item: Upcoming) -> some View {
+        switch item {
+        case .bill(let bill):
+            Button { present(.bill(bill)) } label: { paymentLine(item) }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("plan.bill.\(bill.name)")
+        case .debt(let payment):
+            if snapshot.creditAccounts.contains(where: { $0.id == payment.creditID }) {
+                let destination = payment.statementID.map { LedgerDestination.statement(payment.creditID, $0) }
+                    ?? .credit(payment.creditID)
+                NavigationLink(value: destination) { paymentLine(item) }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("plan.credit.\(payment.name)")
+            } else {
+                paymentLine(item, disclosure: false)
+            }
+        }
+    }
+
+    private func paymentLine(_ item: Upcoming, disclosure: Bool = true) -> some View {
         let overdue = item.day < window.today
-        let day = item.day == window.today ? "今天" : item.day
         let payer = snapshot.accounts.first { $0.id == item.accountID }?.name
-        return HStack(spacing: 12) {
-            FolioIconBadge(
-                symbol: item.symbol,
-                color: overdue ? FolioTheme.warning : FolioTheme.accent,
-                size: 38
-            )
-            VStack(alignment: .leading, spacing: 3) {
-                Text(item.name)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-                Text([overdue ? "\(day) 已过期" : day, item.caption, payer].compactMap { $0 }.joined(separator: " · "))
-                    .font(.caption)
-                    .foregroundStyle(overdue ? FolioTheme.warning : .secondary)
-            }
-            Spacer(minLength: 6)
-            Text(shown(item.amount))
-                .font(.subheadline.weight(.bold))
-                .monospacedDigit()
-                .foregroundStyle(.primary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
-                .privacySensitive()
+        let subtitle = [dueDate(item.day), item.caption, payer].compactMap { $0 }.joined(separator: " · ")
+        return FolioLedgerLine(
+            symbol: item.symbol, tint: overdue ? FolioTheme.warning : FolioTheme.accent, disclosure: disclosure
+        ) {
+            Text(item.name).font(FolioFont.headline)
+            Text(subtitle)
+                .font(FolioFont.caption)
+                .foregroundStyle(overdue ? FolioTheme.warning : FolioTheme.secondaryText)
+        } value: {
+            FolioLedgerAmount(shown(item.amount)).font(FolioFont.amount)
         }
     }
 
-    private func shown(_ value: Int64) -> String { hidden ? "••••••" : Yuan.format(value) }
+    private func dueDate(_ day: String) -> String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        guard let start = CreditCycle.date(window.today, timeZone: .gmt),
+              let end = CreditCycle.date(day, timeZone: .gmt),
+              let delta = calendar.dateComponents([.day], from: start, to: end).day
+        else { return day }
+        let date = calendar.dateComponents([.month, .day], from: end)
+        guard let month = date.month, let number = date.day else { return day }
+        let stamp = day.prefix(4) == window.today.prefix(4) ? "\(month)月\(number)日" : day
+        switch delta {
+        case ..<0: return "已逾期 · \(stamp)"
+        case 0: return "今天"
+        case 1: return "明天 · \(stamp)"
+        case 2...30: return "\(delta) 天后 · \(stamp)"
+        default: return stamp
+        }
+    }
+
+    private func reserves(_ result: SpendingPlan.Projection) -> some View {
+        let reserved = result.projectedCashFen - result.discretionaryFen
+        return VStack(alignment: .leading, spacing: 8) {
+            FolioSectionHeader("已预留") {
+                total(reserved, id: "plan.reserved")
+            }
+            .padding(.horizontal, 4)
+            FolioCard(padding: 0) {
+                VStack(spacing: 0) {
+                    if reserved == 0 || plan.settings.emergencyFen > 0 {
+                        Button { present(.planningSettings) } label: {
+                            reserveLine("应急金", symbol: "shield", amount: plan.settings.emergencyFen,
+                                        note: reserved == 0 ? "设置应急金，为意外支出留点余地" : "暂不用于日常开销")
+                        }
+                        .accessibilityIdentifier("plan.emergencyReserve")
+                    }
+                    if result.extraDebtReserveFen > 0 {
+                        if plan.settings.emergencyFen > 0 { FolioDivider() }
+                        reserveLine("后续还款预留", symbol: "creditcard", amount: result.extraDebtReserveFen,
+                                    note: "还款日在本期之后", disclosure: false)
+                    }
+                    if plan.savingsFen > 0 {
+                        if plan.settings.emergencyFen > 0 || result.extraDebtReserveFen > 0 { FolioDivider() }
+                        if let openSegment {
+                            Button { openSegment(.savings) } label: { savingsLine(disclosure: true) }
+                                .accessibilityIdentifier("plan.savings")
+                        } else {
+                            savingsLine(disclosure: false)
+                        }
+                    }
+                    if plan.wishesFen > 0 {
+                        if reserved > plan.wishesFen { FolioDivider() }
+                        Group {
+                            if let openSegment {
+                                Button { openSegment(.wishes) } label: { wishLine }
+                            } else {
+                                NavigationLink(value: LedgerDestination.wishlist) { wishLine }
+                            }
+                        }
+                        .accessibilityIdentifier("plan.wishes")
+                    }
+                }
+                .buttonStyle(.plain)
+                .padding(.horizontal, FolioLayout.cardInset)
+            }
+        }
+    }
+
+    private func savingsLine(disclosure: Bool) -> some View {
+        let accounts = snapshot.accounts.filter { snapshot.savings.reservedFen(in: $0.id) > 0 }
+        let note: String
+        if !hidden, let first = accounts.first {
+            note = accounts.count == 1 ? "存放在\(first.name)" : "分布在 \(accounts.count) 个账户"
+        } else {
+            note = "查看储蓄目标与存取记录"
+        }
+        return reserveLine("储蓄预留", symbol: "banknote", amount: plan.savingsFen, note: note, disclosure: disclosure)
+    }
+
+    private var wishLine: some View {
+        reserveLine("心愿预留", symbol: "heart", amount: plan.wishesFen, note: "查看心愿与购买进度")
+    }
+
+    private func reserveLine(_ title: String, symbol: String, amount: Int64, note: String, disclosure: Bool = true)
+        -> some View
+    {
+        FolioLedgerLine(symbol: symbol, tint: FolioTheme.accent, disclosure: disclosure) {
+            Text(title).font(FolioFont.headline)
+            Text(note).font(FolioFont.caption).foregroundStyle(FolioTheme.secondaryText)
+        } value: {
+            FolioLedgerAmount(shown(amount)).font(FolioFont.amount)
+        }
+    }
+
+    private func livingCosts(cost: Int64, available: Int64, gap: Int64?) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            FolioSectionHeader("日常开销").padding(.horizontal, 4)
+            FolioCard {
+                VStack(alignment: .leading, spacing: FolioLayout.rowGap) {
+                    PlanValueLine("剩余基本生活费", amount: shown(cost))
+                    PlanValueLine("还可额外安排", amount: shown(available), emphasis: true)
+                    if !hidden, let gap, gap > 0 {
+                        Label("基本生活费还差 \(Yuan.format(gap))。", systemImage: "exclamationmark.triangle")
+                            .font(FolioFont.detail).foregroundStyle(FolioTheme.warning).privacySensitive()
+                    } else {
+                        Text("生活费已包含在可支配金额内。")
+                            .font(FolioFont.caption).foregroundStyle(FolioTheme.secondaryText)
+                    }
+                }
+            }
+        }
+    }
+
+    private func total(_ amount: Int64, id: String) -> some View {
+        FolioLedgerAmount(shown(amount))
+            .font(FolioFont.detail.weight(.medium)).foregroundStyle(FolioTheme.secondaryText)
+            .accessibilityIdentifier(id)
+    }
+
+    private func shown(_ value: Int64) -> String { hidden ? "••••" : Yuan.format(value) }
+}
+
+private struct PlanCalculation: View {
+    @Environment(\.dismiss) private var dismiss
+    let plan: CashPlan
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                if let result = plan.projection, let cash = plan.cashFen {
+                    VStack(alignment: .leading, spacing: FolioLayout.cardInset) {
+                        Text(plan.window.usesPayday
+                             ? "下次发薪日 \(plan.window.endExclusive)，本期算到发薪前一天。未到账的工资暂不计入。"
+                             : "从今天起滚动计算未来 30 天。未到账的收入暂不计入。")
+                            .font(FolioFont.detail).foregroundStyle(FolioTheme.secondaryText)
+                        FolioCard {
+                            VStack(spacing: FolioLayout.rowGap) {
+                                PlanValueLine("当前可用现金", amount: Yuan.format(cash))
+                                PlanValueLine("固定待付", amount: Yuan.format(-plan.fixedPaymentsFen))
+                                PlanValueLine(plan.hasEstimates ? "本期还款（含预计）" : "本期还款",
+                                              amount: Yuan.format(-result.dueFen))
+                                FolioDivider(inset: 0)
+                                PlanValueLine("扣完待付还剩", amount: Yuan.format(result.projectedCashFen), emphasis: true)
+                                if plan.settings.emergencyFen > 0 {
+                                    PlanValueLine("应急金", amount: Yuan.format(-plan.settings.emergencyFen))
+                                }
+                                if result.extraDebtReserveFen > 0 {
+                                    PlanValueLine("后续还款预留", amount: Yuan.format(-result.extraDebtReserveFen))
+                                }
+                                if plan.savingsFen > 0 {
+                                    PlanValueLine("储蓄预留", amount: Yuan.format(-plan.savingsFen))
+                                }
+                                if plan.wishesFen > 0 {
+                                    PlanValueLine("心愿预留", amount: Yuan.format(-plan.wishesFen))
+                                }
+                                FolioDivider(inset: 0)
+                                PlanValueLine("可支配", amount: Yuan.format(result.discretionaryFen), emphasis: true)
+                                    .foregroundStyle(result.discretionaryFen < 0 ? FolioTheme.warning : FolioTheme.text)
+                            }
+                        }
+                        Text("已到期但还没付的款项也算在本期。把已预留的钱转入储蓄卡，只改变存放账户，不会重复扣减。")
+                            .font(FolioFont.detail).foregroundStyle(FolioTheme.secondaryText)
+                    }
+                    .frame(maxWidth: FolioLayout.maxContentWidth)
+                    .padding(FolioLayout.cardInset)
+                }
+            }
+            .folioCanvasBackground()
+            .navigationTitle("可支配金额明细")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("完成") { dismiss() }.accessibilityIdentifier("plan.calculation.done")
+                }
+            }
+        }
+    }
+}
+
+struct PlanValueLine: View {
+    let title: String
+    let amount: String
+    let emphasis: Bool
+
+    init(_ title: String, amount: String, emphasis: Bool = false) {
+        self.title = title
+        self.amount = amount
+        self.emphasis = emphasis
+    }
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: FolioLayout.rowGap) {
+                Text(title).fixedSize()
+                Spacer(minLength: 0)
+                Text(amount).fixedSize().monospacedDigit()
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title)
+                FolioLedgerAmount(amount)
+            }
+        }
+        .font(emphasis ? FolioFont.headline : FolioFont.detail)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .privacySensitive()
+        .accessibilityElement(children: .combine)
+    }
 }
 
 enum Upcoming: Identifiable {

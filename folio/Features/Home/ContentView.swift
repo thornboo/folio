@@ -267,9 +267,9 @@ struct ContentView: View {
                         snapshot: snapshot,
                         hidden: $hidden,
                         segment: $planSegment,
-                        present: { route = $0 },
-                        push: { planPath.append($0) }
+                        present: { route = $0 }
                     )
+                    .accessibilityHidden(route != nil)
                     .navigationDestination(for: LedgerDestination.self) { destination in
                         destinationView(destination, path: $planPath)
                             .toolbar(.hidden, for: .tabBar)

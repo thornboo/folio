@@ -11,6 +11,7 @@ struct SavingsGoalDetail: View {
     @Binding var hidden: Bool
     let onOpenEntry: (LedgerEntry) -> Void
     @Environment(LedgerSession.self) private var session
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var editor: Editor?
     @State private var issue: String?
 
@@ -20,29 +21,14 @@ struct SavingsGoalDetail: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                SavingsBanner(balance: goal.reservedFen, monthly: goal.monthlyNetFen, hidden: $hidden)
-                if hidden {
-                    Text("显示金额后可存入、取出或调整计划。")
-                        .font(.footnote).foregroundStyle(.secondary)
-                } else if snapshot.accounts.isEmpty {
-                    Text("先在「资产」添加银行卡或其他现金账户，就可以存入。")
-                        .font(.footnote).foregroundStyle(.secondary)
-                } else {
-                    HStack(spacing: 8) {
-                        action("原卡预留", symbol: "plus.circle.fill", editor: .reserve)
-                        action("关联已有转账", symbol: "arrow.left.arrow.right", editor: .transfer)
-                        action("取出", symbol: "minus.circle", editor: .withdraw)
-                            .disabled(goal.reservedFen == 0)
-                            .opacity(goal.reservedFen == 0 ? 0.45 : 1)
-                    }
-                }
+            VStack(alignment: .leading, spacing: FolioLayout.sectionGap) {
+                summary
                 if !goal.positions.isEmpty { positions }
-                if draft.targetFen != nil || draft.targetDay != nil || draft.hasSchedule { plan }
+                if draft.targetDay != nil || draft.hasSchedule { plan }
                 if !goal.events.isEmpty { history }
             }
-            .frame(maxWidth: 640)
-            .padding(.horizontal, 16)
+            .frame(maxWidth: FolioLayout.maxContentWidth)
+            .padding(.horizontal, FolioLayout.pageInset)
             .padding(.top, 10)
             .padding(.bottom, 32)
             .frame(maxWidth: .infinity)
@@ -80,81 +66,129 @@ struct SavingsGoalDetail: View {
         }
     }
 
+    private var summary: some View {
+        VStack(alignment: .leading, spacing: FolioLayout.rowGap) {
+            FolioPlanSummary(
+                title: "已存金额", amount: hidden ? "••••••" : Yuan.format(goal.reservedFen),
+                amountID: "savings.value"
+            ) {
+                if !hidden, let target = draft.targetFen {
+                    FolioProgressBar(fraction: Double(goal.reservedFen) / Double(target))
+                    Text("目标 \(Yuan.format(target)) · \(goal.gapLabel(to: target))")
+                        .font(FolioFont.detail).monospacedDigit()
+                        .foregroundStyle(FolioTheme.secondaryText).privacySensitive()
+                    FolioDivider(inset: 0)
+                }
+                SavingsMonthlyNet(amount: goal.monthlyNetFen, hidden: hidden, id: "savings.goalNet")
+            }
+            if hidden {
+                Text("显示金额后可存入、取出或调整计划。")
+                    .font(FolioFont.caption).foregroundStyle(FolioTheme.secondaryText)
+            } else if snapshot.accounts.isEmpty {
+                Text("先在「资产」添加银行卡或其他现金账户，就可以存入。")
+                    .font(FolioFont.caption).foregroundStyle(FolioTheme.secondaryText)
+            } else {
+                if typeSize >= .xxLarge {
+                    VStack(spacing: 8) { actions }
+                } else {
+                    HStack(spacing: 8) { actions }
+                }
+                Text("钱留在原卡就选预留。已转到另一张卡，关联转账后只扣新增的部分。")
+                    .font(FolioFont.caption).foregroundStyle(FolioTheme.secondaryText)
+                    .padding(.horizontal, 4)
+            }
+        }
+    }
+
+    @ViewBuilder private var actions: some View {
+        action("原卡预留", symbol: "plus.circle", editor: .reserve)
+        action("关联已有转账", symbol: "arrow.left.arrow.right", editor: .transfer)
+        action("取出", symbol: "minus.circle", editor: .withdraw)
+            .disabled(goal.reservedFen == 0)
+            .opacity(goal.reservedFen == 0 ? 0.45 : 1)
+    }
+
     private func action(_ title: String, symbol: String, editor selection: Editor) -> some View {
         let primary = selection == .reserve
         return Button {
             editor = selection
         } label: {
-            VStack(spacing: 6) {
-                Image(systemName: symbol).font(.headline)
-                Text(title).font(.footnote.weight(.semibold))
+            Group {
+                if typeSize >= .xxLarge {
+                    Label(title, systemImage: symbol).font(FolioFont.headline)
+                } else {
+                    VStack(spacing: 6) {
+                        Image(systemName: symbol).font(.headline).accessibilityHidden(true)
+                        Text(title).font(FolioFont.caption.weight(.semibold))
+                    }
+                }
             }
-            .foregroundStyle(primary ? .white : FolioTheme.accent)
-            .frame(maxWidth: .infinity, minHeight: 68)
+            .foregroundStyle(primary ? FolioTheme.onAction : FolioTheme.onAccentSoft)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, minHeight: typeSize >= .xxLarge ? FolioLayout.minActionHeight : 68)
             .background(
-                primary ? FolioTheme.accent : FolioTheme.accentSoft, in: .rect(cornerRadius: FolioRadius.control))
+                primary ? FolioTheme.actionFill : FolioTheme.accentSoft, in: .rect(cornerRadius: FolioRadius.control))
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("savings.\(selection.rawValue)")
     }
 
     private var positions: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            FolioSectionHeader("存放账户")
-            FolioCard(padding: 16) {
-                VStack(alignment: .leading, spacing: 12) {
-                    ForEach(snapshot.accounts) { account in
+        let accounts = snapshot.accounts.filter { goal.positions[$0.id] != nil }
+        return VStack(alignment: .leading, spacing: 8) {
+            FolioSectionHeader("存放账户").padding(.horizontal, 4)
+            FolioCard(padding: 0) {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(accounts) { account in
                         if let saved = goal.positions[account.id] {
                             let style = FolioCategoryStyle.forAccount(account.kind)
-                            HStack {
-                                FolioIconBadge(symbol: style.symbol, color: style.color, size: 34)
-                                Text(account.name).font(.subheadline.weight(.medium))
-                                Spacer()
-                                Text(hidden ? "••••" : Yuan.format(saved))
-                                    .font(.subheadline.bold()).monospacedDigit().privacySensitive()
+                            if account.id != accounts.first?.id { FolioDivider() }
+                            FolioLedgerLine(symbol: style.symbol, tint: style.color) {
+                                Text(account.name).font(FolioFont.headline)
+                            } value: {
+                                FolioLedgerAmount(hidden ? "••••" : Yuan.format(saved))
+                                    .font(FolioFont.amount)
+                                    .foregroundStyle(hidden ? FolioTheme.secondaryText : FolioTheme.text)
                                     .accessibilityIdentifier("savings.position.\(account.name)")
                             }
                             if !hidden && book.reservedFen(in: account.id) > account.availableToPayFen {
                                 Label("该账户余额不足以覆盖已存金额，请核对转账或取出记录。", systemImage: "exclamationmark.triangle")
-                                    .font(.footnote).foregroundStyle(FolioTheme.warning)
+                                    .font(FolioFont.caption).foregroundStyle(FolioTheme.warning)
+                                    .padding(.bottom, FolioLayout.rowGap)
                                     .accessibilityIdentifier("savings.shortfall")
                             }
                         }
                     }
                 }
+                .padding(.horizontal, FolioLayout.cardInset)
             }
         }
     }
 
     private var plan: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 8) {
             FolioSectionHeader("储蓄计划") {
                 if draft.hasSchedule && !hidden {
-                    Button(draft.paused ? "恢复建议" : "暂停建议") {
+                    Button {
                         var changed = draft
                         changed.paused.toggle()
                         update { try await $0.editSavingsGoal(goal, to: changed) }
+                    } label: {
+                        Text(draft.paused ? "恢复建议" : "暂停建议").frame(minHeight: FolioLayout.minHit)
                     }
-                    .font(.subheadline.weight(.medium))
+                    .font(FolioFont.detail.weight(.medium))
                     .accessibilityIdentifier(draft.paused ? "savings.resume" : "savings.pause")
                 }
             }
-            FolioCard(padding: 16) {
-                VStack(alignment: .leading, spacing: 12) {
-                    if let target = draft.targetFen {
-                        LabeledContent("目标金额", value: hidden ? "••••" : Yuan.format(target)).privacySensitive()
-                        if !hidden {
-                            FolioProgressBar(
-                                fraction: Double(goal.reservedFen) / Double(target),
-                                tint: goal.reservedFen >= target ? FolioTheme.positive : FolioTheme.accent)
-                        }
-                    }
+            .padding(.horizontal, 4)
+            FolioCard {
+                VStack(alignment: .leading, spacing: FolioLayout.rowGap) {
                     if let day = draft.targetDay { LabeledContent("目标日期", value: day) }
                     if let monthly = draft.monthlyFen {
-                        LabeledContent("每月存入", value: hidden ? "••••" : Yuan.format(monthly)).privacySensitive()
+                        LabeledContent("每月计划", value: hidden ? "••••" : Yuan.format(monthly)).privacySensitive()
                     }
                     if let percent = draft.incomePercent {
-                        LabeledContent("按到账收入存入", value: hidden ? "••••" : "\(percent)%").privacySensitive()
+                        LabeledContent("到账收入比例", value: hidden ? "••••" : "\(percent)%").privacySensitive()
                         if !hidden, let income = book.monthlyIncomeFen {
                             LabeledContent("本月已到账收入", value: Yuan.format(income)).privacySensitive()
                         }
@@ -166,20 +200,23 @@ struct SavingsGoalDetail: View {
                                 editor = .suggested
                             } label: {
                                 HStack {
-                                    Label("本月建议再存 \(Yuan.format(suggestion))", systemImage: "sparkles")
+                                    Text("本月建议再存 \(Yuan.format(suggestion))").monospacedDigit()
                                     Spacer()
-                                    Image(systemName: "chevron.right").font(.caption.bold())
+                                    Image(systemName: "chevron.right").font(FolioFont.caption.bold())
+                                        .accessibilityHidden(true)
                                 }
                                 .fontWeight(.semibold).foregroundStyle(FolioTheme.accent)
+                                .frame(minHeight: FolioLayout.minHit).contentShape(Rectangle())
+                                .privacySensitive()
                             }
                             .buttonStyle(.plain)
                             .accessibilityIdentifier("savings.suggestion")
                         } else {
-                            Text(planNote).font(.footnote).foregroundStyle(.secondary)
+                            Text(planNote).font(FolioFont.caption).foregroundStyle(FolioTheme.secondaryText)
                         }
                     }
                 }
-                .font(.subheadline)
+                .font(FolioFont.detail).monospacedDigit()
             }
         }
     }
@@ -195,10 +232,11 @@ struct SavingsGoalDetail: View {
 
     private var history: some View {
         let entries = Dictionary(uniqueKeysWithValues: snapshot.entries.map { ($0.id, $0) })
-        return VStack(alignment: .leading, spacing: 10) {
+        return VStack(alignment: .leading, spacing: 8) {
             FolioSectionHeader("存取记录", subtitle: "\(goal.events.count) 条")
-            FolioCard(padding: 16) {
-                LazyVStack(spacing: 12) {
+                .padding(.horizontal, 4)
+            FolioCard(padding: 0) {
+                LazyVStack(spacing: 0) {
                     ForEach(goal.events) { event in
                         if event.id != goal.events.first?.id { FolioDivider(inset: 0) }
                         SavingsHistoryRow(
@@ -209,6 +247,7 @@ struct SavingsGoalDetail: View {
                         }
                     }
                 }
+                .padding(.horizontal, FolioLayout.cardInset)
             }
         }
     }

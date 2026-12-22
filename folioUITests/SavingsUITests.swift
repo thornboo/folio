@@ -129,10 +129,12 @@ final class SavingsUITests: LedgerAppTests {
         expectText("+¥400.00", for: app.staticTexts["savings.monthlyNet"])
         capture(app, "S09-Overview")
         tap(app.segmentedControls["plan.segment"].buttons["资金计划"])
-        let row = app.staticTexts["储蓄预留"]
+        let row = app.buttons["plan.savings"]
         scrollTo(row, in: app)
-        XCTAssertTrue(row.exists)
+        XCTAssertTrue(row.label.contains("储蓄预留") && row.label.contains("¥400.00"))
         capture(app, "S10-Budget")
+        tap(row)
+        expectText("¥400.00", for: app.staticTexts["savings.total"])
         app.terminate()
         app.launch()
         expectText("¥1,600.00", for: app.staticTexts["home.discretionary"])

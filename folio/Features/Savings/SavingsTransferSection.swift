@@ -24,40 +24,46 @@ struct SavingsTransferSection: View {
 
     var body: some View {
         if !hidden || entry.savingsLinkedFen > 0 {
-            FolioCard(padding: 16) {
-                VStack(alignment: .leading, spacing: 12) {
+            FolioCard {
+                VStack(alignment: .leading, spacing: FolioLayout.rowGap) {
                     ForEach(snapshot.savings.goals) { goal in
                         if let event = link(goal) {
                             Button {
                                 onOpenSavings(goal.id)
                             } label: {
-                                HStack {
-                                    Label(goal.draft.name, systemImage: "banknote")
-                                    Spacer()
-                                    Text(hidden ? "••••" : Yuan.format(event.amountFen))
-                                        .monospacedDigit().privacySensitive()
-                                    Image(systemName: "chevron.right").font(.caption)
+                                FolioLedgerLine(symbol: "banknote", tint: FolioTheme.transfer, disclosure: true) {
+                                    Text(goal.draft.name).font(FolioFont.headline)
+                                    Text(event.kind == .withdraw ? "转回取出" : "已关联转账")
+                                        .font(FolioFont.caption).foregroundStyle(FolioTheme.secondaryText)
+                                } value: {
+                                    FolioLedgerAmount(hidden ? "••••" : Yuan.format(event.amountFen))
+                                        .font(FolioFont.amount).foregroundStyle(FolioTheme.transfer)
+                                        .accessibilityLabel(hidden ? "金额已隐藏" : Yuan.format(event.amountFen))
                                 }
                             }
+                            .buttonStyle(.plain)
                             .accessibilityIdentifier("detail.savings.\(goal.draft.name)")
                             if !hidden {
-                                Text(description(of: event)).font(.footnote).foregroundStyle(.secondary)
-                                    .privacySensitive()
+                                Text(description(of: event)).font(FolioFont.caption)
+                                    .foregroundStyle(FolioTheme.secondaryText).monospacedDigit().privacySensitive()
                             }
+                            FolioDivider(inset: 0)
                         }
                     }
                     if entry.savingsLinkedFen > 0 {
                         if !hidden && entry.unassignedTransferFen > 0 {
                             LabeledContent("保留普通转账", value: Yuan.format(entry.unassignedTransferFen))
-                                .privacySensitive().accessibilityIdentifier("detail.ordinaryTransfer")
+                                .monospacedDigit().privacySensitive().accessibilityIdentifier("detail.ordinaryTransfer")
                         }
                         Text("编辑或撤销这笔转账前，请先到储蓄目标中解除关联。")
-                            .font(.footnote).foregroundStyle(.secondary)
+                            .font(FolioFont.caption).foregroundStyle(FolioTheme.secondaryText)
                     }
                     if !hidden && entry.unassignedTransferFen > 0 {
                         if snapshot.savings.goals.isEmpty {
-                            Button("前往储蓄新建目标") { onOpenSavings(nil) }
-                                .accessibilityIdentifier("detail.newSavings")
+                            Button { onOpenSavings(nil) } label: {
+                                Label("新建储蓄目标", systemImage: "plus").frame(minHeight: FolioLayout.minHit)
+                            }
+                            .accessibilityIdentifier("detail.newSavings")
                         } else if !options.isEmpty {
                             Menu {
                                 ForEach(options) { goal in
@@ -72,12 +78,13 @@ struct SavingsTransferSection: View {
                                 }
                             } label: {
                                 Label("关联储蓄", systemImage: "banknote")
+                                    .frame(minHeight: FolioLayout.minHit)
                             }
                             .accessibilityIdentifier("detail.linkSavings")
                         }
                     }
                 }
-                .font(.subheadline.weight(.medium))
+                .font(FolioFont.detail.weight(.medium))
                 .tint(FolioTheme.accent)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }

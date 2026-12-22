@@ -178,6 +178,68 @@ struct FolioCard<Content: View>: View {
     }
 }
 
+/// A neutral balance card for planning, savings goals and wishes. The caller
+/// supplies the visible string so the hidden amount never enters the view tree.
+struct FolioPlanSummary<Content: View>: View {
+    let title: String
+    let amount: String
+    let amountID: String
+    var tint: Color = FolioTheme.text
+    var titleID: String? = nil
+    var details: (() -> Void)? = nil
+    @ViewBuilder let content: () -> Content
+
+    private var value: some View {
+        Text(amount)
+            .fixedSize()
+            .accessibilityIdentifier(amountID)
+            .accessibilityValue(amount == "••••••" ? "金额已隐藏" : "")
+    }
+
+    var body: some View {
+        FolioCard(padding: FolioLayout.heroInset) {
+            VStack(alignment: .leading, spacing: FolioLayout.rowGap) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Group {
+                        if let details {
+                            Button(action: details) {
+                                HStack(spacing: 6) {
+                                    Text(title)
+                                    Image(systemName: "info.circle").font(FolioFont.detail)
+                                }
+                                .frame(minHeight: FolioLayout.minHit)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .padding(.vertical, -10)
+                            .accessibilityHint("查看计算明细")
+                            .accessibilityIdentifier("plan.breakdown")
+                        } else {
+                            Text(title).accessibilityAddTraits(.isHeader)
+                                .accessibilityIdentifier(titleID ?? amountID + ".title")
+                        }
+                    }
+                    .font(FolioFont.headline)
+                    .foregroundStyle(FolioTheme.secondaryText)
+
+                    ViewThatFits(in: .horizontal) {
+                        value.font(.system(.largeTitle, design: .rounded, weight: .bold))
+                        value.font(.system(.title, design: .rounded, weight: .bold))
+                        value.font(.system(size: 21, weight: .bold, design: .rounded))
+                        ScrollView(.horizontal) { value.font(.system(.title2, design: .rounded, weight: .bold)) }
+                    }
+                    .monospacedDigit()
+                    .foregroundStyle(tint)
+                    .privacySensitive()
+                }
+                content()
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .foregroundStyle(FolioTheme.text)
+        }
+    }
+}
+
 struct FolioIconBadge: View {
     let symbol: String
     let color: Color

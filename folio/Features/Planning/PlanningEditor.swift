@@ -69,8 +69,9 @@ struct PlanningEditor: View {
                     HStack {
                         Text("每月发薪日")
                         TextField("1 至 31", text: $day).keyboardType(.numberPad)
-                            .multilineTextAlignment(.trailing).accessibilityIdentifier("plan.day")
-                        Text("日").foregroundStyle(.secondary)
+                            .multilineTextAlignment(.trailing).monospacedDigit()
+                            .accessibilityLabel("每月发薪日").accessibilityIdentifier("plan.day")
+                        Text("日").foregroundStyle(FolioTheme.secondaryText)
                     }
                     if !day.isEmpty && !(1...31).contains(Int(day) ?? 0) {
                         Text("请填写 1 至 31 之间的日期。").foregroundStyle(FolioTheme.danger).font(.footnote)
@@ -81,16 +82,16 @@ struct PlanningEditor: View {
             } header: {
                 Text("发薪周期")
             } footer: {
-                Text(mode == .rolling ? "默认按未来 30 天滚动计算。" : "规划周期将算到下次发薪前一天。")
+                Text(mode == .rolling ? "按未来 30 天滚动计算，适合收入日期不固定的情况。" : "算到下次发薪前一天，未到账工资不计入可用现金。")
             }
 
             Section {
                 PlanAmountField(label: "应急金", amount: $emergency, id: "plan.emergency")
                 Toggle("刷卡消费当天就预留还款", isOn: $protect).accessibilityIdentifier("plan.protect")
             } header: {
-                Text("安全垫与预留")
+                Text("应急金与还款预留")
             } footer: {
-                Text("开启后，花呗和信用卡消费会立刻从可支配金额中留出，避免下月还不上。")
+                Text("开启后，即使还款日在本期之后，消费当天也会留出相应的还款金额。")
             }
 
             Section {
@@ -105,7 +106,7 @@ struct PlanningEditor: View {
             } header: {
                 Text("基本生活费")
             } footer: {
-                Text("留足日常吃行后，再估算还有多少钱可以分给储蓄和心愿。")
+                Text("生活费包含在可支配金额中。留足生活费后，再估算能为储蓄和心愿安排多少。")
             }
         } save: { store in
             guard let settings else { throw PlanningError.invalidAmount }
@@ -124,8 +125,9 @@ private struct PlanAmountField: View {
             HStack {
                 Text(label)
                 TextField("0.00", text: $amount).keyboardType(.decimalPad).multilineTextAlignment(.trailing)
+                    .monospacedDigit().privacySensitive()
                     .accessibilityLabel(label).accessibilityIdentifier(id)
-                Text("元").foregroundStyle(.secondary)
+                Text("元").foregroundStyle(FolioTheme.secondaryText)
             }
             if !amount.isEmpty && Yuan.parse(amount) == nil {
                 Text("请输入有效金额，最多两位小数。").foregroundStyle(FolioTheme.danger).font(.footnote)
