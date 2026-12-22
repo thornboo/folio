@@ -40,14 +40,13 @@ struct ShortcutSettingsView: View {
                     HStack {
                         Label("支付通知", systemImage: "bell.badge")
                         Spacer()
-                        let inbox = ledger.paymentInbox
-                        Text(inbox.failed ? "需检查" : inbox.sources.isEmpty ? "未开启" : "已允许 \(inbox.sources.count) 个来源")
+                        Text(ledger.paymentInbox.availability.title)
                             .foregroundStyle(.secondary)
                     }
                 }
                 .accessibilityIdentifier("shortcuts.notices")
             } footer: {
-                Text("iOS 27 通知自动化。按 App 允许接收，自动入账需要单独授权。")
+                Text(ledger.paymentInbox.availability.guidance)
             }
             .listRowBackground(FolioTheme.card)
 

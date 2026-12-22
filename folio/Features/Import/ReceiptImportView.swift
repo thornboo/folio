@@ -10,6 +10,8 @@ struct ReceiptImportView: View {
     @State private var images: [ReceiptImage] = []
     @State private var processing = false
     @State private var useModel = false
+    @State private var loadingService = true
+    @State private var serviceReadFailed = false
     @State private var settings = false
     @State private var posting = PostingOptions()
     private let shared: SharedBatch?
@@ -27,12 +29,10 @@ struct ReceiptImportView: View {
 
     private var accounts: [ImportAccount] { ImportAccount.choices(snapshot.accounts, snapshot.creditAccounts) }
 
-    private var service: ModelProfile? {
-        guard let binding = ledger.modelBinding, let prefs = ledger.models.settings,
-            let profile = prefs.active(in: binding), profile.endpoint.supportsReceiptImages,
-            prefs.permission?.allowsReceiptImages == true
-        else { return nil }
-        return profile
+    private var availability: ReceiptAvailability {
+        if loadingService { return .loading }
+        if serviceReadFailed { return .unreadable }
+        return .check(settings: ledger.models.settings, binding: ledger.modelBinding, imageCount: images.count)
     }
 
     private var automatic: Bool { posting.automatic }
@@ -40,7 +40,7 @@ struct ReceiptImportView: View {
 
     private var canStart: Bool {
         !images.isEmpty && !processing && (!automatic || limits?.valid == true)
-            && (!useModel || (service != nil && images.allSatisfy(\.inspected)))
+            && (!useModel || (availability.profile != nil && images.allSatisfy(\.inspected)))
     }
 
     var body: some View {
@@ -88,10 +88,20 @@ struct ReceiptImportView: View {
         .privacySensitive()
         .opacity(phase == .active ? 1 : 0)
         .accessibilityHidden(phase != .active)
-        .task {
-            try? await ledger.models.reload()
+        .task(id: settings) {
+            guard !settings else { return }
+            let initial = loadingService
+            loadingService = true
+            do {
+                try await ledger.models.reload()
+                serviceReadFailed = false
+            } catch {
+                guard !Task.isCancelled else { return }
+                serviceReadFailed = true
+            }
             guard !Task.isCancelled else { return }
-            if images.isEmpty { useModel = service != nil }
+            loadingService = false
+            if initial && images.isEmpty { useModel = availability.profile != nil }
             if let shared, shared.files.count > images.count {
                 issue = "部分图片无法打开，已保留在收件箱中。"
             }
@@ -162,13 +172,13 @@ struct ReceiptImportView: View {
             .pickerStyle(.segmented)
             .accessibilityIdentifier("receipts.mode")
             if useModel {
-                if let service {
+                if let service = availability.profile {
                     ModelDestinationLabel(profile: service)
                 }
                 Button {
                     settings = true
                 } label: {
-                    Label(service == nil ? "设置图片分享权限" : "AI 与隐私", systemImage: "lock.shield")
+                    Label("AI 与隐私", systemImage: "lock.shield")
                 }
                 .accessibilityIdentifier("receipts.settings")
             }
@@ -182,8 +192,8 @@ struct ReceiptImportView: View {
         } footer: {
             if !useModel {
                 Text("在本机读取有明确字段的凭证，不会发给模型。看不清的项目会提示核对。")
-            } else if service == nil {
-                Text("请选择支持识图的模型，在模型服务中打开「允许用于本账本」和「允许发送账单图片」。")
+            } else if let guidance = availability.guidance {
+                Text(guidance).accessibilityIdentifier("receipts.availability")
             } else if images.contains(where: { !$0.inspected }) {
                 Text("请移除隐私检查未完成的图片，或改用本机识别。")
             } else {

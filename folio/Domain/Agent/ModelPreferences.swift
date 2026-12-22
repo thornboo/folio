@@ -65,6 +65,11 @@ struct ModelMonth: Codable, Sendable, Equatable {
     var output = 0
     var unknown: Int { attempts - measured }
 
+    var remainingRequests: Int {
+        guard (1...1000).contains(limit), (0...limit).contains(attempts) else { return 0 }
+        return limit - attempts
+    }
+
     init(now: Date) {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(secondsFromGMT: 8 * 3600) ?? .gmt

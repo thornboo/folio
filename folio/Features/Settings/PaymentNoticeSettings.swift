@@ -16,15 +16,17 @@ struct PaymentNoticeSettings: View {
     var body: some View {
         List {
             Section {
-                DisclosureGroup {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text("1. 在下方允许一个来源，再打开「快捷指令 → 自动化」，选择收到指定 App 的通知。")
-                        Text("2. 选同一个 App，筛选扣款或支付成功提醒。微信请限定标题为「微信支付」，避免传入聊天消息。")
-                        Text("3. 添加「提交支付通知到 folio」，选定来源。将 App 名称、标题、正文和日期分别绑定到通知变量，副标题可选。")
-                        Text("4. 如果系统允许，选择立即运行。请勿把正文或日期写成固定文字。")
-                    }.font(.subheadline).foregroundStyle(.secondary).padding(.vertical, 6)
-                } label: {
-                    Label("如何设置通知自动化", systemImage: "bolt.badge.clock")
+                if inbox.availability != .manualOnly {
+                    DisclosureGroup {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text("1. 在下方允许一个来源，再打开「快捷指令 → 自动化」，选择收到指定 App 的通知。")
+                            Text("2. 选同一个 App，筛选扣款或支付成功提醒。微信请限定标题为「微信支付」，避免传入聊天消息。")
+                            Text("3. 添加「提交支付通知到 folio」，选定来源。将 App 名称、标题、正文和日期分别绑定到通知变量，副标题可选。")
+                            Text("4. 如果系统允许，选择立即运行。请勿把正文或日期写成固定文字。")
+                        }.font(.subheadline).foregroundStyle(.secondary).padding(.vertical, 6)
+                    } label: {
+                        Label("如何设置通知自动化", systemImage: "bolt.badge.clock")
+                    }
                 }
                 NavigationLink {
                     PostingRulesView(defaultInput: .notices)
@@ -33,7 +35,13 @@ struct PaymentNoticeSettings: View {
                 }
                 .accessibilityIdentifier("notices.rules")
             } footer: {
-                Text("需要 iOS 27。默认只接收提醒。单独授权入账后，打开 folio 时会核对支付 App 和银行的通知，双方一致且符合规则才会记账。")
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(inbox.availability.guidance).accessibilityIdentifier("notices.availability")
+                    Text("自动入账需单独授权。打开 folio 时，支付平台和银行通知一致且符合规则才会记账。")
+                    if ledger.appLock.enabled {
+                        Text("应用锁开启时，切到后台会暂停接收。解锁后可导入正式账单补漏。")
+                    }
+                }
             }
             .listRowBackground(FolioTheme.card)
 

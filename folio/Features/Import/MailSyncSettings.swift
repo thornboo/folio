@@ -1,10 +1,12 @@
 import SwiftUI
+import UIKit
 
 struct MailSyncSettings: View {
     let account: MailboxAccount
     @Environment(LedgerSession.self) private var ledger
     @State private var granting: StatementSource?
     @State private var issue: String?
+    @State private var refreshStatus = UIApplication.shared.backgroundRefreshStatus
 
     private var track: MailboxTrack { ledger.mailSync.track(account) }
 
@@ -35,6 +37,11 @@ struct MailSyncSettings: View {
         .privacySensitive()
         .navigationTitle("邮箱同步")
         .navigationBarTitleDisplayMode(.inline)
+        .onReceive(
+            NotificationCenter.default.publisher(for: UIApplication.backgroundRefreshStatusDidChangeNotification)
+        ) { _ in
+            refreshStatus = UIApplication.shared.backgroundRefreshStatus
+        }
         .alert(
             "允许自动入账？", isPresented: Binding(get: { granting != nil }, set: { if !$0 { granting = nil } }),
             presenting: granting
@@ -73,8 +80,16 @@ struct MailSyncSettings: View {
             }
         } footer: {
             VStack(alignment: .leading, spacing: 4) {
-                if track.enabled && ledger.mailSync.backgroundUnavailable {
-                    Text("后台刷新暂不可用，打开 folio 后会继续检查。")
+                if track.enabled {
+                    if ledger.appLock.enabled {
+                        Text("应用锁开启时，后台无法检查邮件。解锁进入 folio 后可点「立即同步」。")
+                    } else if refreshStatus == .restricted {
+                        Text("打开 folio 后可检查新邮件，也可以点「立即同步」。")
+                    } else if refreshStatus == .denied || ledger.mailSync.backgroundUnavailable {
+                        Text("后台刷新暂不可用，打开 folio 后会继续检查。也可以点「立即同步」。")
+                    } else {
+                        Text("后台检查时间由系统安排。急需核对时请点「立即同步」。")
+                    }
                 }
                 if track.enabled && track.hasMore { Text("还有邮件待检查，下次同步会继续。") }
                 if !track.pending.isEmpty { Text("返回「邮件账单」可查看和处理这些邮件。") }

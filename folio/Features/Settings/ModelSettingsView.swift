@@ -62,13 +62,9 @@ struct ModelSettingsView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(current == nil ? "仅在本机整理" : "每次发送前确认")
                         .font(.headline).accessibilityIdentifier("models.status")
-                    Text(
-                        current == nil
-                            ? "记账、自动核对和问答都能离线使用。添加服务后，可用虚构账单试一试。"
-                            : "AI 建议、提醒排序和辅助提问逐次确认。图片识别需另开权限，预览并确认后才发送这一批图片。"
-                    )
-                    .font(.subheadline).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                    Text(guidance(settings, current: current))
+                        .font(.subheadline).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
             .padding(.vertical, 6)
@@ -79,6 +75,19 @@ struct ModelSettingsView: View {
             }
         }
         .listRowBackground(FolioTheme.card)
+    }
+
+    private func guidance(_ settings: ModelPreferences, current: ModelProfile?) -> String {
+        if settings.profiles.isEmpty {
+            return "记账、自动核对和问答都能离线使用。添加服务后，可先预览虚构账单再决定是否发送。"
+        }
+        if settings.month.remainingRequests == 0 {
+            return "本月发送次数已用完。本机整理仍可使用，可在下方调整请求上限。"
+        }
+        guard current != nil else {
+            return "服务已保存在本机。如需分析本账本，请选择服务并打开「允许用于本账本」。"
+        }
+        return "发送前需要逐次确认。图片识别另需授权，服务是否支持所选模型以实际请求为准。"
     }
 
     private func profiles(_ settings: ModelPreferences) -> some View {

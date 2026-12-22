@@ -315,10 +315,7 @@ final class ModelSession {
             Set(images.map(\.id)).count == images.count,
             images.allSatisfy({ $0.inspected && ModelCodec.validReceiptJPEG($0.jpeg) })
         else { throw RemoteModelError.privacy }
-        guard (1...1000).contains(settings.month.limit),
-            (0..<settings.month.limit).contains(settings.month.attempts),
-            images.count <= settings.month.limit - settings.month.attempts
-        else { throw RemoteModelError.limit }
+        guard images.count <= settings.month.remainingRequests else { throw RemoteModelError.limit }
         let item = ReceiptPreview(
             profile: profile, images: images, version: settings.version, revision: snapshot.revision,
             binding: scope.binding)
