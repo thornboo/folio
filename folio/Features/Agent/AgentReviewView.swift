@@ -8,27 +8,32 @@ struct AgentReviewEntry: View {
 
     var body: some View {
         Button(action: open) {
-            FolioCard(padding: demo ? 16 : 12) {
-                HStack(spacing: 12) {
-                    FolioIconBadge(symbol: "sparkles", color: FolioTheme.accent, size: demo ? 38 : 32)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(demo ? "体验账单整理" : "账单整理")
-                            .font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
-                        if demo {
-                            Text("用四份虚构账单试一试，不会写入你的账本")
-                                .font(.caption).foregroundStyle(.secondary)
-                        } else if ruleCount > 0 {
-                            Text("\(ruleCount) 条分类规则建议").font(.caption.weight(.medium))
-                                .foregroundStyle(FolioTheme.accent)
-                        }
+            if demo {
+                FolioCard(padding: 0) {
+                    FolioLedgerLine(symbol: "sparkles", tint: FolioTheme.accent, disclosure: true) {
+                        Text("体验账单整理").font(FolioFont.headline)
+                        Text("用四份虚构账单试一试，不会写入你的账本")
+                            .font(FolioFont.caption).foregroundStyle(FolioTheme.secondaryText)
+                    } value: {
+                        EmptyView()
                     }
-                    Spacer(minLength: 0)
-                    if !demo {
-                        Text(pending > 0 ? "\(pending) 笔待核对" : "本机整理")
-                            .font(.subheadline).foregroundStyle(pending > 0 ? FolioTheme.accent : .secondary)
-                    }
-                    Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.tertiary)
+                    .padding(.horizontal, FolioLayout.cardInset)
                 }
+            } else {
+                HStack(spacing: 6) {
+                    Image(systemName: "sparkles").accessibilityHidden(true)
+                    Text("账单整理")
+                    if ruleCount > 0 {
+                        Text("\(ruleCount) 条分类规则建议").font(FolioFont.caption)
+                    }
+                    if pending > 0 {
+                        Text("\(pending) 笔待核对").font(FolioFont.caption)
+                    }
+                }
+                .font(FolioFont.detail.weight(.medium))
+                .foregroundStyle(FolioTheme.accent)
+                .frame(minHeight: FolioLayout.minHit)
+                .contentShape(Rectangle())
             }
         }
         .buttonStyle(.plain)

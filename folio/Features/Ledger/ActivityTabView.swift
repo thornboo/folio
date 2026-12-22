@@ -6,10 +6,30 @@ struct ActivityTabView: View {
         case expense = "支出"
         case income = "收入"
         case transfer = "转账"
+
+        func includes(_ kind: EntryKind) -> Bool {
+            switch self {
+            case .all: true
+            case .expense: kind == .expense || kind == .refund
+            case .income: kind == .income
+            case .transfer: kind == .transfer || kind == .repayment
+            }
+        }
+
+        var scope: String {
+            switch self {
+            case .all: "全部类型"
+            case .expense: "支出与退款"
+            case .income: "收入"
+            case .transfer: "转账与还款"
+            }
+        }
     }
 
     let snapshot: LedgerSnapshot
     @Environment(LedgerSession.self) private var ledger
+    @Environment(\.horizontalSizeClass) private var widthClass
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Binding var hidden: Bool
     @Binding var smallLimit: Int
     let present: (LedgerSheet) -> Void
@@ -19,126 +39,67 @@ struct ActivityTabView: View {
     @State private var filter: TypeFilter = .all
     @State private var showReversed = false
     @State private var monthOffset = 0
+    @State private var showCategories = false
     @FocusState private var searching: Bool
 
-    private var selectedMonthDate: Date {
-        let cal = Calendar(identifier: .gregorian)
-        return cal.date(byAdding: .month, value: monthOffset, to: Date()) ?? Date()
+    private var month: Date {
+        Calendar(identifier: .gregorian).date(byAdding: .month, value: monthOffset, to: Date()) ?? Date()
     }
 
-    private var selectedMonthPrefix: String {
-        String(BusinessDay.local(selectedMonthDate).prefix(7))
+    private var monthTitle: String {
+        month.formatted(.dateTime.year().month().locale(Locale(identifier: "zh_CN")))
     }
 
-    private var monthEntries: [LedgerEntry] {
-        snapshot.entries.filter { !$0.isReversed && $0.businessDay.hasPrefix(selectedMonthPrefix) }
+    private var query: String {
+        search.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    private var monthExpenseFen: Int64 {
-        monthEntries
-            .filter { $0.kind == .expense }
-            .reduce(0) { $0 + max(0, $1.amountFen - $1.refundedFen) }
-    }
-
-    private var monthIncomeFen: Int64 {
-        monthEntries
-            .filter { $0.kind == .income }
-            .reduce(0) { $0 + $1.amountFen }
-    }
-
-    private var smallSummary: SmallSpending? {
-        try? SmallSpending(
-            entries: snapshot.entries,
-            today: snapshot.plan.window.today,
-            limitFen: Int64(smallLimit)
-        )
-    }
-
-    private var categoryBreakdown: [(name: String, amount: Int64, color: Color)] {
-        let expenses = monthEntries.filter { $0.kind == .expense && ($0.amountFen - $0.refundedFen) > 0 }
-        let grouped = Dictionary(grouping: expenses) { $0.category ?? "未分类" }
-        return grouped.map { name, items in
-            let sum = items.reduce(Int64(0)) { $0 + max(0, $1.amountFen - $1.refundedFen) }
-            let style = FolioCategoryStyle.forCategory(items.first?.primaryCategory, kind: .expense)
-            return (name: name, amount: sum, color: style.color)
-        }
-        .sorted { $0.amount > $1.amount }
-    }
-
-    private var filteredEntries: [LedgerEntry] {
-        snapshot.entries.filter { entry in
-            if !showReversed && entry.isReversed { return false }
-            if search.isEmpty && !entry.businessDay.hasPrefix(selectedMonthPrefix) {
-                return false
-            }
-            switch filter {
-            case .all: break
-            case .expense:
-                guard entry.kind == .expense || entry.kind == .refund else { return false }
-            case .income:
-                guard entry.kind == .income else { return false }
-            case .transfer:
-                guard entry.kind == .transfer || entry.kind == .repayment else { return false }
-            }
-            guard !search.isEmpty else { return true }
-            let fields = [
-                entry.title, entry.subtitle, entry.kind.title,
-                entry.category ?? "", entry.channel ?? "", entry.accountName,
-            ]
-            return fields.contains { $0.localizedCaseInsensitiveContains(search) }
-        }
+    private var needsFilter: Bool {
+        filter != .all || showReversed || !query.isEmpty
     }
 
     var body: some View {
-        let grouped = Dictionary(grouping: filteredEntries, by: \.businessDay)
-        let days = grouped.keys.sorted(by: >)
+        let query = self.query
+        let prefix = BusinessDay.local(month).prefix(7)
+        let range = query.isEmpty
+            ? snapshot.entries.filter { $0.businessDay.hasPrefix(prefix) }
+            : snapshot.entries.filter { $0.matchesLedgerSearch(query) }
+        let results = range.filter { (showReversed || !$0.isReversed) && filter.includes($0.kind) }
+        let groups = Dictionary(grouping: results, by: \.businessDay)
+
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                HStack(spacing: 10) {
-                    searchBar
-                    Button {
-                        push(.imports)
-                    } label: {
-                        HStack(spacing: 5) {
-                            Image(systemName: "tray.and.arrow.down")
-                                .symbolRenderingMode(.hierarchical)
-                                .font(.subheadline.weight(.semibold))
-                            let count = hidden ? 0 : ledger.agenda(for: snapshot).count
-                            Text(count == 0 ? "导入" : "收件箱(\(count))")
-                                .font(.subheadline.weight(.semibold))
-                        }
-                        .foregroundStyle(FolioTheme.accent)
-                        .padding(.horizontal, 13)
-                        .frame(height: 40)
-                        .background(FolioTheme.accentSoft, in: Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("history.imports")
+            VStack(alignment: .leading, spacing: 12) {
+                header
+                searchBar
+                if query.isEmpty {
+                    monthCard(entries: range)
                 }
-
-                if search.isEmpty {
-                    AgentReviewEntry(
-                        demo: false, pending: hidden ? 0 : snapshot.imports.pending.count,
-                        ruleCount: hidden ? 0 : ledger.habits.suggestions.count
-                    ) { push(.agent) }
-                    monthlySummaryCard
+                filters
+                if needsFilter {
+                    scopeLine(results.count)
                 }
-
-                filterStrip
-
-                if days.isEmpty {
-                    emptyStateCard
+                if results.isEmpty {
+                    emptyState
                 } else {
-                    LazyVStack(spacing: 14) {
-                        ForEach(days, id: \.self) { day in
-                            let dayItems = grouped[day] ?? []
-                            dayCard(day: day, items: dayItems)
+                    LazyVStack(spacing: FolioLayout.sectionGap) {
+                        ForEach(groups.keys.sorted(by: >), id: \.self) { day in
+                            LedgerDaySection(title: dayTitle(day), entries: groups[day] ?? [], hidden: hidden) { entry in
+                                let sources = snapshot.imports.linked[entry.id] ?? []
+                                let full = entry.canFullEdit(sources: sources)
+                                EntryRow(
+                                    entry: entry, hidden: hidden,
+                                    onEdit: full || entry.canEditCategory ? { present(.editEntry(entry, full)) } : nil
+                                ) {
+                                    present(.detail(entry))
+                                }
+                            }
                         }
                     }
+                    .padding(.top, 4)
                 }
             }
-            .frame(maxWidth: 640)
-            .padding(.horizontal, 16)
+            .frame(maxWidth: FolioLayout.maxContentWidth)
+            .padding(.horizontal, widthClass == .regular ? FolioLayout.widePageInset : FolioLayout.pageInset)
             .padding(.top, 8)
             .padding(.bottom, 28)
             .frame(maxWidth: .infinity)
@@ -152,16 +113,54 @@ struct ActivityTabView: View {
                 Button("完成") { searching = false }
             }
         }
-        .animation(.snappy(duration: 0.22), value: monthOffset)
+        .onChange(of: hidden) { showCategories = false }
+    }
+
+    private var header: some View {
+        let count = hidden ? 0 : ledger.agenda(for: snapshot).count
+        return FolioPageHeader("账单") {
+            HStack(spacing: 10) {
+                Button {
+                    searching = false
+                    push(.imports)
+                } label: {
+                    Label(count > 0 ? "收件箱 (\(count))" : "收件箱", systemImage: "tray")
+                        .font(FolioFont.detail.weight(.semibold))
+                        .foregroundStyle(FolioTheme.onAccentSoft)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .background(FolioTheme.accentSoft, in: Capsule())
+                        .frame(minHeight: FolioLayout.minHit)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityHint("导入账单、处理待核对记录")
+                .accessibilityIdentifier("history.imports")
+
+                Button(action: record) {
+                    Image(systemName: "plus")
+                        .font(.title3.weight(.medium))
+                        .foregroundStyle(FolioTheme.text)
+                        .frame(width: FolioLayout.minHit, height: FolioLayout.minHit)
+                        .background(FolioTheme.card, in: Circle())
+                }
+                .accessibilityLabel(snapshot.isEmpty ? "添加账户" : "记一笔")
+                .accessibilityIdentifier("activity.record")
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    private func record() {
+        searching = false
+        present(snapshot.isEmpty ? .account(.bank) : .record(nil))
     }
 
     private var searchBar: some View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass")
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(.secondary)
-            TextField("搜索商户、备注、分类或账户", text: $search)
-                .font(.subheadline)
+                .foregroundStyle(FolioTheme.secondaryText)
+                .accessibilityHidden(true)
+            TextField("搜索商户、分类、备注或账户", text: $search)
                 .focused($searching)
                 .submitLabel(.search)
                 .textInputAutocapitalization(.never)
@@ -172,290 +171,299 @@ struct ActivityTabView: View {
                     search = ""
                 } label: {
                     Image(systemName: "xmark.circle.fill")
-                        .font(.subheadline)
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(FolioTheme.secondaryText)
+                        .frame(width: FolioLayout.minHit, height: FolioLayout.minHit)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("清除搜索")
             }
         }
-        .padding(.horizontal, 14)
-        .frame(height: 40)
+        .font(FolioFont.detail)
+        .padding(.leading, 16)
+        .padding(.trailing, search.isEmpty ? 16 : 0)
+        .frame(minHeight: FolioLayout.minHit)
         .background(FolioTheme.card, in: Capsule())
-        .overlay(Capsule().strokeBorder(FolioTheme.border, lineWidth: 1))
     }
 
-    private var monthlySummaryCard: some View {
-        let net = monthIncomeFen - monthExpenseFen
-        return FolioCard(padding: 18) {
-            VStack(alignment: .leading, spacing: 14) {
-                HStack(spacing: 6) {
-                    Button {
-                        UISelectionFeedbackGenerator().selectionChanged()
-                        monthOffset -= 1
-                    } label: {
-                        Image(systemName: "chevron.left")
-                            .font(.caption.bold())
-                            .foregroundStyle(.secondary)
-                            .frame(width: 26, height: 26)
-                            .background(FolioTheme.cardSecondary, in: Circle())
+    private func monthCard(entries: [LedgerEntry]) -> some View {
+        let totals = LedgerTotals(entries)
+        return FolioCard(padding: 0) {
+            VStack(spacing: 12) {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) {
+                        monthSelector.fixedSize().padding(.leading, -10)
+                        Spacer(minLength: 0)
+                        monthActions(totals).fixedSize()
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("上个月")
-                    .accessibilityIdentifier("activity.prevMonth")
-
-                    Text(selectedMonthTitle)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.primary)
-                        .padding(.horizontal, 4)
-
-                    Button {
-                        guard monthOffset < 0 else { return }
-                        UISelectionFeedbackGenerator().selectionChanged()
-                        monthOffset += 1
-                    } label: {
-                        Image(systemName: "chevron.right")
-                            .font(.caption.bold())
-                            .foregroundStyle(monthOffset < 0 ? Color.secondary : Color.secondary.opacity(0.3))
-                            .frame(width: 26, height: 26)
-                            .background(FolioTheme.cardSecondary, in: Circle())
+                    VStack(alignment: .leading, spacing: 0) {
+                        monthSelector.padding(.leading, -10)
+                        monthActions(totals)
                     }
-                    .buttonStyle(.plain)
-                    .disabled(monthOffset >= 0)
-                    .accessibilityLabel("下个月")
-                    .accessibilityIdentifier("activity.nextMonth")
-
-                    Spacer()
-
-                    if monthOffset < 0 {
-                        Button("回本月") {
-                            monthOffset = 0
-                        }
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(FolioTheme.accent)
-                        .buttonStyle(.plain)
-                    } else if showReversed {
-                        Text("含已撤销")
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(FolioTheme.accent)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                            .background(FolioTheme.accentSoft, in: Capsule())
-                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
 
-                HStack(spacing: 12) {
-                    summaryColumn(label: monthOffset == 0 ? "本月支出" : "当月支出", value: monthExpenseFen, tint: .primary)
-                    summaryColumn(
-                        label: monthOffset == 0 ? "本月收入" : "当月收入", value: monthIncomeFen, tint: FolioTheme.positive)
-                    summaryColumn(
-                        label: monthOffset == 0 ? "本月结余" : "当月结余",
-                        value: net,
-                        tint: net >= 0 ? FolioTheme.accent : FolioTheme.warning
-                    )
-                }
-
-                if !hidden && monthExpenseFen > 0 && !categoryBreakdown.isEmpty {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) {
+                        metrics(totals, inline: false)
+                    }
                     VStack(spacing: 8) {
-                        GeometryReader { proxy in
-                            HStack(spacing: 2) {
-                                ForEach(Array(categoryBreakdown.prefix(5).enumerated()), id: \.offset) { _, slice in
-                                    let share = CGFloat(slice.amount) / CGFloat(monthExpenseFen)
-                                    Capsule()
-                                        .fill(slice.color)
-                                        .frame(width: max(6, proxy.size.width * share - 2))
-                                }
-                            }
-                        }
-                        .frame(height: 8)
-
-                        HStack(spacing: 12) {
-                            ForEach(Array(categoryBreakdown.prefix(3).enumerated()), id: \.offset) { _, slice in
-                                HStack(spacing: 5) {
-                                    Circle().fill(slice.color).frame(width: 7, height: 7)
-                                    Text(slice.name).font(.caption2.weight(.medium)).foregroundStyle(.secondary)
-                                    Text(Yuan.format(slice.amount))
-                                        .font(.caption2.weight(.semibold))
-                                        .monospacedDigit()
-                                        .foregroundStyle(.primary)
-                                }
-                            }
-                            Spacer(minLength: 0)
-                        }
+                        metrics(totals, inline: true)
                     }
-                    .padding(.top, 2)
                 }
+                .privacySensitive()
 
-                if let summary = smallSummary, !summary.entries.isEmpty {
-                    FolioDivider(inset: 0)
-                    Button {
-                        push(.smallSpending(nil))
-                    } label: {
-                        HStack(spacing: 8) {
-                            Image(systemName: "chart.bar.fill")
-                                .symbolRenderingMode(.hierarchical)
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(FolioTheme.accent)
-                            Text("近 30 天小额消费")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(.primary)
-                            if let top = summary.groups.first, !hidden {
-                                Text("· \(top.id.isEmpty ? "高频" : top.id)")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
-                            }
-                            Spacer()
-                            Text(hidden ? "••••" : Yuan.format(summary.totalFen))
-                                .font(.caption.weight(.bold))
-                                .monospacedDigit()
-                                .contentTransition(.numericText())
-                                .foregroundStyle(.primary)
-                                .privacySensitive()
-                            Image(systemName: "chevron.right")
-                                .font(.system(size: 10, weight: .bold))
-                                .foregroundStyle(.tertiary)
-                        }
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("home.small")
+                if showCategories, !hidden, let total = totals.expenses, total > 0 {
+                    breakdown(entries, total: total)
                 }
+                FolioDivider(inset: 0)
+                shortcuts.padding(.top, -8)
+            }
+            .padding(.horizontal, FolioLayout.cardInset)
+            .padding(.vertical, 6)
+        }
+    }
+
+    private var monthSelector: some View {
+        HStack(spacing: 0) {
+            monthButton(next: false)
+            Text(monthTitle)
+                .font(FolioFont.headline)
+                .foregroundStyle(FolioTheme.text)
+                .multilineTextAlignment(.center)
+            monthButton(next: true)
+        }
+    }
+
+    private func monthButton(next: Bool) -> some View {
+        Button {
+            UISelectionFeedbackGenerator().selectionChanged()
+            monthOffset += next ? 1 : -1
+            showCategories = false
+        } label: {
+            Image(systemName: next ? "chevron.right" : "chevron.left")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(next && monthOffset == 0 ? FolioTheme.border : FolioTheme.secondaryText)
+                .frame(width: FolioLayout.minHit, height: FolioLayout.minHit)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(next && monthOffset >= 0)
+        .accessibilityLabel(next ? "下个月" : "上个月")
+        .accessibilityIdentifier(next ? "activity.nextMonth" : "activity.prevMonth")
+    }
+
+    private func monthActions(_ totals: LedgerTotals) -> some View {
+        HStack(spacing: 12) {
+            if monthOffset < 0 {
+                Button("回本月") {
+                    monthOffset = 0
+                    showCategories = false
+                }
+                .frame(minHeight: FolioLayout.minHit)
+            }
+            if !hidden, let total = totals.expenses, total > 0 {
+                Button {
+                    showCategories.toggle()
+                } label: {
+                    HStack(spacing: 4) {
+                        Text("分类明细")
+                        Image(systemName: showCategories ? "chevron.up" : "chevron.down").font(.caption.bold())
+                    }
+                    .frame(minHeight: FolioLayout.minHit)
+                    .contentShape(Rectangle())
+                }
+                .accessibilityValue(showCategories ? "已展开" : "已收起")
+                .accessibilityIdentifier("activity.categories")
             }
         }
+        .font(FolioFont.detail.weight(.medium))
+        .buttonStyle(.plain)
+        .foregroundStyle(FolioTheme.accent)
     }
 
-    private func summaryColumn(label: String, value: Int64, tint: Color) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(label)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            Text(hidden ? "••••" : Yuan.format(value))
-                .font(.system(.headline, design: .rounded, weight: .bold))
-                .monospacedDigit()
-                .contentTransition(.numericText())
-                .foregroundStyle(tint)
-                .lineLimit(1)
-                .minimumScaleFactor(0.55)
-                .privacySensitive()
+    @ViewBuilder private func metrics(_ totals: LedgerTotals, inline: Bool) -> some View {
+        metric("支出", totals.expenses, FolioTheme.text, inline: inline)
+        metric("收入", totals.income, FolioTheme.positive, inline: inline)
+        metric("结余", totals.net, (totals.net ?? 0) < 0 ? FolioTheme.warning : FolioTheme.text, inline: inline)
+    }
+
+    @ViewBuilder private func metric(_ label: String, _ fen: Int64?, _ tint: Color, inline: Bool) -> some View {
+        let title = Text(label).font(FolioFont.caption).foregroundStyle(FolioTheme.secondaryText)
+        let value = FolioLedgerAmount(hidden ? "••••" : fen.map(Yuan.format) ?? "待核对")
+            .font(.system(.headline, design: .rounded, weight: .bold))
+            .monospacedDigit()
+            .foregroundStyle(hidden ? FolioTheme.secondaryText : tint)
+        if inline {
+            HStack(alignment: .firstTextBaseline) {
+                title.fixedSize()
+                Spacer(minLength: 4)
+                value.multilineTextAlignment(.trailing)
+            }
+            .accessibilityElement(children: .combine)
+        } else {
+            VStack(alignment: .leading, spacing: 5) {
+                title
+                value
+            }
+            .fixedSize()
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .combine)
         }
+    }
+
+    private func breakdown(_ entries: [LedgerEntry], total: Int64) -> some View {
+        let purchases = entries.filter { !$0.isReversed && $0.kind == .expense && $0.amountFen > $0.refundedFen }
+        let groups = Dictionary(grouping: purchases) { $0.category ?? "未分类" }
+        let amounts = groups.mapValues { $0.reduce(Int64(0)) { sum, entry in sum + (entry.amountFen - entry.refundedFen) } }
+        let names = amounts.keys.sorted { a, b in
+            let first = amounts[a, default: 0], second = amounts[b, default: 0]
+            return first == second ? a < b : first > second
+        }
+        return VStack(alignment: .leading, spacing: 12) {
+            FolioDivider(inset: 0)
+            Text("当月支出分类 · 已扣除关联退款")
+                .font(FolioFont.caption).foregroundStyle(FolioTheme.secondaryText)
+            ForEach(names, id: \.self) { name in
+                let amount = amounts[name, default: 0]
+                let ratio = Double(amount) / Double(total)
+                VStack(spacing: 6) {
+                    LabeledContent {
+                        FolioLedgerAmount(Yuan.format(amount)).foregroundStyle(FolioTheme.text)
+                    } label: {
+                        Text(name)
+                    }
+                    .font(FolioFont.detail)
+                    FolioProgressBar(fraction: ratio, height: 5)
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("\(name)，\(Yuan.format(amount))，占当月支出 \(ratio.formatted(.percent))")
+            }
+        }
+        .privacySensitive()
+    }
+
+    private var shortcuts: some View {
+        let small = hidden ? nil : try? SmallSpending(
+            entries: snapshot.entries, today: snapshot.plan.window.today, limitFen: Int64(smallLimit))
+        let agent = AgentReviewEntry(
+            demo: false, pending: hidden ? 0 : snapshot.imports.pending.count,
+            ruleCount: hidden ? 0 : ledger.habits.suggestions.count
+        ) { push(.agent) }
+
+        return Group {
+            if let small, !small.entries.isEmpty {
+                let smallLink = Button { push(.smallSpending(nil)) } label: {
+                    HStack(spacing: 5) {
+                        Text("近 30 天小额消费")
+                        Text(Yuan.format(small.totalFen))
+                            .font(FolioFont.detail.weight(.semibold))
+                            .monospacedDigit()
+                        Image(systemName: "chevron.right").font(.caption.weight(.semibold))
+                    }
+                    .frame(minHeight: FolioLayout.minHit)
+                    .contentShape(Rectangle())
+                }
+                .accessibilityLabel("近 30 天小额消费，\(Yuan.format(small.totalFen))")
+                .accessibilityIdentifier("home.small")
+                .privacySensitive()
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 10) {
+                        agent.fixedSize()
+                        Spacer(minLength: 0)
+                        smallLink.fixedSize()
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        agent
+                        smallLink
+                    }
+                }
+            } else {
+                agent
+            }
+        }
+        .buttonStyle(.plain)
+        .font(FolioFont.detail.weight(.medium))
+        .foregroundStyle(FolioTheme.accent)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private var filterStrip: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(TypeFilter.allCases, id: \.self) { option in
-                    FolioChip(title: option.rawValue, selected: filter == option) {
-                        withAnimation(.snappy(duration: 0.18)) {
-                            filter = option
-                        }
-                    }
-                }
-                if snapshot.entries.contains(where: \.isReversed) {
-                    FolioChip(
-                        title: showReversed ? "已含撤销" : "已撤销",
-                        symbol: "arrow.uturn.backward",
-                        tint: .secondary,
-                        selected: showReversed
-                    ) {
-                        withAnimation(.snappy(duration: 0.18)) {
-                            showReversed.toggle()
-                        }
-                    }
-                    .accessibilityIdentifier("activity.reversedChip")
+    private var filters: some View {
+        HStack(spacing: 10) {
+            let options = Picker("交易类型", selection: $filter) {
+                ForEach(TypeFilter.allCases, id: \.self) { item in
+                    Text(item.rawValue).tag(item)
                 }
             }
-            .padding(.vertical, 2)
-        }
-    }
-
-    private func dayCard(day: String, items: [LedgerEntry]) -> some View {
-        let dayExpense =
-            items
-            .filter { !$0.isReversed && $0.kind == .expense }
-            .reduce(Int64(0)) { $0 + max(0, $1.amountFen - $1.refundedFen) }
-        return VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text(friendlyDayLabel(day))
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                Spacer()
-                if dayExpense > 0 {
-                    Text("支 \(hidden ? "••••" : Yuan.format(dayExpense))")
-                        .font(.caption.weight(.medium))
-                        .monospacedDigit()
-                        .foregroundStyle(.secondary)
-                        .privacySensitive()
-                }
+            if typeSize.isAccessibilitySize {
+                options.pickerStyle(.menu).frame(maxWidth: .infinity, minHeight: FolioLayout.minHit, alignment: .leading)
+            } else {
+                options.pickerStyle(.segmented)
             }
-            .padding(.horizontal, 6)
-
-            FolioCard(padding: 6) {
-                VStack(spacing: 0) {
-                    ForEach(Array(items.enumerated()), id: \.element.id) { index, entry in
-                        let sources = snapshot.imports.linked[entry.id] ?? []
-                        EntryRow(
-                            entry: entry,
-                            hidden: hidden,
-                            showTime: false,
-                            onEdit: entry.canFullEdit(sources: sources) || entry.canEditCategory
-                                ? { present(.editEntry(entry, entry.canFullEdit(sources: sources))) }
-                                : nil
-                        ) {
-                            present(.detail(entry))
-                        }
-                        .padding(.horizontal, 10)
-                        if index < items.count - 1 {
-                            FolioDivider(inset: 62)
-                        }
-                    }
+            if snapshot.entries.contains(where: \.isReversed) {
+                Button { showReversed.toggle() } label: {
+                    Image(systemName: "arrow.uturn.backward")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(showReversed ? FolioTheme.onAccentSoft : FolioTheme.secondaryText)
+                        .frame(width: FolioLayout.minHit, height: FolioLayout.minHit)
+                        .background(showReversed ? FolioTheme.accentSoft : FolioTheme.card, in: Circle())
                 }
+                .buttonStyle(.plain)
+                .accessibilityLabel("包含已撤销账单")
+                .accessibilityAddTraits(showReversed ? .isSelected : [])
+                .accessibilityIdentifier("activity.reversedChip")
             }
         }
+        .frame(minHeight: FolioLayout.minHit)
     }
 
-    private var emptyStateCard: some View {
-        FolioCard(padding: 28) {
+    private func scopeLine(_ count: Int) -> some View {
+        let location = query.isEmpty ? "当月" : "跨月搜索"
+        let scope = "\(location) · \(filter.scope)" + (showReversed ? " · 含已撤销" : "")
+        return HStack(spacing: 8) {
+            Text(scope)
+                .accessibilityIdentifier("activity.scope")
+            Spacer(minLength: 0)
+            Text("\(count) 笔").monospacedDigit()
+        }
+        .font(FolioFont.detail)
+        .foregroundStyle(FolioTheme.secondaryText)
+        .padding(.horizontal, 4)
+    }
+
+    private var emptyState: some View {
+        FolioCard(padding: 24) {
             VStack(spacing: 12) {
-                FolioIconBadge(
-                    symbol: search.isEmpty ? "tray" : "magnifyingglass",
-                    color: FolioTheme.accent,
-                    size: 52
-                )
-                Text(search.isEmpty ? "\(selectedMonthTitle)暂无符合条件的账单" : "没有找到「\(search)」")
-                    .font(.headline)
-                Text(
-                    search.isEmpty
-                        ? (monthOffset == 0 ? "可以从右上角导入微信/支付宝账单，或在首页记一笔。" : "可以切换其他月份，或在上方输入关键词跨月搜索。")
-                        : "换个关键词试试，或清除筛选条件。"
-                )
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                if search.isEmpty && !showReversed && snapshot.entries.contains(where: \.isReversed) {
-                    Button("查看已撤销记录") { showReversed = true }
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(FolioTheme.accent)
-                        .padding(.top, 4)
+                FolioIconBadge(symbol: needsFilter ? "magnifyingglass" : "tray", color: FolioTheme.accent, size: 48)
+                Text(needsFilter ? "没有符合条件的账单" : "\(monthTitle)还没有账单")
+                    .font(FolioFont.headline)
+                if needsFilter {
+                    Button("清除筛选") {
+                        search = ""
+                        searching = false
+                        filter = .all
+                        showReversed = false
+                    }
+                    .accessibilityIdentifier("activity.clearFilters")
+                } else if monthOffset < 0 {
+                    Button("查看本月账单") { monthOffset = 0 }
+                } else {
+                    Button(snapshot.isEmpty ? "添加第一个账户" : "记一笔", action: record)
                 }
             }
+            .multilineTextAlignment(.center)
             .frame(maxWidth: .infinity)
+            .buttonStyle(FolioPrimaryActionStyle())
         }
     }
 
-    private var selectedMonthTitle: String {
-        selectedMonthDate.formatted(.dateTime.year().month().locale(Locale(identifier: "zh_CN")))
-    }
-
-    private func friendlyDayLabel(_ day: String) -> String {
-        let today = BusinessDay.local(Date())
-        if day == today { return "今天 · \(day)" }
-        if let yesterday = Calendar(identifier: .gregorian).date(byAdding: .day, value: -1, to: Date()),
-            day == BusinessDay.local(yesterday)
-        {
-            return "昨天 · \(day)"
-        }
-        return day
+    private func dayTitle(_ day: String) -> String {
+        let today = Date()
+        if day == BusinessDay.local(today) { return "今天" }
+        if let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: today),
+            day == BusinessDay.local(yesterday) { return "昨天" }
+        let parts = day.split(separator: "-")
+        guard parts.count == 3, let month = Int(parts[1]), let date = Int(parts[2]) else { return day }
+        return (query.isEmpty ? "" : "\(parts[0])年") + "\(month)月\(date)日"
     }
 }

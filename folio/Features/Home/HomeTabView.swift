@@ -332,7 +332,6 @@ struct HomeRowGroup<Content: View>: View {
 }
 
 struct HomeSummaryRow: View {
-    @Environment(\.dynamicTypeSize) private var typeSize
     let symbol: String
     var tint: Color = FolioTheme.accent
     let title: String
@@ -342,55 +341,21 @@ struct HomeSummaryRow: View {
     var valueID: String? = nil
     var disclosure = true
 
-    private var labels: some View {
-        VStack(alignment: .leading, spacing: 4) {
+    var body: some View {
+        FolioLedgerLine(symbol: symbol, tint: tint, disclosure: disclosure) {
             Text(title).font(FolioFont.headline)
             if !detail.isEmpty {
-                Text(detail)
-                    .font(FolioFont.caption)
-                    .foregroundStyle(FolioTheme.secondaryText)
+                Text(detail).font(FolioFont.caption).foregroundStyle(FolioTheme.secondaryText)
             }
-        }
-        .fixedSize(horizontal: false, vertical: true)
-    }
-
-    @ViewBuilder private var amount: some View {
-        if let value {
-            let text = Text(value).font(FolioFont.amount).foregroundStyle(valueColor)
-            if let valueID {
-                text.accessibilityIdentifier(valueID)
-            } else {
-                text
-            }
-        }
-    }
-
-    var body: some View {
-        HStack(spacing: FolioLayout.rowGap) {
-            FolioIconBadge(symbol: symbol, color: tint)
-            ViewThatFits(in: .horizontal) {
-                if !typeSize.isAccessibilitySize {
-                    HStack(spacing: 8) {
-                        labels.frame(minWidth: 100, idealWidth: 120, maxWidth: .infinity, alignment: .leading)
-                        amount.fixedSize()
-                    }
-                }
-                VStack(alignment: .leading, spacing: 6) {
-                    labels
-                    amount
+        } value: {
+            if let value {
+                let text = Text(value).font(FolioFont.amount).foregroundStyle(valueColor)
+                if let valueID {
+                    text.accessibilityIdentifier(valueID)
+                } else {
+                    text
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            if disclosure {
-                Image(systemName: "chevron.right")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(FolioTheme.secondaryText)
-                    .accessibilityHidden(true)
-            }
         }
-        .foregroundStyle(FolioTheme.text)
-        .padding(.vertical, 10)
-        .frame(minHeight: 66)
-        .contentShape(Rectangle())
     }
 }

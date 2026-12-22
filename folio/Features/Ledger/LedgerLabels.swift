@@ -56,6 +56,11 @@ extension EntryKind {
 extension LedgerEntry {
     var title: String { memo ?? category ?? kind.title }
 
+    func matchesLedgerSearch(_ query: String) -> Bool {
+        query.isEmpty || [title, subtitle, category ?? "", kind.title, channel ?? ""]
+            .contains { $0.localizedCaseInsensitiveContains(query) }
+    }
+
     var localTimeLabel: String {
         occurredAt.formatted(Date.FormatStyle(date: .numeric, time: .shortened, locale: Locale(identifier: "zh_CN")))
     }

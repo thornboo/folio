@@ -252,6 +252,7 @@ struct ContentView: View {
                         present: { route = $0 },
                         push: { activityPath.append($0) }
                     )
+                    .accessibilityHidden(route != nil)
                     .navigationDestination(for: LedgerDestination.self) { destination in
                         destinationView(destination, path: $activityPath)
                             .toolbar(.hidden, for: .tabBar)

@@ -36,11 +36,8 @@ struct HistoryView: View {
     }
 
     private var filtered: [LedgerEntry] {
-        scopedEntries.filter { entry in
-            if !showReversed && entry.isReversed { return false }
-            let fields = [entry.title, entry.subtitle, entry.kind.title, entry.category ?? "", entry.channel ?? ""]
-            return search.isEmpty || fields.contains { $0.localizedCaseInsensitiveContains(search) }
-        }
+        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        return scopedEntries.filter { (showReversed || !$0.isReversed) && $0.matchesLedgerSearch(query) }
     }
 
     var body: some View {
@@ -84,31 +81,16 @@ struct HistoryView: View {
                         .frame(maxWidth: .infinity)
                     }
                 } else {
-                    LazyVStack(spacing: 14) {
+                    LazyVStack(spacing: FolioLayout.sectionGap) {
                         ForEach(days, id: \.self) { day in
-                            let items = sections[day] ?? []
-                            VStack(alignment: .leading, spacing: 8) {
-                                Text(day)
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(.secondary)
-                                    .padding(.horizontal, 6)
-                                FolioCard(padding: 6, cornerRadius: 20) {
-                                    VStack(spacing: 0) {
-                                        ForEach(Array(items.enumerated()), id: \.element.id) { index, entry in
-                                            EntryRow(entry: entry, hidden: hidden) { select(entry) }
-                                                .padding(.horizontal, 10)
-                                            if index < items.count - 1 {
-                                                FolioDivider(inset: 62)
-                                            }
-                                        }
-                                    }
-                                }
+                            LedgerDaySection(title: day, entries: sections[day] ?? [], hidden: hidden) { entry in
+                                EntryRow(entry: entry, hidden: hidden) { select(entry) }
                             }
                         }
                     }
                 }
             }
-            .frame(maxWidth: 640)
+            .frame(maxWidth: FolioLayout.maxContentWidth)
             .padding(.horizontal, 16)
             .padding(.top, 10)
             .padding(.bottom, 32)
@@ -158,6 +140,69 @@ struct HistoryView: View {
     }
 }
 
+/// Net spending belongs to the original purchase day, even for a later refund.
+struct LedgerTotals {
+    let expenses: Int64?
+    let income: Int64?
+
+    init(_ entries: [LedgerEntry]) {
+        expenses = try? entries.reduce(0) { total, entry in
+            guard !entry.isReversed, entry.kind == .expense else { return total }
+            return try sumFen(total, max(0, entry.amountFen - entry.refundedFen))
+        }
+        income = try? entries.reduce(0) { total, entry in
+            guard !entry.isReversed, entry.kind == .income else { return total }
+            return try sumFen(total, entry.amountFen)
+        }
+    }
+
+    var net: Int64? {
+        guard let expenses, let income else { return nil }
+        return income - expenses
+    }
+}
+
+struct LedgerDaySection<Row: View>: View {
+    let title: String
+    let entries: [LedgerEntry]
+    let hidden: Bool
+    @ViewBuilder let row: (LedgerEntry) -> Row
+
+    private var summary: String {
+        guard !hidden else { return "" }
+        let totals = LedgerTotals(entries)
+        return [("收入", totals.income), ("支出", totals.expenses)].compactMap { label, fen -> String? in
+            guard let fen else { return "\(label)待核对" }
+            return fen > 0 ? "\(label) \(Yuan.format(fen))" : nil
+        }.joined(separator: "  ")
+    }
+
+    var body: some View {
+        let subtotal = summary
+        VStack(alignment: .leading, spacing: 8) {
+            FolioSectionHeader(title) {
+                if !subtotal.isEmpty {
+                    FolioLedgerAmount(subtotal)
+                        .font(FolioFont.caption.weight(.medium))
+                        .foregroundStyle(FolioTheme.secondaryText)
+                }
+            }
+            .padding(.horizontal, 4)
+
+            FolioCard(padding: 0) {
+                VStack(spacing: 0) {
+                    ForEach(entries) { entry in
+                        if entry.id != entries.first?.id { FolioDivider() }
+                        row(entry)
+                    }
+                }
+                .padding(.vertical, 4)
+                .padding(.horizontal, FolioLayout.cardInset)
+            }
+        }
+    }
+}
+
 struct EntryRow: View {
     let entry: LedgerEntry
     let hidden: Bool
@@ -165,77 +210,58 @@ struct EntryRow: View {
     var onEdit: (() -> Void)? = nil
     let select: () -> Void
 
+    private var description: String {
+        switch entry.kind {
+        case .refund:
+            return entry.originalExpenseID == nil ? "退款 · \(entry.accountName)" : "退款 · 已关联原单"
+        case .transfer, .repayment:
+            return entry.subtitle
+        case .expense, .income:
+            let category = entry.memo == nil ? nil : entry.category
+            return [category, entry.subtitle].compactMap { $0 }.joined(separator: " · ")
+        }
+    }
+
     var body: some View {
-        let style = entry.categoryStyle
         Button(action: select) {
-            HStack(spacing: 12) {
-                FolioIconBadge(symbol: style.symbol, color: style.color, size: 40)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(entry.title)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(entry.isReversed ? .secondary : .primary)
-                        .lineLimit(1)
-                    HStack(spacing: 5) {
-                        if let category = entry.category, entry.memo != nil {
-                            Text(category)
-                                .font(.caption2.weight(.medium))
-                                .foregroundStyle(style.color)
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 1.5)
-                                .background(style.color.opacity(0.11), in: Capsule())
-                        }
-                        Text(entry.subtitle)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
-                    if showTime {
-                        Text(entry.localTimeLabel)
-                            .font(.caption2)
-                            .foregroundStyle(.tertiary)
-                            .monospacedDigit()
-                    }
-                }
-                Spacer(minLength: 6)
-                VStack(alignment: .trailing, spacing: 2) {
-                    Text(entry.amount(hidden: hidden))
-                        .strikethrough(entry.isReversed)
-                        .font(.subheadline.weight(.bold))
+            FolioLedgerLine(symbol: entry.categoryStyle.symbol, tint: entry.amountColor) {
+                Text(entry.title)
+                    .font(FolioFont.headline)
+                    .foregroundStyle(entry.isReversed ? FolioTheme.secondaryText : FolioTheme.text)
+                Text(description)
+                    .font(FolioFont.caption)
+                    .foregroundStyle(FolioTheme.secondaryText)
+                if showTime {
+                    Text(entry.localTimeLabel)
+                        .font(FolioFont.caption)
+                        .foregroundStyle(FolioTheme.secondaryText)
                         .monospacedDigit()
-                        .foregroundStyle(entry.amountColor)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.62)
-                        .privacySensitive()
-                    if entry.isReversed {
-                        Text("已撤销")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    } else if entry.refundedFen > 0 && !hidden {
-                        Text("退 \(Yuan.format(entry.refundedFen))")
-                            .font(.caption2)
-                            .monospacedDigit()
-                            .foregroundStyle(FolioTheme.positive)
-                    }
                 }
-                .layoutPriority(1)
+            } value: {
+                FolioLedgerAmount(entry.amount(hidden: hidden))
+                    .font(FolioFont.amount)
+                    .strikethrough(entry.isReversed)
+                    .foregroundStyle(hidden ? FolioTheme.secondaryText : entry.amountColor)
+                    .accessibilityLabel(hidden ? "金额已隐藏" : entry.amount(hidden: false))
+                    .privacySensitive()
+                if entry.isReversed {
+                    Text("已撤销").font(FolioFont.caption).foregroundStyle(FolioTheme.secondaryText)
+                } else if entry.refundedFen > 0 && !hidden {
+                    FolioLedgerAmount("已退 \(Yuan.format(entry.refundedFen))")
+                        .font(FolioFont.caption).monospacedDigit()
+                        .foregroundStyle(FolioTheme.refund)
+                        .privacySensitive()
+                } else if entry.kind == .transfer || entry.kind == .repayment {
+                    Text("不计收支").font(FolioFont.caption).foregroundStyle(FolioTheme.secondaryText)
+                }
             }
-            .padding(.vertical, 11)
-            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(entry.isReversed ? "entry.reversed" : "entry.active")
         .contextMenu {
-            Button {
-                select()
-            } label: {
-                Label("查看详情", systemImage: "doc.text.magnifyingglass")
-            }
+            Button("查看详情", systemImage: "doc.text.magnifyingglass", action: select)
             if !hidden, let onEdit {
-                Button {
-                    onEdit()
-                } label: {
-                    Label("编辑账单", systemImage: "pencil")
-                }
+                Button("编辑账单", systemImage: "pencil", action: onEdit)
             }
         }
     }
@@ -265,58 +291,64 @@ struct EntryDetail: View {
     private var canFullEdit: Bool { entry.canFullEdit(sources: sources) }
     private var canEditAny: Bool { canFullEdit || entry.canEditCategory }
 
+    private var accountLabel: String {
+        switch entry.kind {
+        case .expense: "扣款账户"
+        case .income: "收款账户"
+        case .transfer: "转出账户"
+        case .repayment: "还款账户"
+        case .refund: "退款账户"
+        }
+    }
+
+    private var heading: some View {
+        FolioCard(padding: FolioLayout.heroInset) {
+            VStack(spacing: 10) {
+                FolioIconBadge(symbol: entry.categoryStyle.symbol, color: entry.amountColor, size: 48)
+                if let memo = entry.memo {
+                    Text(memo)
+                        .font(FolioFont.headline)
+                        .accessibilityLabel("备注，\(memo)")
+                        .accessibilityAddTraits(.isHeader)
+                }
+                let amount = entry.amount(hidden: hidden)
+                FolioLedgerAmount(amount)
+                    .font(.system(.largeTitle, design: .rounded, weight: .bold))
+                    .strikethrough(entry.isReversed)
+                    .foregroundStyle(hidden ? FolioTheme.secondaryText : entry.amountColor)
+                    .accessibilityLabel(hidden ? "金额已隐藏" : amount)
+                Text(entry.kind == .transfer || entry.kind == .repayment
+                    ? "\(entry.kind.title) · 不计收支" : entry.kind.title)
+                    .font(FolioFont.detail)
+                    .foregroundStyle(FolioTheme.secondaryText)
+                if entry.isReversed {
+                    Text("已撤销").font(FolioFont.headline).foregroundStyle(FolioTheme.secondaryText)
+                }
+                if entry.historical {
+                    Text("开账前历史").font(FolioFont.caption).foregroundStyle(FolioTheme.secondaryText)
+                }
+            }
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+        }
+    }
+
     var body: some View {
-        let style = entry.categoryStyle
         NavigationStack {
             ScrollView {
                 VStack(spacing: 16) {
-                    FolioCard(padding: 22) {
-                        VStack(spacing: 10) {
-                            FolioIconBadge(symbol: style.symbol, color: style.color, size: 58, iconScale: 0.45)
-                            Text(entry.amount(hidden: hidden))
-                                .font(.system(size: 36, weight: .bold, design: .rounded))
-                                .monospacedDigit()
-                                .strikethrough(entry.isReversed)
-                                .foregroundStyle(entry.amountColor)
-                                .minimumScaleFactor(0.5)
-                                .lineLimit(1)
-                                .privacySensitive()
-                            HStack(spacing: 6) {
-                                Text(entry.isReversed ? "已撤销" : entry.kind.title)
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(entry.isReversed ? .secondary : style.color)
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 4)
-                                    .background(
-                                        (entry.isReversed ? Color.secondary : style.color).opacity(0.12),
-                                        in: Capsule()
-                                    )
-                                if entry.historical {
-                                    Text("开账前历史")
-                                        .font(.caption.weight(.medium))
-                                        .foregroundStyle(.secondary)
-                                        .padding(.horizontal, 8)
-                                        .padding(.vertical, 4)
-                                        .background(FolioTheme.cardSecondary, in: Capsule())
-                                }
-                            }
-                        }
-                        .frame(maxWidth: .infinity)
-                    }
+                    heading
 
-                    FolioCard(padding: 16) {
+                    FolioCard {
                         VStack(spacing: 12) {
-                            detailRow(
-                                entry.kind == .repayment ? "还款账户" : entry.kind == .transfer ? "转出账户" : "账户",
-                                value: entry.accountName
-                            )
+                            detailRow(accountLabel, value: entry.accountName)
                             if let name = entry.destinationName {
                                 FolioDivider(inset: 0)
                                 detailRow(entry.kind == .repayment ? "信用账户" : "转入账户", value: name)
                             }
                             if let channel = entry.channel {
                                 FolioDivider(inset: 0)
-                                detailRow("渠道", value: channel)
+                                detailRow("支付渠道", value: channel)
                             }
                             if entry.kind == .expense || entry.kind == .income {
                                 FolioDivider(inset: 0)
@@ -350,9 +382,13 @@ struct EntryDetail: View {
                                 FolioDivider(inset: 0)
                                 detailRow("记账日期", value: entry.businessDay)
                             }
-                            if let memo = entry.memo {
+                            if let id = entry.originalExpenseID {
                                 FolioDivider(inset: 0)
-                                detailRow("备注", value: memo)
+                                if let original = snapshot.entries.first(where: { $0.id == id }) {
+                                    detailRow("关联原单", value: "\(original.title) · \(original.businessDay)")
+                                } else {
+                                    detailRow("关联原单", value: "已关联")
+                                }
                             }
                             if let time = entry.reversedAt {
                                 FolioDivider(inset: 0)
@@ -367,9 +403,9 @@ struct EntryDetail: View {
                     }
 
                     if !sources.isEmpty {
-                        FolioCard(padding: 16) {
+                        FolioCard {
                             VStack(alignment: .leading, spacing: 12) {
-                                Text("账单来源").font(.subheadline.weight(.bold))
+                                Text("账单来源").font(FolioFont.headline)
                                 ForEach(sources) { source in
                                     SourceLinkRow(source: source, hidden: hidden) {
                                         Task {
@@ -386,7 +422,7 @@ struct EntryDetail: View {
                     }
 
                     if let wish = entry.linkedWish {
-                        FolioCard(padding: 16) {
+                        FolioCard {
                             VStack(alignment: .leading, spacing: 8) {
                                 detailRow("已实现心愿", value: wish.name)
                                 Text("如需保留消费并恢复心愿攒钱，可在心愿详情中解除关联。")
@@ -396,7 +432,7 @@ struct EntryDetail: View {
                     }
 
                     if let link = entry.linkedBill {
-                        FolioCard(padding: 16) {
+                        FolioCard {
                             VStack(alignment: .leading, spacing: 12) {
                                 detailRow("已关联待付", value: link.name)
                                 FolioDivider(inset: 0)
@@ -432,10 +468,10 @@ struct EntryDetail: View {
                             confirming = true
                         } label: {
                             Label("撤销这笔账单", systemImage: "arrow.uturn.backward")
-                                .font(.subheadline.weight(.semibold))
+                                .font(FolioFont.headline)
                                 .foregroundStyle(FolioTheme.danger)
-                                .frame(maxWidth: .infinity, minHeight: 48)
-                                .background(FolioTheme.danger.opacity(0.10), in: RoundedRectangle(cornerRadius: FolioRadius.control, style: .continuous))
+                                .frame(maxWidth: .infinity, minHeight: FolioLayout.minActionHeight)
+                                .background(FolioTheme.card, in: RoundedRectangle(cornerRadius: FolioRadius.card, style: .continuous))
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("detail.undo")
@@ -452,7 +488,9 @@ struct EntryDetail: View {
                         }
                     }
                 }
-                .padding(16)
+                .frame(maxWidth: FolioLayout.maxContentWidth)
+                .padding(FolioLayout.pageInset)
+                .frame(maxWidth: .infinity)
             }
             .folioCanvasBackground()
             .navigationTitle("账单详情")
@@ -489,13 +527,16 @@ struct EntryDetail: View {
     }
 
     private func detailRow(_ label: String, value: String) -> some View {
-        LabeledContent(label) {
+        LabeledContent {
             Text(value)
-                .fontWeight(.medium)
-                .foregroundStyle(.primary)
+                .font(.body.weight(.medium))
+                .foregroundStyle(FolioTheme.text)
                 .multilineTextAlignment(.trailing)
+                .fixedSize(horizontal: false, vertical: true)
+        } label: {
+            Text(label).font(FolioFont.detail).foregroundStyle(FolioTheme.secondaryText)
         }
-        .font(.subheadline)
+        .accessibilityElement(children: .combine)
     }
 
     private func displayTime(_ date: Date) -> String {

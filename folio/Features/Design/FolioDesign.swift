@@ -194,6 +194,71 @@ struct FolioIconBadge: View {
     }
 }
 
+/// A ledger value stays intact, including the sign and cents, at large text sizes.
+struct FolioLedgerAmount: View {
+    let text: String
+
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            Text(text).fixedSize()
+            Text(text).font(.system(size: 18, weight: .semibold, design: .rounded)).fixedSize()
+            Text(text).font(.system(size: 15, weight: .semibold, design: .rounded)).fixedSize()
+            ScrollView(.horizontal) { Text(text).fixedSize() }
+        }
+        .monospacedDigit()
+        .privacySensitive()
+    }
+}
+
+/// Put the value below the description when the two would compete for space.
+struct FolioLedgerLine<Info: View, Value: View>: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
+    let symbol: String
+    let tint: Color
+    var disclosure = false
+    @ViewBuilder let info: () -> Info
+    @ViewBuilder let value: () -> Value
+
+    private var description: some View {
+        VStack(alignment: .leading, spacing: 4, content: info)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    var body: some View {
+        HStack(spacing: FolioLayout.rowGap) {
+            FolioIconBadge(symbol: symbol, color: tint)
+            ViewThatFits(in: .horizontal) {
+                if !typeSize.isAccessibilitySize {
+                    HStack(spacing: 8) {
+                        description.frame(minWidth: 100, idealWidth: 120, maxWidth: .infinity, alignment: .leading)
+                        VStack(alignment: .trailing, spacing: 4, content: value)
+                            .fixedSize()
+                    }
+                }
+                VStack(alignment: .leading, spacing: 6) {
+                    description
+                    VStack(alignment: .leading, spacing: 4, content: value)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if disclosure {
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(FolioTheme.secondaryText)
+                    .accessibilityHidden(true)
+            }
+        }
+        .foregroundStyle(FolioTheme.text)
+        .multilineTextAlignment(.leading)
+        .padding(.vertical, 10)
+        .frame(minHeight: 66)
+        .contentShape(Rectangle())
+    }
+}
+
 struct FolioSectionHeader<Trailing: View>: View {
     let title: String
     var subtitle: String? = nil
