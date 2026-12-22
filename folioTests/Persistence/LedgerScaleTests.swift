@@ -75,6 +75,25 @@ struct LedgerScaleTests {
                 #expect(report.totalFen == 82_200 && issues.isEmpty)
                 previous = count
             }
+            if large {
+                let password = UUID().uuidString
+                let start = ContinuousClock.now
+                let backup = try await LedgerBackup.export(store, password: password)
+                print("FOLIO_SCALE 10000 backup \(ContinuousClock.now-start)")
+                try await store.close()
+                let destination = folder.appending(path: "restored/ledger.sqlite")
+                store = try await LedgerStore.open(at: destination)
+                let vault = RecoveryVault(ledgerFile: destination)
+                let restoring = ContinuousClock.now
+                try await LedgerBackup.restore(backup, password: password, to: store, recovery: vault)
+                print("FOLIO_SCALE 10000 restore \(ContinuousClock.now-restoring)")
+                let restored = try await store.snapshot()
+                #expect(restored.cashFen == 5_246_000 && restored.entries.count == 10_000)
+                #expect(restored.legacyBatches.count == 3)
+                let all = try LegacyReader.decode(export(0..<100), format: "csv", provider: .iCost)
+                let replay = try LegacyPlanner.preview(all, snapshot: restored)
+                #expect(replay.totals.duplicates == 10_000 && !replay.canSave)
+            }
             try await store.close()
         } catch {
             try? await store.close()

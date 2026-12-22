@@ -30,8 +30,15 @@ struct BackupLedgerRoundTripTests {
             let id = try await store.commitLegacy(plan)
             let password = UUID().uuidString
             let backup = try await LedgerBackup.export(store, password: password)
+            let preview = try await LedgerBackup.preview(backup, password: password)
+            #expect(preview.importCount == 1 && preview.entryCount == 2)
             try await store.undoImport(id)
             let vault = RecoveryVault(ledgerFile: file)
+            await #expect(throws: BackupCipher.Failure.authentication) {
+                try await LedgerBackup.restore(backup, password: UUID().uuidString, to: store, recovery: vault)
+            }
+            #expect(try vault.copies().isEmpty)
+            #expect(try await store.snapshot().cashFen == 500_000)
             try await LedgerBackup.restore(backup, password: password, to: store, recovery: vault)
 
             let restored = try await store.snapshot()
@@ -41,7 +48,7 @@ struct BackupLedgerRoundTripTests {
             #expect(replay.totals.duplicates == 2 && !replay.canSave)
             let safetyCopy = try #require(vault.copies().first)
             let safety = try await LedgerBackup.preview(BackupFiles.read(safetyCopy), password: password)
-            #expect(safety.cashFen == 500_000)
+            #expect(safety.cashFen == 500_000 && safety.importCount == 1)
             try await store.undoImport(id, expectedRetained: [])
             #expect(try await store.snapshot().cashFen == 500_000)
         }

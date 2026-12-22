@@ -19,7 +19,7 @@ struct BackupSummary: Sendable, Equatable {
         self.version = version
         accountCount = snapshot.accounts.count + snapshot.creditAccounts.count
         entryCount = snapshot.entries.count
-        importCount = snapshot.imports.batches.count
+        importCount = snapshot.imports.batches.count + snapshot.legacyBatches.count
         wishCount = snapshot.wishes.count
         savingsCount = snapshot.savings.goals.count
         savingsFen = snapshot.savings.totalFen
