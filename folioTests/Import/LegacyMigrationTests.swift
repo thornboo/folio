@@ -4,21 +4,20 @@ import Testing
 @testable import folio
 
 struct LegacyMigrationTests {
+    private final class Resources: NSObject {}
+
+    private func sample(_ name: String, _ provider: LegacyProvider) async throws -> LegacyExport {
+        let url = try #require(Bundle(for: Resources.self).url(forResource: name, withExtension: "csv"))
+        return try await LegacyReader.read(url, provider: provider)
+    }
+
     private func file(_ text: String, _ provider: LegacyProvider = .iCost) throws -> LegacyExport {
         try LegacyReader.decode(Data(text.utf8), format: "csv", provider: provider)
     }
 
     @Test func historyRestoresStatisticsWithoutMovingOpeningMoneyTwice() async throws {
-        let document = try file(
-            """
-            日期,类型,金额,一级分类,二级分类,账户1,账户2,备注,标签,账本,账单ID
-            2024-12-28,支出,28.50,餐饮,午餐,工资卡,,午餐备注,#聚餐#同事,家庭,C01
-            2024-12-29,收入,5000,工资,,工资卡,,,,家庭,C02
-            2024-12-30,转账,800,,,工资卡,零钱,,,家庭,C03
-            2025-01-03,支出,10,交通,,工资卡,,地铁,,家庭,C04
-            2025-01-04,转账,80,,,工资卡,零钱,,,家庭,C05
-            2025-01-05,收入,20,奖金,,工资卡,,,,家庭,C06
-            """)
+        let document = try await sample("08-icost", .iCost)
+        let other = try await sample("09-shark", .shark)
         try await AgentTestLedger.withLedger { store, url in
             let start = try #require(CreditCycle.date("2025-01-01"))
             let wallet = try await store.addAccount(name: "零钱", kind: .wallet, openingFen: 10000, date: start)
@@ -49,11 +48,26 @@ struct LegacyMigrationTests {
             #expect(result.imports.pending.isEmpty && result.imports.linked.isEmpty)
             let again = try LegacyPlanner.preview(document, snapshot: result)
             #expect(again.totals.duplicates == 6 && !again.canSave)
+            var shark = LegacyOptions()
+            shark.accounts[""] = meal.draft.accountID
+            let overlap = try LegacyPlanner.preview(other, options: shark, snapshot: result)
+            #expect(overlap.totals.pending == 2 && overlap.totals.skipped == 1)
+            for item in overlap.items where item.needsReview {
+                shark.choices[item.id] = .link(try #require(item.candidates.first))
+            }
+            let second = try LegacyPlanner.preview(other, options: shark, snapshot: result)
+            #expect(second.totals.matched == 2 && second.totals.expenseFen == 3500)
+            let separate = try await store.commitLegacy(second)
+            let both = try await store.snapshot()
+            #expect(both.cashFen == 507500 && both.entries.map(\.expenseFen).reduce(0, +) == 7350)
+            #expect(try await store.retainedImportEntries(batch).count == 2)
+            try await store.undoImport(separate, expectedRetained: [])
+            #expect(try await store.snapshot().cashFen == 511000)
             #expect(try await store.retainedImportEntries(batch).isEmpty)
             try await store.undoImport(batch, expectedRetained: [])
             let restored = try await store.snapshot()
             #expect(restored.cashFen == base.cashFen && restored.entries.allSatisfy(\.isReversed))
-            #expect(restored.legacyBatches.first?.undone == true)
+            #expect(restored.legacyBatches.count == 2 && restored.legacyBatches.allSatisfy(\.undone))
             #expect(try LegacyPlanner.preview(document, snapshot: restored).totals.added == 6)
             #expect(try BackupValidation.inspect(url) == LedgerStore.migrations.count)
         }

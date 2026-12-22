@@ -14,7 +14,9 @@ enum LegacyQueries {
                 WHERE l.unlinked_by IS NULL AND b.undone_by IS NULL ORDER BY r.rowid
                 """)
         while let r = try rows.next() {
-            guard let i = positions[r["transaction_id"]], let provider = LegacyProvider(rawValue: r["provider"]) else {
+            guard let i = positions[r["transaction_id"]], let provider = LegacyProvider(rawValue: r["provider"]),
+                let seconds: Int64 = r["occurred_at"]
+            else {
                 throw LedgerError.inconsistentData
             }
             let tags: String = r["tags"]
@@ -24,7 +26,7 @@ enum LegacyQueries {
                 category: r["source_category"], merchant: r["merchant_hint"], memo: r["memo"],
                 project: r["source_project"],
                 tags: try JSONDecoder().decode([String].self, from: Data(tags.utf8)),
-                dateOnly: r["date_only"], seconds: r["occurred_at"], created: r["created_entry"])
+                dateOnly: r["date_only"], seconds: seconds, created: r["created_entry"])
             entries[i].legacyOrigins.append(origin)
         }
     }
@@ -78,13 +80,14 @@ enum LegacyQueries {
                     SELECT r.batch_id,r.event_id,r.historical,l.created_entry AS owned,t.kind,
                            abs(p.amount_minor) AS amount, e.amount_minor AS expected,
                            (b.provider=e.provider AND b.provider IN ('icost','shark') AND b.payload_hash IS NULL
-                           AND e.import_id=b.id AND e.external_id IS NULL AND t.status='posted'
+                           AND e.import_id=b.id AND e.external_id IS NULL AND e.occurred_at IS NOT NULL AND t.status='posted'
                            AND (l.created_entry=0 OR (l.operation_id=t.operation_id AND t.occurred_at=e.occurred_at))
                            AND a.disposition=CASE l.created_entry WHEN 1 THEN 'added' ELSE 'matched' END
                            AND e.event_type=CASE t.kind WHEN 'expense' THEN 'debit' WHEN 'income' THEN 'credit'
                                 WHEN 'transfer' THEN 'transfer' END
                            AND (b.undone_by IS NULL OR l.unlinked_by IS NOT NULL)
-                           AND json_valid(r.tags) AND json_type(r.tags)='array') AS valid
+                           AND json_valid(r.tags) AND json_type(r.tags)='array'
+                           AND NOT EXISTS (SELECT 1 FROM json_each(r.tags) WHERE type<>'text')) AS valid
                     FROM legacy_rows r JOIN import_batches b ON b.id=r.batch_id
                     JOIN source_events e ON e.id=r.event_id
                     JOIN source_links l ON l.event_id=e.id AND l.import_id=b.id
@@ -104,5 +107,43 @@ enum LegacyQueries {
                 )
                 """, arguments: ["batch": batchID])
         guard bad == false else { throw LegacyMigrationError.verification }
+        try validateMovements(db, batchID: batchID)
+    }
+
+    /// Derive each account's movement from its original journal lines. On a
+    /// restoration today's balances may include years of later transactions.
+    private static func validateMovements(_ db: Database, batchID: String?) throws {
+        let invalid = try Bool.fetchOne(
+            db,
+            sql: """
+                WITH movements AS (
+                    SELECT r.batch_id,p.account_id,a.kind IN ('credit_card','pay_later') AS credit,
+                        min(r.historical IS (t.business_day<a.known_from OR
+                            (t.business_day=a.known_from AND a.opening_through IS NOT NULL
+                             AND t.occurred_at<=a.opening_through))) AS consistent,
+                        sum(CASE WHEN r.historical=1 THEN 0 ELSE p.amount_minor END) AS delta
+                    FROM legacy_rows r JOIN source_events e ON e.id=r.event_id
+                    JOIN source_links l ON l.event_id=e.id AND l.import_id=r.batch_id AND l.created_entry=1
+                    JOIN transactions t ON t.id=l.transaction_id
+                    JOIN postings p ON p.transaction_id=t.id AND (p.account_id=e.account_id OR t.kind='transfer')
+                    JOIN accounts a ON a.id=p.account_id
+                    WHERE (:batch IS NULL OR r.batch_id=:batch)
+                    GROUP BY r.batch_id,p.account_id
+                )
+                SELECT EXISTS (
+                    SELECT 1 FROM movements m LEFT JOIN legacy_balances v USING(batch_id,account_id)
+                    WHERE m.consistent<>1 OR v.after_minor-v.before_minor IS NOT
+                        CASE WHEN m.credit THEN -m.delta ELSE m.delta END
+                    UNION ALL
+                    SELECT 1 FROM legacy_balances v LEFT JOIN movements m USING(batch_id,account_id)
+                    WHERE (:batch IS NULL OR v.batch_id=:batch) AND m.account_id IS NULL
+                    UNION ALL
+                    SELECT 1 FROM legacy_batches k LEFT JOIN movements m ON m.batch_id=k.id
+                    WHERE (:batch IS NULL OR k.id=:batch)
+                    GROUP BY k.id HAVING k.cash_after-k.cash_before <>
+                        coalesce(sum(CASE WHEN m.credit THEN 0 ELSE m.delta END),0)
+                )
+                """, arguments: ["batch": batchID])
+        guard invalid == false else { throw LegacyMigrationError.verification }
     }
 }
