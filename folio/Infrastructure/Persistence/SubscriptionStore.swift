@@ -70,7 +70,7 @@ extension LedgerStore {
     func trackSubscription(
         name: String, amountFen: Int64, firstDueOn: String, accountID: String? = nil,
         recurrence: PlanRecurrence = .monthly, anchorDay: Int? = nil, existing: PlannedBill? = nil,
-        autoRenew: Bool, reminderDays: Int, requestID: UUID = UUID()
+        replacing previous: Subscription? = nil, autoRenew: Bool, reminderDays: Int, requestID: UUID = UUID()
     ) async throws -> String {
         guard let name = cleaned(name), amountFen > 0, recurrence != .once, (0...30).contains(reminderDays),
             let anchor = anchorDay ?? Int(firstDueOn.suffix(2)),
@@ -78,10 +78,13 @@ extension LedgerStore {
         else { throw PlanningError.invalidBill }
         let command = try LedgerCommand(requestID, date: Date())
         return try await queue.write { db in
-            let values: [String?] = [
+            var values: [String?] = [
                 name, String(amountFen), firstDueOn, accountID, recurrence.rawValue, String(anchor), existing?.id,
                 String(autoRenew), String(reminderDays),
             ]
+            if let previous {
+                values += [previous.id, previous.operationID, previous.nextBill?.id]
+            }
             guard try command.beginPlanChange(db, field: "trackSubscription", values: values) else {
                 guard
                     let root = try String.fetchOne(
@@ -89,6 +92,12 @@ extension LedgerStore {
                         arguments: [command.id])
                 else { throw LedgerError.inconsistentData }
                 return root
+            }
+            if let previous {
+                guard existing == nil, firstDueOn >= command.day, name == previous.name else {
+                    throw PlanningError.invalidBill
+                }
+                try command.endSubscriptionForRevision(db, previous)
             }
             let root: String
             if let existing {
@@ -108,8 +117,10 @@ extension LedgerStore {
                             AND (monthly_day IS NOT NULL OR (due_on=? AND cancelled_at IS NULL AND settled_by IS NULL))
                             AND name=? COLLATE NOCASE AND amount_minor=?
                             AND (account_id IS NULL OR ? IS NULL OR account_id=?)
-                        """, arguments: [firstDueOn, firstDueOn, name, amountFen, accountID, accountID])
+                            AND id IS NOT ?
+                        """, arguments: [firstDueOn, firstDueOn, name, amountFen, accountID, accountID, previous?.id])
                 if let match = matches.first {
+                    guard previous == nil else { throw PlanningError.duplicateRenewal }
                     guard matches.count == 1, match["unit"] as String == recurrence.rawValue,
                         (match["monthly_day"] as Int?) != nil,
                         (match["stop_before"] as String?) == nil
@@ -182,6 +193,24 @@ extension LedgerStore {
 }
 
 extension LedgerCommand {
+    /// Close only the unpaid tail. Never rewrite a historical price or
+    /// silently replace an occurrence that was paid or skipped in advance.
+    fileprivate func endSubscriptionForRevision(_ db: Database, _ item: Subscription) throws {
+        guard let next = item.nextBill, item.isActive, next.dueOn >= day, next.seriesID == item.id,
+            try Bool.fetchOne(
+                db,
+                sql: """
+                    SELECT EXISTS(
+                        SELECT 1 FROM subscriptions s JOIN cash_commitments c ON c.id=s.series_id
+                        WHERE s.series_id=? AND s.operation_id=? AND s.stopped_at IS NULL AND c.stop_before IS NULL
+                          AND NOT EXISTS (SELECT 1 FROM cash_commitments WHERE series_id=s.series_id AND due_on>?)
+                    )
+                    """, arguments: [item.id, item.operationID, next.dueOn]) == true,
+            try PlanningQueries.outstandingBills(db, before: "0001-01-01").contains(next)
+        else { throw PlanningError.staleBill }
+        try stopBillSeries(db, root: item.id, before: next.dueOn)
+    }
+
     fileprivate func logSubscription(_ db: Database, root: String) throws {
         guard db.changesCount == 1,
             let state = try String.fetchOne(

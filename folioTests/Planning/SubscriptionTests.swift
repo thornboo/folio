@@ -82,6 +82,26 @@ struct SubscriptionTests {
             #expect(
                 restarted.activeSubscriptions.count == 1
                     && restarted.plan.fixedPaymentsFen == before.plan.fixedPaymentsFen)
+            let itemToPay = try #require(restarted.activeSubscriptions.first)
+            let bank = try #require(restarted.accounts.first?.id)
+            let billToPay = try #require(itemToPay.nextBill)
+            try await store.payBill(billToPay, from: bank)
+            let paid = try await store.snapshot()
+            #expect(paid.plan.projection?.discretionaryFen == restarted.plan.projection?.discretionaryFen)
+            let current = try #require(paid.activeSubscriptions.first)
+            let due = try #require(current.nextBill?.dueOn)
+            await #expect(throws: PlanningError.staleBill) {
+                try await store.trackSubscription(
+                    name: "月刊", amountFen: 950, firstDueOn: due, replacing: itemToPay,
+                    autoRenew: true, reminderDays: 3)
+            }
+            try await store.trackSubscription(
+                name: "月刊", amountFen: 950, firstDueOn: due, accountID: bank, replacing: current,
+                autoRenew: true, reminderDays: 3)
+            let changed = try await store.snapshot()
+            #expect(changed.activeSubscriptions.count == 1 && changed.activeSubscriptions.first?.amountFen == 950)
+            #expect(changed.plan.bills.filter { $0.dueOn == due }.map(\.amountFen) == [950])
+            #expect(changed.entries.map(\.amountFen) == [800] && changed.cashFen == paid.cashFen)
             #expect(try BackupValidation.inspect(url) == LedgerStore.migrations.count)
         }
     }
