@@ -5,7 +5,8 @@ extension LedgerStore {
     /// A manual request owns one account or transaction. Its stable ID also serves as the operation ID.
     @discardableResult
     func addAccount(
-        name: String, kind: AccountKind, openingFen: Int64, requestID: UUID = UUID(), date: Date? = nil
+        name: String, kind: AccountKind, openingFen: Int64, requestID: UUID = UUID(), date: Date? = nil,
+        basis: OpeningBasis = .startOfDay
     ) async throws -> String {
         guard let name = cleaned(name) else { throw LedgerError.invalidName }
         guard kind.canIncludeInCash else { throw LedgerError.invalidAccount }
@@ -21,12 +22,17 @@ extension LedgerStore {
                             LEFT JOIN postings p ON p.transaction_id = a.id AND p.account_id = a.id
                             WHERE a.id = ? AND a.kind = ? AND a.name = ? AND COALESCE(p.amount_minor,0) = ?
                             AND (? OR a.known_from = ?)
+                            AND (a.opening_through IS NOT NULL) = ?
+                            AND (? OR a.opening_through IS NULL OR a.opening_through = ?)
                         )
-                        """, arguments: [command.id, kind.rawValue, name, openingFen, date == nil, command.day])
+                        """, arguments: [
+                            command.id, kind.rawValue, name, openingFen, date == nil, command.day,
+                            basis == .current, date == nil, command.seconds,
+                        ])
                 guard exists == true else { throw LedgerError.mismatchedRetry }
                 return command.id
             }
-            try command.createAccount(db, name: name, kind: kind)
+            try command.createAccount(db, name: name, kind: kind, basis: basis)
             if openingFen > 0 {
                 let equity = try counterpart(db, kind: .equity)
                 try command.beginJournal(db, kind: "opening")
@@ -91,14 +97,11 @@ extension LedgerStore {
             throw PlanningError.unmatchedExpense
         }
         if historical {
-            guard bill == nil, input.kind == .expense || input.kind == .income,
-                let opening = try String.fetchOne(
-                    db, sql: "SELECT known_from FROM accounts WHERE id=?", arguments: [input.accountID]),
-                command.day < opening
+            guard bill == nil, input.kind == .expense || input.kind == .income
             else { throw ImportError.invalidChoice }
         }
         let funding = try command.checkAccount(
-            input.accountID, in: db, allowCredit: input.kind == .expense && !historical, allowHistoricalCash: historical
+            input.accountID, in: db, allowCredit: input.kind == .expense && !historical, historical: historical
         )
         if let bill {
             try command.prepareBill(db, bill: bill)
@@ -323,12 +326,12 @@ struct LedgerCommand: Sendable {
                 """, arguments: [id, action, Int64(Date().timeIntervalSince1970), undoOf])
     }
 
-    func createAccount(_ db: Database, name: String, kind: AccountKind) throws {
+    func createAccount(_ db: Database, name: String, kind: AccountKind, basis: OpeningBasis) throws {
         try Self.checkName(db, name: name, excluding: id)
         try start(db, action: "record")
         try db.execute(
-            sql: "INSERT INTO accounts(id,name,kind,known_from,is_spendable) VALUES (?,?,?,?,?)",
-            arguments: [id, name, kind.rawValue, day, kind.canIncludeInCash])
+            sql: "INSERT INTO accounts(id,name,kind,known_from,is_spendable,opening_through) VALUES (?,?,?,?,?,?)",
+            arguments: [id, name, kind.rawValue, day, kind.canIncludeInCash, basis == .current ? seconds : nil])
         try db.execute(
             sql:
                 "INSERT INTO change_log(operation_id,entity,entity_id,field,new_value) VALUES (?,'accounts',?,'name',?)",
@@ -346,19 +349,22 @@ struct LedgerCommand: Sendable {
     }
 
     @discardableResult
-    func checkAccount(_ account: String, in db: Database, allowCredit: Bool = false, allowHistoricalCash: Bool = false)
+    func checkAccount(_ account: String, in db: Database, allowCredit: Bool = false, historical: Bool? = false)
         throws -> AccountKind
     {
         guard
             let row = try Row.fetchOne(
                 db,
                 sql: """
-                    SELECT known_from, kind FROM accounts WHERE id=? AND archived_at IS NULL
+                    SELECT known_from, opening_through, kind FROM accounts WHERE id=? AND archived_at IS NULL
                         AND (is_spendable=1 OR (? AND kind IN ('credit_card','pay_later')))
                     """, arguments: [account, allowCredit]),
             let opening: String = row["known_from"], let kind = AccountKind(rawValue: row["kind"])
         else { throw LedgerError.invalidAccount }
-        guard day >= opening || (allowHistoricalCash && kind.canIncludeInCash) else { throw LedgerError.beforeOpening }
+        let cutoff: Int64? = row["opening_through"]
+        let included = day < opening || (day == opening && cutoff.map { seconds <= $0 } == true)
+        if included && (historical == false || !kind.canIncludeInCash) { throw LedgerError.beforeOpening }
+        if !included && historical == true { throw ImportError.invalidChoice }
         return kind
     }
 

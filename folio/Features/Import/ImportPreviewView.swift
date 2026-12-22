@@ -143,7 +143,7 @@ struct ImportPreviewView: View {
                     amount("新增收入", preview.incomeFen)
                 }
                 if preview.historyCount > 0 {
-                    Text("含 \(preview.historyCount) 笔开账日前的收支，不影响余额。")
+                    Text("含 \(preview.historyCount) 笔开账前的收支，不影响余额。")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
                 if preview.automaticCount > 0 {
@@ -204,7 +204,7 @@ struct ImportPreviewView: View {
                 }
             }
             if preview.items.contains(where: { $0.historical }) {
-                Toggle("补录开账日前的现金收支", isOn: $options.includeHistory)
+                Toggle("补录开账前的现金收支", isOn: $options.includeHistory)
                     .accessibilityIdentifier("preview.history")
             }
             if !preview.items.isEmpty {

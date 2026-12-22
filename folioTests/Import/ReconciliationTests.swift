@@ -459,6 +459,43 @@ extension ReconciliationTests {
 }
 
 extension ReconciliationTests {
+    @Test func openingSnapshotIncludesTheCutoffButNotLaterMovements() async throws {
+        try await ledger { store, bank, url in
+            let file = try document(
+                """
+                2025-01-02 09:00:00,早餐,支出,20.00,生活卡,成功,D01
+                2025-01-02 12:00:00,报销,收入,5.00,生活卡,成功,D02
+                2025-01-02 12:00:01,公交,支出,3.00,生活卡,成功,D03
+                2025-01-02 11:00:00,超市,支出,10.00,花呗,成功,D04
+                """)
+            let cutoff = file.lines[1].date
+            let card = try await store.addAccount(
+                name: "生活卡", kind: .bank, openingFen: 100_000, date: cutoff, basis: .current)
+            try await store.addCreditAccount(
+                name: "花呗", kind: .payLater, statementDay: 1, paymentDay: 10,
+                openingDebtFen: 1_000, date: cutoff, basis: .current)
+            let initial = try await store.previewImport(file)
+            #expect(initial.items.map(\.decision) == [
+                .review(.beforeOpening), .review(.beforeOpening), .post, .review(.beforeOpening),
+            ])
+            let preview = try await store.previewImport(file, options: .init(includeHistory: true))
+            #expect(preview.historyCount == 2 && preview.reviewCount == 1)
+            let batch = try await store.commitImport(preview)
+            let snapshot = try await store.snapshot(on: cutoff)
+            #expect(snapshot.accounts.first { $0.id == card }?.balanceFen == 99_700)
+            #expect(snapshot.todayExpenseFen == 2_300 && snapshot.creditDebtFen == 1_000)
+            #expect(snapshot.entries.count { $0.historical } == 2)
+            await #expect(throws: LedgerError.beforeOpening) {
+                try await store.record(
+                    EntryDraft(kind: .transfer, amountFen: 100, accountID: bank, destinationID: card), date: cutoff)
+            }
+            try await store.undoImport(batch)
+            let undo = try await store.snapshot(on: cutoff)
+            #expect(undo.cashFen == 600_000 && undo.todayExpenseFen == 0 && undo.creditDebtFen == 1_000)
+            #expect(try BackupValidation.inspect(url) == LedgerStore.migrations.count)
+        }
+    }
+
     @Test func earlierCashActivityOnlyAddsHistoryWhenExplicitlySelected() async throws {
         try await ledger { store, bank, _ in
             let file = try document(

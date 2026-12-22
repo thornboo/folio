@@ -162,7 +162,7 @@ struct RuleSessionTests {
         try await ledger.commitImport(fresh)
         #expect(try await ledger.ruleBook().versions.first?.usedFen == 1680)
         #expect(try await ledger.actionBook().history.first?.undone == true)
-        #expect(try BackupValidation.inspect(f.file) == 8)
+        #expect(try BackupValidation.inspect(f.file) == LedgerStore.migrations.count)
     }
 
     @Test func differentScopesHintsHistoricalDatesAndExplicitClearsAreExcluded() async throws {
@@ -218,7 +218,7 @@ struct RuleSessionTests {
         let expired = try await ledger.ruleBook()
         #expect(expired.status(try #require(expired.versions.first)) == .expired)
         #expect(try await f.preview([f.bill("APR-1", "2.70")]).automaticCount == 0)
-        #expect(try BackupValidation.inspect(f.file) == 8)
+        #expect(try BackupValidation.inspect(f.file) == LedgerStore.migrations.count)
     }
 
     @Test func interruptedPreviewsCannotWriteAndMaskingDoesNotPreventManualImport() async throws {
@@ -268,7 +268,7 @@ struct RuleSessionTests {
         let stopped = try await ledger.ruleBook()
         #expect(stopped.status(try #require(stopped.versions.first)) == .paused)
         #expect(try await f.preview(bills).automaticCount == 0)
-        #expect(try BackupValidation.inspect(f.file) == 8)
+        #expect(try BackupValidation.inspect(f.file) == LedgerStore.migrations.count)
     }
 
     @Test func failureToRecordOneReceiptRollsBackTheWholeBatch() async throws {
@@ -334,7 +334,7 @@ struct RuleSessionTests {
         #expect(latest.ruleID == grant.ruleID && latest.revision == 2 && latest.usedFen == 3000)
         #expect(try f.data.entries.first { $0.amountFen == 1321 }?.category == nil)
         #expect(try f.data.entries.first { $0.amountFen == 1320 }?.category == "餐饮 / 饮品")
-        #expect(try BackupValidation.inspect(f.file) == 8)
+        #expect(try BackupValidation.inspect(f.file) == LedgerStore.migrations.count)
     }
 
     @Test func summariesProductsAndMaskedNamesProvideNeitherSourcesNorPermission() async throws {
@@ -511,7 +511,7 @@ struct RuleSessionTests {
         let undone = try f.data
         #expect(undone.creditDebtFen == 2880 && undone.cashFen == data.cashFen)
         #expect(undone.entries.first { $0.id == receipt.transactionID }?.category == nil)
-        #expect(try BackupValidation.inspect(f.file) == 8)
+        #expect(try BackupValidation.inspect(f.file) == LedgerStore.migrations.count)
     }
 
     @Test func duplicateRequestMustDescribeTheSameAutomaticEffects() async throws {

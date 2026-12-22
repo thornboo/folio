@@ -31,7 +31,7 @@ extension LedgerStore {
         try Row.fetchAll(
             db,
             sql: """
-                SELECT a.id, a.name, a.kind, a.known_from, b.balance_minor,
+                SELECT a.id, a.name, a.kind, a.known_from, a.opening_through, b.balance_minor,
                        (SELECT COALESCE(sum(amount_minor),0) FROM holds
                         WHERE account_id=a.id AND ended_at IS NULL) AS held
                 FROM accounts a JOIN v_account_balances b ON b.account_id = a.id
@@ -43,7 +43,8 @@ extension LedgerStore {
                 let balance: Int64 = row["balance_minor"], let day: String = row["known_from"]
             else { throw LedgerError.inconsistentData }
             return LedgerAccount(
-                id: row["id"], name: row["name"], kind: kind, balanceFen: balance, heldFen: row["held"], openingDay: day
+                id: row["id"], name: row["name"], kind: kind, balanceFen: balance, heldFen: row["held"],
+                openingDay: day, openingThrough: row["opening_through"]
             )
         }
     }
@@ -108,7 +109,9 @@ enum ManualJournal {
                        SELECT sum(s.amount_minor) FROM savings_events s
                        WHERE s.transaction_id=t.id AND s.unlinked_by IS NULL
                    ),0) ELSE 0 END AS savings_linked,
-                   t.related_id, \(returnedAmount) AS refunded_minor, t.business_day < src.known_from AS historical
+                   t.related_id, \(returnedAmount) AS refunded_minor,
+                   (t.business_day < src.known_from OR
+                    (t.business_day = src.known_from AND t.occurred_at <= src.opening_through)) AS historical
             FROM transactions t
             JOIN operations o ON o.id = t.operation_id AND o.actor = 'user' AND o.action = 'record'
             JOIN postings debit ON debit.rowid = (

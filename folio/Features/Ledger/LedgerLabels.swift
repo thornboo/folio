@@ -104,7 +104,7 @@ extension LedgerError: LocalizedError {
         case .duplicateName: "这个账户名称已存在，请换一个名称。"
         case .invalidAccount: "请选择有效的现金账户。"
         case .invalidTransfer: "转出和转入需要选择不同账户。"
-        case .beforeOpening: "交易日期不能早于相关账户的开账日期。"
+        case .beforeOpening: "这笔交易在账户开账时或之前，请核对期初金额和交易时间。"
         case .invalidDate: "请检查时间，暂时无法记录未来的交易。"
         case .unknownEntry, .alreadyReversed: "这笔账单已撤销或无法撤销，请核对记录。"
         case .mismatchedRetry: "这次操作已经保存过，记录内容有变化。请返回账单核对。"

@@ -6,7 +6,8 @@ extension LedgerStore {
     func addCreditAccount(
         name: String, kind: AccountKind, limitFen: Int64? = nil,
         statementDay: Int, paymentDay: Int, payFromID: String? = nil,
-        openingDebtFen: Int64 = 0, requestID: UUID = UUID(), date: Date? = nil
+        openingDebtFen: Int64 = 0, requestID: UUID = UUID(), date: Date? = nil,
+        basis: OpeningBasis = .startOfDay
     ) async throws -> String {
         guard let name = cleaned(name) else { throw LedgerError.invalidName }
         guard kind.isCredit else { throw LedgerError.invalidAccount }
@@ -22,11 +23,14 @@ extension LedgerStore {
                           LEFT JOIN postings p ON p.transaction_id = a.id AND p.account_id = a.id
                           WHERE a.id = ? AND a.name = ? AND a.kind = ? AND COALESCE(p.amount_minor,0) = ?
                             AND c.credit_limit_minor IS ? AND c.statement_day = ? AND c.payment_day = ?
-                            AND c.pay_from_id IS ? AND (? OR a.known_from = ?))
+                            AND c.pay_from_id IS ? AND (? OR a.known_from = ?)
+                            AND (a.opening_through IS NOT NULL) = ?
+                            AND (? OR a.opening_through IS NULL OR a.opening_through = ?))
                         """,
                     arguments: [
                         command.id, name, kind.rawValue, -openingDebtFen, limitFen, statementDay, paymentDay,
                         payFromID, date == nil, command.day,
+                        basis == .current, date == nil, command.seconds,
                     ])
                 guard matches == true else { throw LedgerError.mismatchedRetry }
                 return command.id
@@ -34,7 +38,7 @@ extension LedgerStore {
             try LedgerCommand.checkCreditTerms(
                 db, limitFen: limitFen, outstanding: openingDebtFen,
                 statementDay: statementDay, paymentDay: paymentDay, payFromID: payFromID)
-            try command.createAccount(db, name: name, kind: kind)
+            try command.createAccount(db, name: name, kind: kind, basis: basis)
             try db.execute(
                 sql: """
                     INSERT INTO credit_profiles(account_id,credit_limit_minor,statement_day,payment_day,pay_from_id)

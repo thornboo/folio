@@ -96,7 +96,7 @@ struct RuleSuggestionTests {
         try await f.ledger.pauseRule(version, in: book)
         await f.habits.refresh(in: f.ledger)
         #expect(f.habits.suggestions.isEmpty)
-        #expect(try BackupValidation.inspect(f.file) == 8)
+        #expect(try BackupValidation.inspect(f.file) == LedgerStore.migrations.count)
     }
 
     @Test func alipayPayLaterRulesStaySeparateFromBankPurchasesAndLearningPermission() async throws {
@@ -128,7 +128,7 @@ struct RuleSuggestionTests {
         try await f.undo(receipt)
         let undone = try f.data
         #expect(undone.creditDebtFen == posted.creditDebtFen && undone.cashFen == posted.cashFen)
-        #expect(try BackupValidation.inspect(f.file) == 8)
+        #expect(try BackupValidation.inspect(f.file) == LedgerStore.migrations.count)
     }
 
     @Test func sameMerchantOnDifferentAccountsPlatformsAndProfilesDoesNotPoolEvidence() async throws {
@@ -215,7 +215,7 @@ struct RuleSuggestionTests {
         await f.habits.refresh(in: f.ledger)
         #expect(f.habits.suggestions.isEmpty)
         await #expect(throws: AgentFailure.stale) { try await f.ledger.enableRule(plan) }
-        #expect(try BackupValidation.inspect(f.file) == 8)
+        #expect(try BackupValidation.inspect(f.file) == LedgerStore.migrations.count)
     }
 
     @Test func refundedAndWithdrawnPurchasesCannotAnchorARule() async throws {

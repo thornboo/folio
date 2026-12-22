@@ -21,7 +21,7 @@ struct LedgerStore: Sendable {
 
     static let migrations = [
         "001_initial", "002_planning", "003_imports", "004_order_revisions", "005_wishlist", "006_savings",
-        "007_agent_receipts", "008_agent_rules",
+        "007_agent_receipts", "008_agent_rules", "009_opening_time",
     ]
 
     static func migrator() throws -> DatabaseMigrator {
@@ -75,6 +75,9 @@ struct LedgerStore: Sendable {
                     "event_active_link", "link_source", "unlink_source", "protect_source", "retain_source_link",
                     "retain_evidence",
                 ]
+                if version >= 9 {
+                    _ = try db.makeStatement(sql: "SELECT opening_through FROM accounts")
+                }
                 if version >= 8 {
                     required.formUnion([
                         "grants", "operation_grant_guard", "grant_only_revoke", "grant_no_delete",

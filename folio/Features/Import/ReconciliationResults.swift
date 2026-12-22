@@ -26,7 +26,7 @@ struct ReconciliationResults: View {
                     .font(.footnote).foregroundStyle(.secondary)
                 let historical = plan.groups.reduce(0) { $0 + $1.historyCount }
                 if historical > 0 {
-                    Text("含 \(historical) 笔开账日前的收支，只补历史，余额不变。")
+                    Text("含 \(historical) 笔开账前的收支，只补历史，余额不变。")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
             }

@@ -1,12 +1,35 @@
 import Foundation
 
-struct LedgerAccount: Identifiable, Sendable {
+enum OpeningBasis: Sendable {
+    case startOfDay, current
+}
+
+/// An instantaneous balance already includes movements up to and including the
+/// recorded second. Date-only accounts keep the whole first business day.
+protocol AccountOpening {
+    var openingDay: String { get }
+    var openingThrough: Int64? { get }
+}
+
+extension AccountOpening {
+    func includesInOpening(day: String, seconds: Int64) -> Bool {
+        if day != openingDay { return day < openingDay }
+        return openingThrough.map { seconds <= $0 } ?? false
+    }
+
+    func includesInOpening(_ date: Date) -> Bool {
+        includesInOpening(day: BusinessDay.local(date), seconds: Int64(date.timeIntervalSince1970.rounded(.down)))
+    }
+}
+
+struct LedgerAccount: Identifiable, Sendable, AccountOpening {
     let id: String
     let name: String
     let kind: AccountKind
     let balanceFen: Int64
     let heldFen: Int64
     let openingDay: String
+    var openingThrough: Int64?
 
     var availableToPayFen: Int64 { balanceFen > heldFen ? balanceFen - heldFen : 0 }
 }

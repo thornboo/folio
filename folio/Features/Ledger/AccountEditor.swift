@@ -7,6 +7,7 @@ struct AccountEditor: View {
     @State private var name: String
     @State private var value = ""
     @State private var openingDay = Date()
+    @State private var currentBalance = true
     @State private var limit: String
     @State private var statementDay: Int
     @State private var paymentDay: Int
@@ -27,6 +28,9 @@ struct AccountEditor: View {
     private var opening: Int64? {
         kind.isCredit && value.isEmpty ? 0 : Yuan.parse(value)
     }
+
+    private var isToday: Bool { Calendar.current.isDateInToday(openingDay) }
+    private var usesCurrent: Bool { isToday && currentBalance }
 
     private var valid: Bool {
         guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
@@ -63,10 +67,25 @@ struct AccountEditor: View {
                     AmountInput(text: $value, id: "account.balance").privacySensitive()
                     DatePicker("开账日期", selection: $openingDay, in: ...Date(), displayedComponents: .date)
                         .accessibilityIdentifier("account.day")
+                    if isToday {
+                        Picker("金额截至", selection: $currentBalance) {
+                            Text("保存时").tag(true)
+                            Text("当天零点").tag(false)
+                        }
+                        .accessibilityIdentifier("account.openingBasis")
+                    }
                 } header: {
-                    Text(kind.isCredit ? "当前欠款（选填）" : "当前余额")
+                    Text(kind.isCredit ? "期初欠款（选填）" : "期初余额")
                 } footer: {
-                    Text(kind.isCredit ? "已有欠款归入未出账，不计入本期消费。没有欠款可留空。" : "填写开账时的余额，余额为零请填 0。开账余额不计入收入。")
+                    if usesCurrent {
+                        Text(kind.isCredit
+                            ? "填写保存时的欠款，已有欠款归入未出账。此前的信用消费不会重复入账。"
+                            : "填写保存时的余额。此前的收支可补入历史，不会再次改变余额。")
+                    } else {
+                        Text(kind.isCredit
+                            ? "填写开账日零点的欠款，已有欠款归入未出账。当天的消费会另计。"
+                            : "填写开账日零点的余额。当天的流水会计入余额，期初金额不算收入。")
+                    }
                 }
             }
             if kind.isCredit { terms }
@@ -78,14 +97,16 @@ struct AccountEditor: View {
                 try await store.updateAccount(
                     accountID: editingID, name: name, credit: kind.isCredit ? terms : nil, requestID: request)
             } else if let opening {
+                let basis: OpeningBasis = usesCurrent ? .current : .startOfDay
+                let date = usesCurrent ? Date() : Calendar.current.startOfDay(for: openingDay)
                 if kind.isCredit {
                     try await store.addCreditAccount(
                         name: name, kind: kind, limitFen: terms.limitFen, statementDay: statementDay,
                         paymentDay: paymentDay, payFromID: terms.payFromID, openingDebtFen: opening, requestID: request,
-                        date: openingDay)
+                        date: date, basis: basis)
                 } else {
                     try await store.addAccount(
-                        name: name, kind: kind, openingFen: opening, requestID: request, date: openingDay)
+                        name: name, kind: kind, openingFen: opening, requestID: request, date: date, basis: basis)
                 }
             } else {
                 throw LedgerError.invalidAmount

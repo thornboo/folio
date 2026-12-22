@@ -116,7 +116,7 @@ struct ImportPlanner {
                         includeHistory: options.includeHistory)
                 }
             }
-            if let account, !account.kind.isCredit && line.day < account.openingDay {
+            if let account, !account.kind.isCredit && account.includesInOpening(day: line.day, seconds: line.seconds) {
                 proposal.historical = true
             }
             if proposal.decision == .post {
@@ -143,14 +143,15 @@ struct ImportPlanner {
         guard line.date <= now else { return .review(.future) }
         guard let account, !line.method.contains("••••"), !account.kind.isCredit || kind == .expense
         else { return .review(.missingAccount) }
-        guard line.day >= account.openingDay || (includeHistory && !account.kind.isCredit) else {
+        let historical = account.includesInOpening(day: line.day, seconds: line.seconds)
+        guard !historical || (includeHistory && !account.kind.isCredit) else {
             return .review(.beforeOpening)
         }
         guard line.externalID != nil else { return .review(.missingID) }
         guard !line.dateOnly else { return .review(.uncertainDate) }
         if deferred { return .review(.manual) }
         if let match = matcher.check(line, account: account) { return match }
-        if line.day >= account.openingDay && kind == .expense && bills.contains(line.amountFen) {
+        if !historical && kind == .expense && bills.contains(line.amountFen) {
             return .review(.bill)
         }
         if let left = creditLeft[account.id], left < line.amountFen { return .review(.overLimit) }

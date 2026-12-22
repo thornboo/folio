@@ -36,7 +36,7 @@ struct CreditTerms: Equatable, Sendable {
     let payFromID: String?
 }
 
-struct CreditAccount: Identifiable, Sendable {
+struct CreditAccount: Identifiable, Sendable, AccountOpening {
     let id: String
     let name: String
     let kind: AccountKind
@@ -50,6 +50,7 @@ struct CreditAccount: Identifiable, Sendable {
     /// Oldest purchases first, newest statements first.
     let unbilled: [CreditItem]
     let statements: [CreditStatement]
+    var openingThrough: Int64?
 
     var terms: CreditTerms {
         CreditTerms(limitFen: limitFen, statementDay: statementDay, paymentDay: paymentDay, payFromID: payFromID)

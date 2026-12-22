@@ -120,7 +120,7 @@ struct ReconciliationAccounts: View {
                     group.items.contains { $0.decision == .review(.beforeOpening) }
                 })
             {
-                Toggle("补录开账日前的历史收支", isOn: $choices.includeHistory)
+                Toggle("补录开账前的历史收支", isOn: $choices.includeHistory)
                     .accessibilityIdentifier("reconciliation.history")
                 Text("历史收支不改变当前余额。信用账户的历史账单仍需核对。")
                     .font(.footnote).foregroundStyle(.secondary)

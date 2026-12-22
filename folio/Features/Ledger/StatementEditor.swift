@@ -140,7 +140,7 @@ struct RepaymentEditor: View {
     private var valid: Bool {
         guard let payer else { return false }
         return amount > 0 && amount <= bill.remainingFen && amount <= payer.availableToPayFen
-            && BusinessDay.local(date) >= max(bill.closesOn, payer.openingDay)
+            && BusinessDay.local(date) >= bill.closesOn && !payer.includesInOpening(date) && !card.includesInOpening(date)
     }
 
     var body: some View {
@@ -182,8 +182,10 @@ struct RepaymentEditor: View {
                 }
                 DatePicker("还款时间", selection: $date, in: ...Date()).accessibilityIdentifier("payment.date")
             } footer: {
-                if BusinessDay.local(date) < max(bill.closesOn, payer?.openingDay ?? "") {
-                    Text("还款时间不能早于出账日或账户开账日。").foregroundStyle(FolioTheme.danger)
+                if BusinessDay.local(date) < bill.closesOn || payer?.includesInOpening(date) == true
+                    || card.includesInOpening(date)
+                {
+                    Text("请核对出账日和两个账户的开账时间。").foregroundStyle(FolioTheme.danger)
                 } else {
                     Text("实际还款后再登记。还款会减少现金和欠款，不会重复计入支出。")
                 }

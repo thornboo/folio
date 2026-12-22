@@ -96,7 +96,7 @@ private struct Observation {
             a.externalID != nil, b.externalID != nil, let shop = a.merchant, shop == b.merchant,
             let first = a.occurredAt, let second = b.occurredAt,
             first <= a.receivedAt, second <= b.receivedAt, abs(first.timeIntervalSince(second)) <= 120,
-            BusinessDay.local(min(first, second)) >= account.openingDay
+            !account.includesInOpening(min(first, second))
         else { return false }
         let bank = a.source == .bank ? a : b
         let wallet = a.source == .bank ? b : a
@@ -179,9 +179,10 @@ private struct NoticeLedger {
         case .income, .unknown: return .review(.manual)
         }
         guard let account else { return .review(.missingAccount) }
-        if let time = first.occurredAt {
-            if time > first.receivedAt { return .review(.future) }
-            if BusinessDay.local(time) < account.openingDay { return .review(.beforeOpening) }
+        for notice in notices {
+            guard let time = notice.occurredAt else { continue }
+            if time > notice.receivedAt { return .review(.future) }
+            if account.includesInOpening(time) { return .review(.beforeOpening) }
         }
         var recorded = Set<String>()
         var reversed = false

@@ -118,7 +118,7 @@ extension LedgerStore {
             // Only return cash to the original cash account. A card refund also needs a
             // change to its credit schedule and must not silently become income here.
             let accountID = original.draft.accountID
-            try command.checkAccount(accountID, in: db, allowHistoricalCash: true)
+            try command.checkAccount(accountID, in: db, historical: nil)
             guard
                 try item.potentialReturn(
                     for: original, in: ManualJournal.entries(db), linked: ImportQueries.inbox(db).linked) == nil

@@ -14,7 +14,8 @@ private struct ReconciliationProjection {
         let accounts = base.accounts.map { account in
             ImportAccount(
                 id: account.id, name: account.name, kind: account.kind, openingDay: account.openingDay,
-                availableCredit: account.availableCredit.map { $0 - spent[account.id, default: 0] })
+                availableCredit: account.availableCredit.map { $0 - spent[account.id, default: 0] },
+                openingThrough: account.openingThrough)
         }
         return ImportPlanner(
             document: base.document, accounts: accounts, entries: base.entries + entries, bills: base.bills,

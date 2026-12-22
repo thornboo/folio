@@ -74,8 +74,8 @@ struct BillSettlement: View {
     private var payer: LedgerAccount? { snapshot.accounts.first { $0.id == paidFrom } }
     private var card: CreditAccount? { snapshot.creditAccounts.first { $0.id == paidFrom } }
     private var problem: String? {
-        if let opening = payer?.openingDay ?? card?.openingDay, BusinessDay.local(paidAt) < opening {
-            return "付款时间不能早于开账日期。"
+        if payer?.includesInOpening(paidAt) == true || card?.includesInOpening(paidAt) == true {
+            return "付款时间已在开账范围内，请核对期初金额。"
         }
         if let payer, payer.availableToPayFen < bill.amountFen {
             return PlanningError.insufficientBalance.errorDescription

@@ -153,22 +153,27 @@ struct ImportInbox: Sendable {
     }
 }
 
-struct ImportAccount: Identifiable, Sendable {
+struct ImportAccount: Identifiable, Sendable, AccountOpening {
     let id: String
     let name: String
     let kind: AccountKind
     let openingDay: String
     let availableCredit: Int64?
+    var openingThrough: Int64?
 
     func matches(method: String) -> Bool {
         name == method || (method == "花呗" && kind == .payLater)
     }
 
     static func choices(_ cash: [LedgerAccount], _ cards: [CreditAccount]) -> [Self] {
-        cash.map { Self(id: $0.id, name: $0.name, kind: $0.kind, openingDay: $0.openingDay, availableCredit: nil) }
+        cash.map {
+            Self(id: $0.id, name: $0.name, kind: $0.kind, openingDay: $0.openingDay,
+                availableCredit: nil, openingThrough: $0.openingThrough)
+        }
             + cards.map {
                 Self(
-                    id: $0.id, name: $0.name, kind: $0.kind, openingDay: $0.openingDay, availableCredit: $0.availableFen
+                    id: $0.id, name: $0.name, kind: $0.kind, openingDay: $0.openingDay,
+                    availableCredit: $0.availableFen, openingThrough: $0.openingThrough
                 )
             }
     }

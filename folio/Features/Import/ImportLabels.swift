@@ -50,7 +50,7 @@ extension ImportProposal {
     var detail: String {
         switch decision {
         case .post:
-            if historical { return "开账日前的收支，仅补历史记录，当前余额不变。" }
+            if historical { return "开账前的收支，仅补历史记录，当前余额不变。" }
             return "确认后将新增一笔\(line.kind.ordinary?.title ?? "账单")。"
         case .review(let reason): return reason.title
         case .match: return settlesNotice ? "已通过支付通知入账，仅关联正式账单，余额不变。" : "与已有账单关联，不重复计算收支。"

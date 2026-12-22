@@ -6,7 +6,7 @@ enum CreditQueries {
         let profiles = try Row.fetchAll(
             db,
             sql: """
-                SELECT a.id, a.kind, a.name, a.known_from, p.credit_limit_minor, p.statement_day,
+                SELECT a.id, a.kind, a.name, a.known_from, a.opening_through, p.credit_limit_minor, p.statement_day,
                        p.payment_day, p.pay_from_id, b.balance_minor, b.difference_minor
                 FROM accounts a
                 LEFT JOIN credit_profiles p ON p.account_id = a.id
@@ -82,7 +82,8 @@ enum CreditQueries {
             return CreditAccount(
                 id: id, name: row["name"], kind: kind, openingDay: openingDay, limitFen: row["credit_limit_minor"],
                 statementDay: close, paymentDay: pay, payFromID: row["pay_from_id"],
-                outstandingFen: balance, unbilledFen: unbilled, unbilled: items, statements: statements[id] ?? [])
+                outstandingFen: balance, unbilledFen: unbilled, unbilled: items, statements: statements[id] ?? [],
+                openingThrough: row["opening_through"])
         }
     }
 

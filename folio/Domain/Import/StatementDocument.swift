@@ -35,7 +35,7 @@ enum ImportReason: String, Codable, Sendable {
     var title: String {
         switch self {
         case .missingAccount: "确认收付款账户"
-        case .beforeOpening: "早于账户开账日"
+        case .beforeOpening: "已在账户开账范围内"
         case .future: "交易时间在未来"
         case .uncertainDate: "只有日期，缺少时间"
         case .unclearStatus: "核实是否已到账"

@@ -48,6 +48,7 @@ struct ImportReviewView: View {
         payables = snapshot.creditAccounts.flatMap { card in
             card.statements.filter {
                 $0.closesOn <= event.line.day && $0.remainingFen >= event.line.amountFen
+                    && !card.includesInOpening(day: event.line.day, seconds: event.line.seconds)
             }.map { (card, $0) }
         }
         var available: [Action] = []
@@ -78,7 +79,9 @@ struct ImportReviewView: View {
     }
 
     private var currentCash: LedgerAccount? { snapshot.accounts.first { $0.id == account } }
-    private var historical: Bool { currentCash.map { event.line.day < $0.openingDay } ?? false }
+    private var historical: Bool {
+        currentCash?.includesInOpening(day: event.line.day, seconds: event.line.seconds) == true
+    }
     private var selectedExpense: LedgerEntry? { originals.first { $0.id == target } }
     private var conflictingReturn: LedgerEntry? {
         guard let selectedExpense else { return nil }
@@ -100,7 +103,9 @@ struct ImportReviewView: View {
         case .post(.transfer):
             guard currentCash != nil, !historical, account != target,
                 separateTransfer || bankLegs.isEmpty,
-                snapshot.accounts.contains(where: { $0.id == target && $0.openingDay <= event.line.day })
+                snapshot.accounts.contains(where: {
+                    $0.id == target && !$0.includesInOpening(day: event.line.day, seconds: event.line.seconds)
+                })
             else { return nil }
             return .transfer(from: account, to: target)
         case .post(.repayment):
@@ -111,7 +116,8 @@ struct ImportReviewView: View {
             return .refund(expense: target)
         case .post(let kind):
             let card = snapshot.creditAccounts.first { $0.id == account }
-            guard currentCash != nil || (kind == .expense && card != nil && event.line.day >= (card?.openingDay ?? ""))
+            guard currentCash != nil
+                || (kind == .expense && card?.includesInOpening(day: event.line.day, seconds: event.line.seconds) == false)
             else { return nil }
             let linked = snapshot.plan.bills.first { $0.id == bill }
             return .record(kind, account: account, category: cleaned(category), bill: linked, historical: historical)
@@ -278,11 +284,11 @@ struct ImportReviewView: View {
                 ForEach(kind.categories, id: \.self) { Text($0).tag($0) }
             }.accessibilityIdentifier("review.category")
             if historical {
-                note("早于开账日，本次仅补历史收支，当前现金余额不变。")
+                note("流水已包含在期初余额中，本次仅补历史收支，当前现金余额不变。")
             } else if let card = snapshot.creditAccounts.first(where: { $0.id == account }),
-                card.openingDay > event.line.day
+                card.includesInOpening(day: event.line.day, seconds: event.line.seconds)
             {
-                note("交易早于信用账户的开账日，请核对期初欠款。")
+                note("交易在信用账户开账时或之前，请核对期初欠款。")
             } else if kind == .expense {
                 let bills = snapshot.plan.bills.filter { $0.amountFen == event.line.amountFen }
                 if !bills.isEmpty {

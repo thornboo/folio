@@ -33,7 +33,9 @@ extension LedgerStore {
         guard let source = try Self.cashAccounts(db, matching: accountID).first else {
             throw CreditError.invalidPayer
         }
-        guard command.day >= source.openingDay else { throw LedgerError.beforeOpening }
+        guard !source.includesInOpening(day: command.day, seconds: command.seconds),
+            !card.includesInOpening(day: command.day, seconds: command.seconds)
+        else { throw LedgerError.beforeOpening }
         guard amountFen <= source.availableToPayFen else { throw CreditError.insufficientFunds }
 
         try command.start(db, action: "record")
