@@ -369,6 +369,7 @@ folio/
 │   │   ├── BatchCorrectionTests.swift
 │   │   ├── ExpenseTests.swift
 │   │   ├── LedgerHealthTests.swift
+│   │   ├── LedgerMonthFlowTests.swift
 │   │   ├── MerchantTests.swift
 │   │   ├── SubscriptionTests.swift
 │   │   ├── PlanningWindowTests.swift
@@ -385,6 +386,7 @@ folio/
 │   └── Persistence/
 │       ├── TestDatabase.swift
 │       ├── LedgerMigrationTests.swift
+│       ├── LedgerScaleTests.swift
 │       ├── LocalLedgerTests.swift
 │       ├── PlanningFlowTests.swift
 │       ├── AmountTests.swift
@@ -573,6 +575,26 @@ folio/
 - **撤销**　从最近一笔开始，按原分录和费用调整恢复。撤销所有有效收付款和减免后才能撤销合同。信用分期恢复原消费或账单的还款安排，独立借贷同时冲回放款或转出本金。
 
 [分期与借贷写入](../../folio/Infrastructure/Persistence/FinancingContracts.swift)和[结算](../../folio/Infrastructure/Persistence/FinancingPayments.swift)在同一账本事务内核对来源、余额和未还金额。导入明确标注借贷的账单时先核对，可以关联已有同账户、同日、同向、同额的资金流水。仅凭通知或账单不会自动创建合同。
+
+## 大账本与月末验证
+
+[LedgerScaleTests](../../folioTests/Persistence/LedgerScaleTests.swift) 默认只生成 100 笔虚构流水。在 Xcode 的 Scheme → Test 中设置环境变量 `FOLIO_SCALE_TEST=1`，单独运行该测试可重现完整规模。在测试日志里搜索 `FOLIO_SCALE` 查看分段耗时。测试结束后会移除临时账本。
+
+同一个工资卡账户分三批迁入 2015 至 2024 年的虚构 iCost 账单。每批完成后关闭并重新打开数据库。解析、预览、写入和重复预览只处理该批，快照、搜索、小额消费和健康检查读取累计账本。下表是 iPhone 16e 模拟器、iOS 26.3.1、Debug 构建的一次测量，单位为毫秒，未计入界面绘制时间。
+
+| 累计笔数 | 本批新增 | 解析 | 预览 | 写入 | 重开库 | 完整快照 | 搜索 | 小额与健康检查 | 重复预览 |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 3,000 | 3,000 | 152 | 166 | 891 | 6 | 101 | 16 | 9 | 97 |
+| 5,000 | 2,000 | 103 | 114 | 799 | 6 | 178 | 28 | 26 | 72 |
+| 10,000 | 5,000 | 257 | 272 | 1,830 | 6 | 369 | 51 | 62 | 167 |
+
+优化前最后一批写入用时 7,619 毫秒，完整快照 954 毫秒，搜索 94 毫秒。写入时复用预编译语句，查询时逐行解码，搜索时按需匹配原始商户、标签等字段。测试校验金额与笔数，耗时只用于对照。
+
+**余额与恢复**　2018 年 1 月 1 日开账时有 5,000 元。之前的 3,000 笔只计历史收支，之后的 7,000 笔净增 47,460 元。万笔加密备份导出用时 1.07 秒，恢复到空账本用时 1.21 秒。恢复后现金为 52,460 元，保留 3 个迁移批次，重新预览全部 10,000 笔均判重。
+
+**中断与重试**　[通知记账](../../folioTests/Import/NoticePostingTests.swift)模拟账本已写入、队列尚未保存的情况。重试后只保留一次扣款和一次授权用量，并清除对应待处理标记。[备份往返](../../folioTests/Backup/BackupLedgerRoundTripTests.swift)模拟迁移第二行出错、错误密码和恢复后撤销，核对原账本及恢复前的安全副本。
+
+**跨月核对**　[LedgerMonthFlowTests](../../folioTests/Planning/LedgerMonthFlowTests.swift) 从 5,000 元现金和 120 元花呗欠款开始。导入旧账、记录日常支出后，微信账单匹配已有的 28.50 元午餐，补记 8 元公交费。月底核对差额归零，现金 4,940 元，月支出 128 元，花呗应还 188 元。下月预留 1,200 元房租和还款后可支配 3,552 元。预计工资 8,000 元只进入预测，按期到账时预计余额为 11,552 元。偿还花呗后现金降至 4,752 元，欠款归零，可支配仍为 3,552 元。
 
 ## 在工程根目录验证
 
