@@ -123,6 +123,38 @@ class LedgerAppTests: XCTestCase {
 
 @MainActor
 final class FolioUITests: LedgerAppTests {
+    func testFirstLaunchExplainsPrivacyAndPreservesBalanceWhenVisitingMigration() {
+        let app = launch()
+        let policy = app.descendants(matching: .any)["privacy.section.0"].firstMatch
+        tap(app.buttons["home.privacy"])
+        XCTAssertTrue(policy.waitForExistence(timeout: 5))
+        tap(app.navigationBars.buttons.firstMatch)
+
+        tap(app.buttons["home.openingGuide"])
+        let next = app.buttons["opening.next"]
+        XCTAssertTrue(next.waitForExistence(timeout: 5))
+        XCTAssertFalse(next.isEnabled)
+        tap(app.buttons["opening.add.bank"])
+        input("测试卡", in: app.textFields["account.name"])
+        input("5000", in: app.textFields["account.balance"])
+        tap(app.buttons["editor.save"])
+        XCTAssertTrue(next.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+        for _ in 0..<3 { tap(next) }
+        tap(app.buttons["opening.migrate"])
+        XCTAssertTrue(app.buttons["migration.pick"].waitForExistence(timeout: 5))
+        tap(app.navigationBars.buttons.firstMatch)
+        tap(app.buttons["opening.finish"])
+        expectText("¥5,000.00", for: app.staticTexts["home.discretionary"])
+
+        openTab("tab.wallet", in: app)
+        tap(app.buttons["wallet.settings"])
+        tap(app.buttons["settings.openingGuide"])
+        XCTAssertTrue(next.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+        tap(app.navigationBars.buttons.firstMatch)
+        tap(app.buttons["settings.privacy"])
+        XCTAssertTrue(policy.waitForExistence(timeout: 5))
+    }
+
     func testUnfinishedEntryResumesOnceAfterRelaunch() {
         let app = launch()
         addAccount(app, name: "测试卡", balance: "5000")

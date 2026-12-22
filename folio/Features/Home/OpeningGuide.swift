@@ -45,6 +45,10 @@ struct OpeningGuide: View {
                             .accessibilityLabel("开账进度")
                     } header: {
                         Text("第 \(step.rawValue + 1) 步，共 \(Step.allCases.count) 步")
+                    } footer: {
+                        if step == .cash {
+                            Text("每次保存都会立即生效。中途退出后，可从「资产 → 设置 → 开账向导」重新核对，已保存的账户无需再填。")
+                        }
                     }
                     switch step {
                     case .cash: cash(snapshot)

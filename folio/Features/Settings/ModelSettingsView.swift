@@ -15,6 +15,13 @@ struct ModelSettingsView: View {
             if let settings = session.settings {
                 List {
                     status(settings)
+                    NavigationLink {
+                        PrivacyPolicyView()
+                    } label: {
+                        Label("隐私政策与数据使用", systemImage: "hand.raised")
+                    }
+                    .accessibilityIdentifier("models.privacy")
+                    .listRowBackground(FolioTheme.card)
                     profiles(settings)
                     usage(settings)
                     if let error { Text(error).font(.footnote).foregroundStyle(FolioTheme.danger) }

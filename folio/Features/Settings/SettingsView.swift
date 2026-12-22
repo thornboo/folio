@@ -71,12 +71,20 @@ struct SettingsView: View {
                 }
             } header: {
                 Text("外观与显示")
-            } footer: {
-                Text("多语言支持将在后续版本中开放。")
             }
             .listRowBackground(FolioTheme.card)
 
             Section("账本偏好") {
+                NavigationLink(value: LedgerDestination.openingGuide) {
+                    Label("开账向导", systemImage: "list.number")
+                }
+                .accessibilityIdentifier("settings.openingGuide")
+
+                NavigationLink(value: LedgerDestination.ledgerMigration) {
+                    Label("迁移 iCost 或鲨鱼记账", systemImage: "square.and.arrow.down")
+                }
+                .accessibilityIdentifier("settings.migration")
+
                 Button {
                     present(.planningSettings)
                 } label: {
@@ -115,6 +123,11 @@ struct SettingsView: View {
             .listRowBackground(FolioTheme.card)
 
             Section("数据与安全") {
+                NavigationLink(value: LedgerDestination.privacy) {
+                    Label("隐私政策与数据使用", systemImage: "hand.raised")
+                }
+                .accessibilityIdentifier("settings.privacy")
+
                 NavigationLink {
                     AppLockSettings()
                 } label: {

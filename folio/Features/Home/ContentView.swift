@@ -24,6 +24,7 @@ enum LedgerDestination: Hashable {
         case agentDemo
     #endif
     case models
+    case privacy
     case rules
     case backup
     case settings
@@ -375,6 +376,8 @@ struct ContentView: View {
         #endif
         case .models:
             ModelSettingsView()
+        case .privacy:
+            PrivacyPolicyView()
         case .rules:
             AmountVisibilityGate { ClassificationRulesView() }
         case .backup:

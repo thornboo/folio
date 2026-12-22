@@ -10,6 +10,8 @@
     </array>
     <key>FolioAppGroup</key>
     <string>$(FOLIO_APP_GROUP)</string>
+    <key>FolioPrivacyPolicyURL</key>
+    <string>$(FOLIO_PRIVACY_POLICY_URL)</string>
     <key>UIBackgroundModes</key>
     <array>
         <string>fetch</string>

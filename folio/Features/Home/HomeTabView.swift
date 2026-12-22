@@ -59,6 +59,20 @@ struct OnboardingHomeView: View {
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("home.openingGuide")
 
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("账本保存在本机，无需注册。邮箱和外部 AI 均可不启用。")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                    Button {
+                        push(.privacy)
+                    } label: {
+                        Label("隐私政策与数据使用", systemImage: "hand.raised")
+                            .font(.subheadline.weight(.medium))
+                            .frame(minHeight: FolioLayout.minHit)
+                    }
+                    .accessibilityIdentifier("home.privacy")
+                }
+
                 VStack(alignment: .leading, spacing: 12) {
                     FolioSectionHeader("选择常用账户开始", subtitle: "只需名称和余额，无需卡号或登录")
                     let columns = [GridItem(.adaptive(minimum: typeSize >= .xxLarge ? 264 : 154), spacing: 12)]
