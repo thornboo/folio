@@ -147,6 +147,8 @@ extension QuestionAnswer.Destination {
         case .forecast: "查看资金预测"
         case .outlook(let days): "查看 \(days) 天现金流"
         case .plan: "查看资金计划"
+        case .budgets: "查看预算"
+        case .subscriptions: "查看订阅"
         case .spending: "查看小额消费"
         case .wishlist: "查看心愿单"
         case .wish: "查看心愿"
@@ -162,6 +164,8 @@ extension QuestionAnswer.Destination {
         case .forecast: .analysis(.cash)
         case .outlook(let days): .outlook(days)
         case .plan: .plan
+        case .budgets: .budgets
+        case .subscriptions: .subscriptions
         case .spending: .analysis(.spending)
         case .wishlist: .wishlist
         case .wish(let id): .wish(id)

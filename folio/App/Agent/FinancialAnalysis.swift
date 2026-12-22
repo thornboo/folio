@@ -28,6 +28,9 @@ struct FinancialAnalysis: Sendable {
     let spending: SmallSpendingAnalysis?
     let purchase: Purchase?
     var outlook: CashOutlook? = nil
+    /// These findings stay local even when the user asks a provider to rank other topics.
+    var budgetReview: BudgetReview? = nil
+    var renewalsDue = 0
 
     /// Local ordering always protects current obligations first. Deficits overlap:
     /// a bill that cannot be paid is also short of reserves and living expenses.
@@ -118,7 +121,8 @@ extension AgentCoordinator {
         }
         return FinancialAnalysis(
             key: key, forecast: forecast, payerGaps: plan.gaps, spending: spending, purchase: purchase,
-            outlook: outlook)
+            outlook: outlook, budgetReview: try? BudgetReview(snapshot: snapshot, outlook: outlook),
+            renewalsDue: snapshot.subscriptionDueCount)
     }
 }
 

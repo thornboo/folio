@@ -286,11 +286,12 @@ enum QuestionLedger {
             for channel in filter.byChannel ?? [] { groups[channel] = (0, 0) }
             for entry in snapshot.entries {
                 guard !entry.isReversed, days.contains(entry.businessDay), includes(entry.kind),
-                    intent != .small || entry.amountFen <= limitFen, matches(entry, in: snapshot)
+                    matches(entry, in: snapshot)
                 else { continue }
                 guard entry.amountFen > 0, (0...entry.amountFen).contains(entry.refundedFen) else {
                     throw QuestionClarification("有流水的金额或退款异常，请先核对账单。")
                 }
+                if intent == .small && !SmallSpending.includes(entry, limitFen: limitFen) { continue }
                 let net = QuestionLedger.amount(for: entry, intent: intent)
                 guard net > 0, net >= (filter.minFen ?? 0), net <= (filter.maxFen ?? .max) else { continue }
                 if intent == .largest {

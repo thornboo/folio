@@ -23,6 +23,7 @@ struct LedgerStore: Sendable {
         "001_initial", "002_planning", "003_imports", "004_order_revisions", "005_wishlist", "006_savings",
         "007_agent_receipts", "008_agent_rules", "009_opening_time", "010_credit_refunds", "011_balance_checks",
         "012_fund_items", "013_financing", "014_income_plans",
+        "015_budgets", "016_subscriptions",
     ]
 
     static func migrator() throws -> DatabaseMigrator {
@@ -76,6 +77,19 @@ struct LedgerStore: Sendable {
                     "event_active_link", "link_source", "unlink_source", "protect_source", "retain_source_link",
                     "retain_evidence",
                 ]
+                if version >= 16 {
+                    required.formUnion([
+                        "subscriptions", "subscription_insert_guard", "subscription_update_guard",
+                        "subscription_retain",
+                    ])
+                }
+                if version >= 15 {
+                    required.formUnion([
+                        "budgets", "projects", "budget_period_limits", "budgets_by_scope",
+                        "budget_scope_guard", "budget_limit_guard",
+                    ])
+                    _ = try db.makeStatement(sql: "SELECT cycle,payday_day,revision,archived_at FROM budgets")
+                }
                 if version >= 14 {
                     required.formUnion([
                         "income_plans", "income_occurrences", "one_income_occurrence", "one_income_receipt",

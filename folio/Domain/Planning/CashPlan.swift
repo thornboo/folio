@@ -23,6 +23,18 @@ struct CashPlan: Sendable {
     var dueBills: [PlannedBill] { bills.filter { window.includes($0.dueOn) } }
     var hasEstimates: Bool { payments.contains { $0.estimated && window.includes($0.dueOn) } }
 
+    /// The projection already pays the whole installment. Only interest and
+    /// fees will later count as spending against a total expense budget.
+    func dueCharges(before end: String) throws -> Int64 {
+        var charges: Int64 = 0
+        for debt in inputs.debts {
+            for item in debt.installments where item.dueInWindow && (item.dueOn ?? window.today) < end {
+                charges = try sumFen(charges, item.interestFen, item.feeFen)
+            }
+        }
+        return charges
+    }
+
     init(
         window: PlanningWindow, settings: PlanningSettings, cashFen: Int64?,
         accounts: [LedgerAccount] = [], bills: [PlannedBill] = [], payments: [CreditDue] = [],

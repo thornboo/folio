@@ -8,11 +8,20 @@ enum QuestionParser {
         suggested: QuestionIntent? = nil
     ) throws -> LedgerQuestion {
         var terms = try QuestionTerms(input)
-        if OutlookQuestion.hasHorizon(terms.text) {
+        if suggested != nil && BudgetQuestion.localOnly(terms.text) {
+            throw QuestionClarification("预算、续费和分时段的小额消费请直接在本机查询。")
+        }
+        if OutlookQuestion.hasHorizon(terms.text) && !terms.has("订阅", "续费") {
             guard suggested == nil, let outlook = OutlookQuestion(input, words: terms.text) else {
                 throw QuestionClarification("可单独查询未来 30、60 或 90 天的现金流、资金缺口、还款压力或规划建议。")
             }
             return LedgerQuestion(intent: .available, measure: .outlook(outlook))
+        }
+        if terms.has("预算", "订阅", "续费") {
+            guard !input.contains(where: \.isNewline), !input.contains(/[0-9０-９]\s+[0-9０-９]/),
+                let question = BudgetQuestion(terms.text)
+            else { throw QuestionClarification("可以问「我的预算还剩多少」或「近期哪些订阅要续费」。这里只能查询，不能更改设置。") }
+            return LedgerQuestion(intent: .available, measure: .budget(question))
         }
         let today = snapshot.plan.window.today
         var filter = QuestionFilter(keyword: try terms.quotedKeyword())

@@ -82,14 +82,16 @@ enum AgentClassification {
         var old = [String: String?]()
         for row in rows {
             let field: String = row["field"]
-            guard let value = expected[field], value == (row["new_value"] as String?) else {
+            guard let value = expected[field],
+                (field == "project_id" ? row["old_value"] as String? : value) == (row["new_value"] as String?)
+            else {
                 throw AgentFailure.stale
             }
             old.updateValue(row["old_value"], forKey: field)
         }
         let prior = LedgerClassification(
             postingID: current.postingID, categoryID: old["category_id"] ?? nil,
-            operationID: old["operation_id"] ?? nil, projectID: current.projectID,
+            operationID: old["operation_id"] ?? nil, projectID: old["project_id"] ?? nil,
             locked: false, exists: old["existed"] == "1")
         guard old == prior.loggedFields, prior.exists == (prior.operationID != nil),
             grantID == nil || prior.categoryID == nil,
@@ -99,8 +101,10 @@ enum AgentClassification {
             throw AgentFailure.stale
         }
 
+        // Undo owns the classification only. Preserve a later, independently logged user project edit.
+        let restored = try prior.preservingProject(db, current: current, after: originalID)
         try command.start(db, action: "undo", undoOf: originalID)
-        try replace(db, command: command, from: current, to: prior)
+        try replace(db, command: command, from: current, to: restored)
     }
 
     private static func checked(_ db: Database, entry: LedgerEntry) throws -> LedgerClassification {

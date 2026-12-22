@@ -65,6 +65,24 @@ struct FinancialAnalysisEntry: View {
                             detail: "查看待付、小额消费和心愿影响")
                     }
                 }
+                if let item = report?.budgetReview?.alerts.first, let warning = item.warningText {
+                    FolioDivider()
+                    NavigationLink(value: LedgerDestination.budgets) {
+                        HomeSummaryRow(
+                            symbol: "gauge.with.dots.needle.67percent", tint: FolioTheme.warning,
+                            title: item.title, detail: warning)
+                    }
+                    .buttonStyle(.plain).accessibilityIdentifier("home.budgetAlert")
+                }
+                if let count = report?.renewalsDue, count > 0 {
+                    FolioDivider()
+                    NavigationLink(value: LedgerDestination.subscriptions) {
+                        HomeSummaryRow(
+                            symbol: "repeat.circle", tint: FolioTheme.warning,
+                            title: "订阅与续费", detail: "\(count) 项已到提醒日，核对扣款或续订安排")
+                    }
+                    .buttonStyle(.plain).accessibilityIdentifier("home.renewals")
+                }
             }
         }
         .privacySensitive()

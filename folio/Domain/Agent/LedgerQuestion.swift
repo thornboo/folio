@@ -63,6 +63,7 @@ enum QuestionMeasure: Equatable, Sendable {
     case total, daily, perEntry, gap, todayDue, nextDue, overdue, billed, unbilled, dueThisWindow, dueThisMonth
     case monthlySaved, remaining, afterPurchase, dailyAfterPurchase, daysToPayday
     case outlook(OutlookQuestion)
+    case budget(BudgetQuestion)
 
     var simulatesPurchase: Bool { self == .afterPurchase || self == .dailyAfterPurchase }
 }
@@ -97,6 +98,7 @@ struct QuestionAnswer: Sendable {
 
     enum Destination: Sendable, Equatable {
         case forecast, plan, spending, wishlist
+        case budgets, subscriptions
         case outlook(Int)
         case wish(String)
         case wishImpact(String)

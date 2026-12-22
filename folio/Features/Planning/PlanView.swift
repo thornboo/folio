@@ -62,6 +62,10 @@ struct PlanContent: View {
                     IncomePlansLink(snapshot: snapshot, hidden: hidden) { present(.account(.bank)) }
                     FolioDivider()
                     CashOutlookLink(snapshot: snapshot, hidden: hidden)
+                    FolioDivider()
+                    BudgetLink(snapshot: snapshot, hidden: hidden)
+                    FolioDivider()
+                    SubscriptionLink(snapshot: snapshot, hidden: hidden)
                 }
                 .padding(.horizontal, FolioLayout.cardInset)
                 .padding(.vertical, 4)

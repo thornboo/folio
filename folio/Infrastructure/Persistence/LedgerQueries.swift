@@ -19,17 +19,21 @@ extension LedgerStore {
         let imports = try ImportQueries.inbox(db)
         let savings = try SavingsQueries.book(
             db, today: today, entries: entries, accounts: accounts, hasPending: !imports.pending.isEmpty)
+        let plan = try PlanningQueries.plan(db, today: today, cash: cash, accounts: accounts, entries: entries)
         return LedgerSnapshot(
             accounts: accounts, creditAccounts: try CreditQueries.accounts(db), entries: entries, cashFen: cash,
             todayExpenseFen: expenses,
             imports: imports,
             wishes: try WishQueries.all(db),
             savings: savings,
-            plan: try PlanningQueries.plan(db, today: today, cash: cash, accounts: accounts, entries: entries),
+            plan: plan,
             expenseCategories: try ManualJournal.expenseCategories(db),
             balanceChecks: try BalanceQueries.checks(db), fundItems: try FundQueries.items(db),
             financingPlans: try FinancingQueries.plans(db),
-            plannedIncomes: try PlanningQueries.incomes(db, before: horizon.endExclusive, entries: entries))
+            plannedIncomes: try PlanningQueries.incomes(db, before: horizon.endExclusive, entries: entries),
+            projects: try Self.projects(db),
+            budgets: try BudgetQueries.all(db, today: today),
+            subscriptions: try SubscriptionQueries.all(db, bills: plan.bills))
     }
 
     /// The payment form and the write transaction must agree on funds held by this account.
@@ -114,7 +118,7 @@ enum ManualJournal {
                    CASE WHEN t.kind='income' THEN credit.id ELSE debit.id END AS category_posting,
                    d.category_id, d.project_id, d.manually_locked, d.operation_id AS category_operation,
                    (receipt.request_id IS NOT NULL OR automatic.request_id IS NOT NULL) AS agent_assigned,
-                   parent.name AS parent_category,
+                   parent.name AS parent_category, c.parent_id AS parent_id,
                    c.archived_at IS NOT NULL OR parent.archived_at IS NOT NULL AS category_archived,
                    bill.id AS bill_id, bill.name AS bill_name, bill.due_on AS bill_due,
                    receiptLink.id AS income_link, income.name AS income_name, receiptLink.due_on AS income_due,
@@ -176,7 +180,7 @@ enum ManualJournal {
                 postingID: row["category_posting"], categoryID: row["category_id"],
                 operationID: operation, projectID: row["project_id"],
                 locked: row["manually_locked"] ?? false, exists: operation != nil,
-                agentAssigned: row["agent_assigned"], parentName: row["parent_category"],
+                agentAssigned: row["agent_assigned"], parentName: row["parent_category"], parentID: row["parent_id"],
                 archived: row["category_archived"])
             let movement: FinancingMovement? = try (row["plan_id"] as String?).map { planID in
                 guard let kind = FinancingKind(rawValue: row["financing_kind"]) else {

@@ -25,13 +25,10 @@ extension LedgerStore {
             var fields: [String?] = [name, String(amountFen), dueOn, accountID, anchor.map(String.init)]
             if let unit { fields.append(unit) }
             guard try command.beginPlanChange(db, field: "addBill", values: fields) else { return command.id }
-            if let accountID { try command.checkAccount(accountID, in: db) }
-            try db.execute(
-                sql: """
-                    INSERT INTO cash_commitments(id,name,direction,amount_minor,due_on,account_id,monthly_day,repeat_unit)
-                    VALUES (?,?,'out',?,?,?,?,?)
-                    """, arguments: [command.id, name, amountFen, dueOn, accountID, anchor, unit])
-            if anchor != nil { try PlanningQueries.checkScheduleSize(db) }
+            try SubscriptionQueries.checkNewBill(
+                db, name: name, amountFen: amountFen, accountID: accountID, dueOn: dueOn)
+            try command.insertBill(
+                db, name: name, amountFen: amountFen, dueOn: dueOn, accountID: accountID, anchor: anchor, unit: unit)
             return command.id
         }
     }
@@ -85,10 +82,7 @@ extension LedgerStore {
             try command.prepareBill(db, bill: bill, materialize: !stopRepeating)
             if stopRepeating {
                 guard let root = bill.seriesID else { throw PlanningError.invalidBill }
-                try db.execute(
-                    sql: "UPDATE cash_commitments SET stop_before=? WHERE id=? AND monthly_day IS NOT NULL",
-                    arguments: [bill.dueOn, root])
-                try command.log(db, entity: "cash_commitments", key: root, field: "stop_before", new: bill.dueOn)
+                try command.stopBillSeries(db, root: root, before: bill.dueOn)
             } else {
                 try db.execute(
                     sql: "UPDATE cash_commitments SET cancelled_at=? WHERE id=? AND settled_by IS NULL",
@@ -107,6 +101,26 @@ extension PlannedBill {
 }
 
 extension LedgerCommand {
+    func insertBill(
+        _ db: Database, name: String, amountFen: Int64, dueOn: String, accountID: String?, anchor: Int?, unit: String?
+    ) throws {
+        if let accountID { try checkAccount(accountID, in: db) }
+        try db.execute(
+            sql: """
+                INSERT INTO cash_commitments(id,name,direction,amount_minor,due_on,account_id,monthly_day,repeat_unit)
+                VALUES (?,?,'out',?,?,?,?,?)
+                """, arguments: [id, name, amountFen, dueOn, accountID, anchor, unit])
+        if anchor != nil { try PlanningQueries.checkScheduleSize(db) }
+    }
+
+    func stopBillSeries(_ db: Database, root: String, before day: String) throws {
+        try db.execute(
+            sql: "UPDATE cash_commitments SET stop_before=? WHERE id=? AND monthly_day IS NOT NULL",
+            arguments: [day, root])
+        guard db.changesCount == 1 else { throw PlanningError.staleBill }
+        try log(db, entity: "cash_commitments", key: root, field: "stop_before", new: day)
+    }
+
     /// Re-read the selected occurrence under the write lock. A stale sheet cannot pay a bill twice.
     func prepareBill(_ db: Database, bill: PlannedBill, materialize: Bool = true) throws {
         guard CreditCycle.date(bill.dueOn, timeZone: .gmt) != nil,

@@ -75,6 +75,7 @@ struct LedgerClassification: Equatable, Sendable {
     let exists: Bool
     var agentAssigned = false
     var parentName: String?
+    var parentID: String?
     var isSubcategory: Bool { parentName != nil }
     var archived = false
 }
@@ -183,6 +184,9 @@ struct LedgerSnapshot: Sendable {
     var fundItems: [FundItem] = []
     var financingPlans: [FinancingPlan] = []
     var plannedIncomes: [PlannedIncome] = []
+    var projects: [LedgerProject] = []
+    var budgets: [SpendingBudget] = []
+    var subscriptions: [Subscription] = []
 
     var loanDebtFen: Int64? {
         try? financingPlans.filter { !$0.kind.isCredit && !$0.kind.isReceivable }

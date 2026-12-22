@@ -34,8 +34,13 @@ struct QuestionSketch: Sendable {
         "代付", "支付这", "请转", "请还", "请付", "帮我支付", "execute", "approve", "confirm", "undo",
     ]
 
+    static func localOnly(_ text: String) -> Bool {
+        text.utf8.count > 1024 || FundingQuestion.isPlanning(text)
+            || BudgetQuestion.localOnly(QuestionTerms.normalized(text))
+    }
+
     init?(_ text: String) {
-        guard text.utf8.count <= 1024, !text.contains(where: \.isNewline), !FundingQuestion.isPlanning(text),
+        guard !Self.localOnly(text), !text.contains(where: \.isNewline),
             let terms = try? QuestionTerms(text)
         else { return nil }
         let letters = terms.text.filter(\.isLetter)

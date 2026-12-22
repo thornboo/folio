@@ -147,7 +147,7 @@ struct LedgerQuestionView: View {
                 Text(explanation).font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 16)
             }
             HStack(alignment: .bottom, spacing: 8) {
-                if canPreview && active && !FundingQuestion.isPlanning(input) {
+                if canPreview && active && !QuestionSketch.localOnly(input) {
                     Button {
                         guard let sketch = QuestionSketch(input) else {
                             explanation = "没找到适合分享的问句关键词，仍可点箭头在本机查询。"
@@ -258,6 +258,10 @@ private struct QuestionSuggestions: View {
                     example("帮我做个资金计划", "slider.horizontal.3", "funding")
                     FolioDivider(inset: 54)
                     example("未来 90 天还款压力大吗？", "calendar.badge.clock", "outlook")
+                    FolioDivider(inset: 54)
+                    example("我的预算还剩多少？", "chart.bar.fill", "budget")
+                    FolioDivider(inset: 54)
+                    example("近期哪些订阅要续费？", "repeat", "subscriptions")
                 }
             }
             NavigationLink(value: LedgerDestination.models) {

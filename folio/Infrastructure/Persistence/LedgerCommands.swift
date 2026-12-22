@@ -91,7 +91,8 @@ extension LedgerStore {
     /// Import decisions use the same posting rules inside their enclosing write transaction.
     static func postEntry(
         _ db: Database, command: LedgerCommand, input: EntryDraft, settling bill: PlannedBill? = nil,
-        batch: ImportPostings? = nil, historical: Bool = false, categoryInput: CategoryInput = .manual
+        batch: ImportPostings? = nil, historical: Bool = false, categoryInput: CategoryInput = .manual,
+        projectID: String? = nil
     ) throws {
         guard input.amountFen > 0 else { throw LedgerError.invalidAmount }
         if let bill, input.kind != .expense || bill.amountFen != input.amountFen {
@@ -125,6 +126,9 @@ extension LedgerStore {
             let line = try command.insertLine(db, account: other, amount: -delta)
             if input.category != nil || categoryInput == .explicitChoice {
                 try command.reclassify(db, line: line, name: input.category, kind: input.kind, source: categoryInput)
+            }
+            if isExpense, let projectID {
+                try command.setProject(db, line: line, from: nil, to: projectID)
             }
             if funding.isCredit {
                 try command.scheduleCredit(db, accountID: input.accountID, amount: input.amountFen, batch: batch)
@@ -228,7 +232,9 @@ extension LedgerStore {
                     categoryInput = .explicitChoice
                 }
             }
-            try Self.postEntry(db, command: recordCommand, input: input, categoryInput: categoryInput)
+            try Self.postEntry(
+                db, command: recordCommand, input: input, categoryInput: categoryInput,
+                projectID: original.kind == .expense ? original.classification?.projectID : nil)
             return recordCommand.id
         }
     }

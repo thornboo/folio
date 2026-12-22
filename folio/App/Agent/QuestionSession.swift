@@ -145,10 +145,9 @@ final class QuestionSession {
                     text, in: snapshot, following: previous, limitFen: current.limitFen, suggested: suggestion,
                     using: model
                 )
-                if case .outlook = result.query.measure {
-                    next = nil
-                } else {
-                    next = result.query
+                switch result.query.measure {
+                case .outlook, .budget: next = nil
+                default: next = result.query
                 }
                 response = .answer(result.answer)
             }

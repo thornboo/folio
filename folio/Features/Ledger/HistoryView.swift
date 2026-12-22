@@ -397,6 +397,9 @@ struct EntryDetail: View {
                                     .accessibilityIdentifier("detail.rule")
                                 }
                             }
+                            if !hidden, entry.kind == .expense, !entry.isReversed {
+                                EntryProjectRow(entryID: entry.id, issue: $issue)
+                            }
                             FolioDivider(inset: 0)
                             detailRow("交易时间", value: displayTime(entry.occurredAt))
                             if entry.refundedFen > 0 {

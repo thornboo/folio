@@ -177,6 +177,7 @@ extension PlanningError: LocalizedError {
         case .invalidAmount: "请检查金额，最多可填写两位小数。"
         case .invalidBill: "请检查待付名称、金额和重复日期。"
         case .staleBill: "这笔待付已有变化，请返回资金计划重新核对。"
+        case .duplicateRenewal: "已有同名、同额且同日的续费待付，请在资金计划里核对原记录。"
         case .planChanged: "可预留的金额或资金安排已变化，请重新试算。"
         case .unmatchedExpense: "请选择一笔金额相同、尚未撤销的支出。"
         case .linkedExpense: "这笔支出已关联其他待付，请先解除关联。"
@@ -210,6 +211,8 @@ extension SavingsError: LocalizedError {
 }
 
 func messageForLedgerError(_ error: Error) -> String {
+    if let error = error as? BudgetError { return error.localizedDescription }
+    if let error = error as? LedgerProjectError { return error.localizedDescription }
     if let message = (error as? IncomePlanError)?.errorDescription { return message }
     if let message = (error as? FinancingError)?.errorDescription { return message }
     if let message = (error as? FundError)?.errorDescription { return message }

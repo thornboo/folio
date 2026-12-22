@@ -20,6 +20,9 @@ enum QuestionPlan {
             if query.intent == .available, case .outlook(let outlook) = measure {
                 return try outlook.answer(in: snapshot)
             }
+            if query.intent == .available, case .budget(let budget) = measure {
+                return try budget.answer(in: snapshot)
+            }
             switch query.intent {
             case .balance where measure == .total: return try balance(filter, in: snapshot)
             case .available where [.total, .daily, .gap].contains(measure): return try available(snapshot.plan, measure)

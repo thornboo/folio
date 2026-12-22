@@ -11,6 +11,8 @@ enum LedgerDestination: Hashable {
     case questions
     case analysis(FinancialPage)
     case outlook(Int)
+    case budgets
+    case subscriptions
     case wishImpact(String)
     case agentDemo
     case models
@@ -326,6 +328,10 @@ struct ContentView: View {
             AmountVisibilityGate {
                 CashOutlookView(snapshot: snapshot, days: days)
             }
+        case .budgets:
+            AmountVisibilityGate { BudgetCenter() }
+        case .subscriptions:
+            AmountVisibilityGate { SubscriptionsView() }
         case .wishImpact(let id):
             AmountVisibilityGate {
                 WishImpactView(snapshot: snapshot, wishID: id, hidden: $hidden)

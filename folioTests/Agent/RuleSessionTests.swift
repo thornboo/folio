@@ -507,10 +507,15 @@ struct RuleSessionTests {
         let data = try f.data
         #expect(data.creditDebtFen == 2880 && data.cashFen == 498_750)
         #expect(data.entries.first { $0.id == receipt.transactionID }?.category == "餐饮")
+        let request = UUID()
+        try await ledger.save { store in
+            try await store.addProject(name: "旅行", assigningTo: receipt.transactionID, requestID: request)
+        }
         try await f.undo(receipt)
         let undone = try f.data
         #expect(undone.creditDebtFen == 2880 && undone.cashFen == data.cashFen)
-        #expect(undone.entries.first { $0.id == receipt.transactionID }?.category == nil)
+        let purchase = try #require(undone.entries.first { $0.id == receipt.transactionID })
+        #expect(purchase.category == nil && purchase.classification?.projectID == request.uuidString)
         #expect(try BackupValidation.inspect(f.file) == LedgerStore.migrations.count)
     }
 
