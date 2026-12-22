@@ -4,7 +4,7 @@
 
 核心原则是**相同的钱只算一次**。一笔花呗消费可以有多条支付提醒、一个账单归属和多次还款。用户看到一笔消费，账本保留完整过程，计划只计算还没有结清的部分。
 
-本文描述现有 v16 账本。[Agent 存储设计](agent-storage.md)介绍操作回执、分类规则、设备任务库及后续草案。设备库有独立的迁移版本。
+本文描述现有 v19 账本。[Agent 存储设计](agent-storage.md)介绍操作回执、分类规则、设备任务库及后续草案。设备库有独立的迁移版本。
 
 ## 六类资产与负债
 
@@ -26,7 +26,7 @@
 1. 支付宝和银行文件中的付款记录分别写入 `source_events`。支付宝是渠道，招行卡是资金账户，咖啡店是交易对象。
 2. 对可信流水号，在同一提供方和来源范围内去重。原交易与退款分别核对。同号不同金额或方向会保留冲突记录，用户核对后只允许一个有效版本。缺少可信标识时不能单靠金额和时间合并两杯相同价格的咖啡。
 3. 有充分证据时，两条来源经 `source_links` 指向同一笔已过账交易。付费账户记 −1,680 分，费用科目记 +1,680 分。不能确定的来源先挂起，来源行本身不产生消费。
-4. 商户别名、分类、项目和标签可后补。拆分类别时一笔凭证可有多条费用分录。小额统计先按整笔原始消费金额判断，再按净额展示，按凭证计数。全额退款后移出。
+4. 拆分时用 `expense_parts` 细分一张凭证的消费归属，原分录保持不变。小额统计按整笔原付款判断门槛，再汇总个人净支出，同一凭证在同一分组内只算一笔。
 
 ```mermaid
 erDiagram
@@ -51,12 +51,12 @@ erDiagram
 
 | 分组 | 表 | 唯一负责的事实 |
 | --- | --- | --- |
-| 账本核心 · 5 | `accounts`、`transactions`、`postings`、`parties`、`party_aliases` | 谁通过什么渠道，从哪个账户向谁付了多少钱 |
+| 账本核心 · 11 | `accounts`、`transactions`、`postings`、`parties`、`party_aliases`、`expense_splits`、`expense_parts`、`expense_recoveries`、`expense_groups`、`expense_group_items`、`expense_refund_parts` | 谁通过什么渠道，从哪个账户向谁付了多少钱、个人承担多少及代付和报销的回款进度 |
 | 借贷与分期 · 10 | `debt_plans`、`installments`、`installment_adjustments`、`credit_profiles`、`credit_statements`、`financing_contracts`、`financing_sources`、`financing_payments`、`financing_returns`、`financing_waivers` | 还款计划、转分期来源、收付款、退款抵扣和息费减免 |
 | 来源与核对 · 9 | `source_events`、`source_links`、`import_batches`、`batch_events`、`balance_checks`、`balance_adjustments`、`holds`、`fund_items`、`fund_events` | 原始证据、匹配历史、批次结果、余额校准、资金占用和结算进度 |
 | 分类与预算 · 7 | `posting_details`、`categories`、`projects`、`posting_tags`、`tags`、`budgets`、`budget_period_limits` | 两级同向分类、场景归集、标签和限额。预算本身不占现金 |
 | 资金规划 · 10 | `goals`、`goal_purchases`、`reserve_events`、`savings_goals`、`savings_events`、`cash_commitments`、`planning_preferences`、`income_plans`、`income_occurrences`、`subscriptions` | 心愿、购买关联、专项预留、储蓄目标及存取和转存、非借贷收支、计划到账和订阅提醒和发薪日或生活费偏好 |
-| 授权与历史 · 6 | `operations`、`grants`、`change_log`、`agent_receipts`、`agent_rule_versions`、`agent_rule_receipts` | 操作身份、授权、可撤销字段的前后值及用户确认的改动 |
+| 授权与历史 · 8 | `operations`、`grants`、`change_log`、`agent_receipts`、`agent_rule_versions`、`agent_rule_receipts`、`batch_corrections`、`batch_correction_items` | 操作身份、授权、可撤销字段的前后值及用户确认的改动 |
 
 ## 记账约定
 
@@ -151,11 +151,26 @@ erDiagram
 
 基本生活费可按天填写或按实际月份天数平摊，不能同时设置。按月分摊的余分排在每月前几天。今日已记的餐饮和交通最多抵扣当天的生活费，撤销和关联待付的交易不抵扣。未设置时不提供「还可额外安排」金额。日均按可支配金额除以剩余天数取整到分，出现缺口时保留负数并提示。
 
+## 消费归属与回款
+
+一笔消费始终满足 **原付款 = 个人支出 + 已收回 + 尚待收回 + 商户退款**。个人支出包含确认转为自己承担的未收余额。账本用整数分计算，各份必须为正数，合计等于原付款。[个人承担明细](../../folio/Domain/Ledger/ExpenseAllocation.swift)供首页、预算、消费节奏、小额统计和本机问答共用。
+
+| 动作 | 个人支出和预算 | 账户、应收和可支配金额 |
+| --- | --- | --- |
+| 银行卡聚餐付款 600 元，自己承担 150 元，另外两人各 225 元 | 按消费日记 150 元 | 银行卡减 600 元，应收 450 元。应收只进净资金 |
+| 朋友先还 100 元 | 支出仍为 150 元，收入为零 | 银行卡实际收回 100 元，应收降到 350 元 |
+| 把余下的 350 元确认为自担 | 原消费日支出升到 500 元，按原分类和项目归集 | 应收归零，银行卡不动 |
+| 同样的付款改用花呗或信用卡 | 仍只统计个人承担额 | 原价进入信用欠款，沿用还款预留。朋友还钱不会自动还信用卡 |
+
+- [拆分与合并](../../folio/Infrastructure/Persistence/ExpenseCommands.swift)保留原凭证。拆分按版本记录，修改前要先撤销回款和转自担。合并组只负责共同查看，单笔日期、信用账期和来源不变。退款先抵个人份额，再抵已转自担的余额，最后按原顺序抵其他待收。已收回的金额受保护。每笔退款保留对应份额，撤销时只恢复该笔分配。
+- [登记回款](../../folio/Infrastructure/Persistence/ExpenseRecoveries.swift)支持按人或单位分次收回。一笔到账只归属一个份额，每次关联使用整笔金额。关联已有流水时只改变统计归属，解除后恢复原统计。登记新回款时先复核同账户同金额的已有到账，撤销时冲销相应的入账。回款不能同时核销计划收入或其他资金结算。开账前的历史到账可以关联，仍由期初余额覆盖。
+- [批量修正](../../folio/Infrastructure/Persistence/BatchCorrectionCommands.swift)保存修改前后值，预览与提交之间重新校验所选记录。换账户通过冲销与按原时间重记完成，撤销换卡后会产生新的流水编号。单笔指定商户优先于已确认的全局别名。商户匹配按来源和完整原文执行，保留原始备注、导入凭证和查重依据。
+
 ## 预算周期与订阅跟踪
 
 - `budgets` 记录分类、项目、周期和常规额度。首期含起止日。自然周从周一开始，月度从每月 1 日开始，发薪周期记住设定的日号，遇短月取月末，下月仍沿用原日号。自定义区间只跟踪一次。旧版预算保留原有起止日期。
 - `budget_period_limits` 的主键是预算和本期开始日。用户确认后才写入该期额度，到下一期自动沿用常规额度。保存校验预算版本和所属周期，采纳调整还需在同一写事务中重算提议。归档保留历史，不改动账单。
-- `posting_details.project_id` 标记一笔支出所属的项目。项目和分类一起选时取交集。按原消费日汇总净支出，退款冲回原消费，借贷本金、转账和撤销不计。预算的额度和剩余额度都不进入现金预留或未来还款。
+- `posting_details.project_id` 标记一笔支出所属的项目。拆分后以各个人份额的分类与项目为准。项目和分类一起选时要求同一份同时符合，一级分类包含子分类。按原消费日汇总净支出，退款冲回原消费，借贷本金、转账和撤销不计。预算的额度和剩余额度都不进入现金预留或未来还款。
 - `subscriptions.series_id` 与一条周期待付的根记录一一对应。记录自动续费状态和提前提醒天数。资金预测只读待付，核销、跳过和停止沿用已有流程。停止跟踪可保留待付，或一并停止今天起的待付，不影响已发生的消费。 调价、改期或换卡会在同一事务里截止原待付、创建新系列。已有逾期或之后已有单独处理的期次时，先核对这些待付。
 
 ## 从数据库到首页
@@ -284,5 +299,7 @@ erDiagram
 [收入与重复待付迁移](../../folio/Infrastructure/Persistence/Migrations/014_income_plans.sql)从 13 升到 14。旧账本不推断未来工资，也不补记任何到账。恢复时核对展开规模、收入账户、操作来源和有效流水关联。
 
 [预算周期迁移](../../folio/Infrastructure/Persistence/Migrations/015_budgets.sql)从 14 升到 15。[订阅迁移](../../folio/Infrastructure/Persistence/Migrations/016_subscriptions.sql)从 15 升到 16。迁移不为旧账本自动新建预算、订阅或待付。
+
+[消费归属迁移](../../folio/Infrastructure/Persistence/Migrations/017_expense_shares.sql)从 16 升到 17，[批量修正迁移](../../folio/Infrastructure/Persistence/Migrations/018_batch_corrections.sql)从 17 升到 18。[退款分配迁移](../../folio/Infrastructure/Persistence/Migrations/019_expense_refunds.sql)从 18 升到 19，为已有拆分补齐未撤销退款的归属。升级保留既有凭证和余额，原消费默认仍由本人承担。
 
 升级前核对已执行脚本和关键账本保护规则。迁移进度由 `grdb_migrations` 记录，`user_version` 作为文件格式兼容检查。遇到更高版本、无法识别或损坏的库，保留原文件并停止打开。首个发布版本以后，结构变化通过新迁移升级，已发布脚本冻结。若失败则整笔回滚，保留原库和可诊断的错误。发布前用旧库副本复核金额、来源关系、外键和余额，避免自动覆盖用户数据。

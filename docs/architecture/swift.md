@@ -86,6 +86,10 @@ folio/
 │   │   │   ├── AccountKind.swift
 │   │   │   ├── CreditCycle.swift
 │   │   │   ├── CreditModels.swift
+│   │   │   ├── BatchCorrection.swift
+│   │   │   ├── ExpenseAllocation.swift
+│   │   │   ├── LedgerHealth.swift
+│   │   │   ├── MerchantBook.swift
 │   │   │   ├── LedgerModels.swift
 │   │   │   ├── LedgerProject.swift
 │   │   │   ├── SmallSpending.swift
@@ -140,6 +144,7 @@ folio/
 │   │       ├── AgentClassification.swift
 │   │       ├── AgentReceipts.swift
 │   │       ├── AgentWrites.swift
+│   │       ├── BatchCorrectionCommands.swift
 │   │       ├── BillCommands.swift
 │   │       ├── BillSchedule.swift
 │   │       ├── BudgetCommands.swift
@@ -149,6 +154,10 @@ folio/
 │   │       ├── CreditQueries.swift
 │   │       ├── CreditRepayments.swift
 │   │       ├── CreditStatements.swift
+│   │       ├── ExpenseCommands.swift
+│   │       ├── ExpenseQueries.swift
+│   │       ├── ExpenseRecoveries.swift
+│   │       ├── MerchantCommands.swift
 │   │       ├── ImportCommands.swift
 │   │       ├── ImportQueries.swift
 │   │       ├── ImportResolution.swift
@@ -186,7 +195,10 @@ folio/
 │   │           ├── 013_financing.sql
 │   │           ├── 014_income_plans.sql
 │   │           ├── 015_budgets.sql
-│   │           └── 016_subscriptions.sql
+│   │           ├── 016_subscriptions.sql
+│   │           ├── 017_expense_shares.sql
+│   │           ├── 018_batch_corrections.sql
+│   │           └── 019_expense_refunds.sql
 │   ├── Features/
 │   │   ├── Agent/
 │   │   │   ├── AgentActionSheet.swift
@@ -231,6 +243,13 @@ folio/
 │   │   ├── Ledger/
 │   │   │   ├── AccountEditor.swift
 │   │   │   ├── ActivityTabView.swift
+│   │   │   ├── BatchCorrectionView.swift
+│   │   │   ├── ExpenseCenter.swift
+│   │   │   ├── ExpenseClaimView.swift
+│   │   │   ├── ExpenseDetail.swift
+│   │   │   ├── ExpenseSplitEditor.swift
+│   │   │   ├── LedgerHealthView.swift
+│   │   │   ├── MerchantCenter.swift
 │   │   │   ├── CreditAccountView.swift
 │   │   │   ├── CreditStatementView.swift
 │   │   │   ├── HistoryView.swift
@@ -330,6 +349,10 @@ folio/
 │   │   ├── CashOutlookTests.swift
 │   │   ├── CashPlanTests.swift
 │   │   ├── BudgetTests.swift
+│   │   ├── BatchCorrectionTests.swift
+│   │   ├── ExpenseTests.swift
+│   │   ├── LedgerHealthTests.swift
+│   │   ├── MerchantTests.swift
 │   │   ├── SubscriptionTests.swift
 │   │   ├── PlanningWindowTests.swift
 │   │   └── SpendingPlanTests.swift
@@ -437,6 +460,23 @@ folio/
 3. 打开[现金流预测](../../folio/Features/Planning/CashOutlookView.swift)，切换 30、60、90 天。展开收付日核对账单和还款，切换浮动收入或查看收入推迟的结果。详见[缺口和压力算法](agent-finance.md#未来现金流和还款压力)。
 4. 工资到账后，优先在「核对收入」关联已有流水。未记过时选「登记新收入」，按实际金额、账户和时间确认。打开这笔收入详情可以解除关联。撤销真实收入会同时恢复未停止的期次。
 
+## 拆分与回款
+
+在「账单」点一笔支出，进入「拆分、代付与报销」。也可以从右上角「… → [拆分与回款](../../folio/Features/Ledger/ExpenseCenter.swift)」查看所有待收和已结清记录。
+
+1. 为一张小票[添加多行](../../folio/Features/Ledger/ExpenseSplitEditor.swift)，个人份额分别选分类与项目。聚餐可先按人数均分，再调整每个人的金额。不能整除的分从第一份开始依次分配。垫付的份额填人名或报销单位，可记预计收回日期。
+2. 收到钱后点对应的[待收项](../../folio/Features/Ledger/ExpenseClaimView.swift)。已有到账记录就关联已有流水，未记过才登记到账。可以多次部分收回。一笔到账对应一个份额。对方少付或公司只报销一部分时，可以继续跟踪余额，或确认转为自己承担，也可恢复待收。
+3. 在「资产」核对待收和净资金。回款前后可用现金按实际银行流水变化，详见[金额示例](database.md#消费归属与回款)。folio 记录报销进度，不向公司提交申请。
+
+## 整理历史账单
+
+从「账单」右上角「…」进入以下工具。
+
+- **合并查看**。在「拆分与回款 → 合并多笔消费」选择 2 至 100 笔付款，填写名称。点进合并组可查看各原单或解除合并。原付款分别归入实际发生日的预算。
+- **[批量修正](../../folio/Features/Ledger/BatchCorrectionView.swift)**。筛选普通支出后可修改分类、项目或指定商户，预览差异再确认。导入记录保留原凭证。换付款账户仅限符合开账时间、可用余额、对账与关联限制的手工现金支出。撤销时若有一笔已发生冲突，整批保持现状。
+- **[商户管理](../../folio/Features/Ledger/MerchantCenter.swift)**。在本机识别支付渠道前缀和门店后缀。核对来源、原名与归一名称后确认，可解除别名。脱敏名称和通用词不会自动归并。
+- **[账本健康检查](../../folio/Features/Ledger/LedgerHealthView.swift)**。核对账面余额、负债、退款、拆分和今日支出，另列疑似重复、未核销、到期和逾期事项。点进原单或对应页面核对，扫描过程只读。
+
 ## 预算与订阅
 
 1. 在「规划 → 资金计划 → [预算管理](../../folio/Features/Planning/BudgetCenter.swift)」设一个月度总预算，再选「餐饮」设置分类额度。周期可选自然周、自然月、发薪周期或自定义日期。发薪日默认取当前月度设置，预算保存后独立沿用该日号。
@@ -513,7 +553,7 @@ folio/
 
 ## 在工程根目录验证
 
-执行以下命令检查空库。预期版本为 `16`，完整性检查为 `ok`，外键检查不返回行。
+执行以下命令检查空库。预期版本为 `19`，完整性检查为 `ok`，外键检查不返回行。
 
 ```sh
 (
@@ -553,6 +593,7 @@ xcodebuild -project folio.xcodeproj -scheme folio -destination 'platform=iOS Sim
 | 固定与滚动周期、可支配金额、信用试算与缺口 | [周期](../../folioTests/Planning/PlanningWindowTests.swift) · [试算](../../folioTests/Planning/CashPlanTests.swift) |
 | 预计收入、跨期还款与现金缺口 | [收支和预留](../../folioTests/Planning/CashOutlookTests.swift) · [本机问答](../../folioTests/Agent/OutlookQuestionTests.swift) · [跨日核对](../../folioTests/Import/ImportPlannerTests.swift) |
 | 多维预算、续费和小额消费 | [预算进度与确认](../../folioTests/Planning/BudgetTests.swift) · [订阅核对与停止](../../folioTests/Planning/SubscriptionTests.swift) · [本机问答](../../folioTests/Agent/BudgetQuestionTests.swift) |
+| 拆分、回款和账本整理 | [代付、报销与退款](../../folioTests/Planning/ExpenseTests.swift) · [批量修正与撤销](../../folioTests/Planning/BatchCorrectionTests.swift) · [商户归一](../../folioTests/Planning/MerchantTests.swift) · [健康检查](../../folioTests/Planning/LedgerHealthTests.swift) |
 | 付款前后金额、重复待付、关联与撤销、重试和预留 | [PlanningFlowTests.swift](../../folioTests/Persistence/PlanningFlowTests.swift) |
 | 初次建库、旧版迁移、再次打开、拒绝不兼容或损坏的账本 | [LedgerMigrationTests.swift](../../folioTests/Persistence/LedgerMigrationTests.swift) |
 | 输入金额、精度和边界 | [AmountTests.swift](../../folioTests/Persistence/AmountTests.swift) |
