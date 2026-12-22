@@ -25,7 +25,7 @@ extension LedgerStore {
                 throw CreditError.invalidStatementDates
             }
             if let last = card.statements.first, last.closesOn >= close { throw CreditError.alreadyClosed }
-            let items = card.unbilled.filter { $0.businessDay <= close && (includedIDs?.contains($0.id) ?? true) }
+            let items = try card.billable(on: close).filter { includedIDs?.contains($0.id) ?? true }
             if let includedIDs, items.count != includedIDs.count { throw CreditError.staleSelection }
             guard !items.isEmpty else { throw CreditError.noPurchases }
             let amount = try items.total(\.amountFen)
@@ -44,7 +44,7 @@ extension LedgerStore {
             try command.log(
                 db, entity: "credit_statements", key: command.id, field: "reported_minor", new: String(amount))
             for item in items {
-                try command.assign(db, itemID: item.id, statementID: command.id, due: due)
+                try command.assign(db, itemID: item.id, statementID: command.id, issuedFen: item.amountFen, due: due)
             }
             try command.refreshPending(db, accountID: accountID)
             return command.id
@@ -91,11 +91,15 @@ extension LedgerCommand {
                 """, arguments: [id, entity, key, field, old, new])
     }
 
-    fileprivate func assign(_ db: Database, itemID: String, statementID: String?, due: String?) throws {
+    fileprivate func assign(_ db: Database, itemID: String, statementID: String?, issuedFen: Int64? = nil, due: String?)
+        throws
+    {
         let previous: String? = try String.fetchOne(
             db, sql: "SELECT statement_id FROM installments WHERE id=?", arguments: [itemID])
         try log(db, entity: "installments", key: itemID, field: "statement_id", old: previous, new: statementID)
-        try db.execute(sql: "UPDATE installments SET statement_id=? WHERE id=?", arguments: [statementID, itemID])
+        try db.execute(
+            sql: "UPDATE installments SET statement_id=?,issued_minor=? WHERE id=?",
+            arguments: [statementID, issuedFen, itemID])
         guard db.changesCount == 1 else { throw CreditError.staleSelection }
         if let due { try updateDue(db, itemID: itemID, due: due) }
     }
@@ -115,21 +119,30 @@ extension LedgerCommand {
     /// Items returning from a withdrawn bill use the latest account settings, just like new purchases.
     func refreshPending(_ db: Database, accountID: String) throws {
         let card = try CreditQueries.account(accountID, in: db)
-        guard !card.unbilled.isEmpty else { return }
+        // A fully offset purchase can become payable again if a return is
+        // reversed. Keep its due date current while it is hidden from billing.
+        let pending = try Row.fetchAll(
+            db,
+            sql: """
+                SELECT i.id,t.business_day FROM installments i JOIN debt_plans d ON d.id=i.plan_id
+                JOIN transactions t ON t.id=d.origin_id
+                WHERE d.account_id=? AND i.statement_id IS NULL AND i.id=d.origin_id
+                """, arguments: [accountID])
+        guard !pending.isEmpty else { return }
         try db.execute(
             sql: """
                 UPDATE debt_plans SET name=?,pay_from_id=? WHERE account_id=?
                   AND (name<>? OR pay_from_id IS NOT ?)
                   AND id IN (SELECT plan_id FROM installments WHERE statement_id IS NULL)
                 """, arguments: [card.name, card.payFromID, accountID, card.name, card.payFromID])
-        for item in card.unbilled {
+        for item in pending {
             guard
                 let close = CreditCycle.closingDay(
-                    for: item.businessDay, statementDay: card.statementDay,
+                    for: item["business_day"], statementDay: card.statementDay,
                     after: card.statements.first?.closesOn),
                 let due = CreditCycle.dueDay(for: close, paymentDay: card.paymentDay)
             else { throw CreditError.invalidSchedule }
-            try updateDue(db, itemID: item.id, due: due)
+            try updateDue(db, itemID: item["id"], due: due)
         }
     }
 }

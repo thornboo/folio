@@ -167,13 +167,14 @@ struct ImportAccount: Identifiable, Sendable, AccountOpening {
 
     static func choices(_ cash: [LedgerAccount], _ cards: [CreditAccount]) -> [Self] {
         cash.map {
-            Self(id: $0.id, name: $0.name, kind: $0.kind, openingDay: $0.openingDay,
+            Self(
+                id: $0.id, name: $0.name, kind: $0.kind, openingDay: $0.openingDay,
                 availableCredit: nil, openingThrough: $0.openingThrough)
         }
             + cards.map {
                 Self(
                     id: $0.id, name: $0.name, kind: $0.kind, openingDay: $0.openingDay,
-                    availableCredit: $0.availableFen, openingThrough: $0.openingThrough
+                    availableCredit: $0.purchaseCapacityFen, openingThrough: $0.openingThrough
                 )
             }
     }

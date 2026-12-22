@@ -206,7 +206,7 @@ final class ImportPostings {
         }
         guard let card = cards?[accountID] else { throw LedgerError.invalidAccount }
         let total = try sumFen(used[accountID] ?? 0, amount)
-        if let available = card.availableFen, total > available { throw CreditError.overLimit }
+        if let available = card.purchaseCapacityFen, total > available { throw CreditError.overLimit }
         _ = try sumFen(card.outstandingFen, total)
         used[accountID] = total
         return card

@@ -1,6 +1,6 @@
 import GRDB
 
-/// Load all cards in three reads, keeping account, schedule and statement totals in the same transaction.
+/// Keep account, schedule, return history and statement totals in the same transaction.
 enum CreditQueries {
     static func accounts(_ db: Database) throws -> [CreditAccount] {
         let profiles = try Row.fetchAll(
@@ -15,16 +15,37 @@ enum CreditQueries {
                 ORDER BY a.rowid
                 """)
         guard !profiles.isEmpty else { return [] }
+        var histories = [String: CreditHistory]()
+        for event in try Row.fetchAll(
+            db,
+            sql: """
+                SELECT *,1 AS is_refund FROM v_credit_returns
+                UNION ALL
+                SELECT p.installment_id,p.account_id,p.amount_minor,p.business_day,p.occurred_at,0
+                FROM v_posted_lines p
+                WHERE p.transaction_kind='repayment' AND p.component='principal'
+                  AND p.account_id IN (SELECT account_id FROM v_credit_returns)
+                  AND NOT EXISTS (SELECT 1 FROM transactions r
+                      WHERE r.related_id=p.transaction_id AND r.kind='reversal' AND r.status='posted')
+                """)
+        {
+            histories[event["account_id"], default: CreditHistory()].movements.append(
+                .init(
+                    purchase: event["purchase_id"], day: event["business_day"], seconds: event["occurred_at"],
+                    amount: event["amount_minor"], isRefund: event["is_refund"]))
+        }
         let rows = try Row.fetchAll(
             db,
             sql: """
                 SELECT i.id, i.statement_id, d.account_id, t.business_day, t.memo, t.kind,
-                       i.principal_minor AS amount, b.principal_minor AS remaining,
+                       i.principal_minor AS amount, i.issued_minor, b.principal_minor AS remaining,
+                       i.principal_minor - b.before_refunds_minor AS paid,
+                       b.before_refunds_minor - b.net_minor AS refunded, b.net_minor,
                        b.interest_minor, b.fee_minor, t.id AS origin_id
                 FROM installments i
                 JOIN debt_plans d ON d.id = i.plan_id
                 JOIN credit_profiles p ON p.account_id = d.account_id
-                JOIN v_installment_balances b ON b.installment_id = i.id
+                JOIN v_payable_installments b ON b.installment_id = i.id
                 LEFT JOIN transactions t ON t.id = d.origin_id AND t.status = 'posted'
                 ORDER BY t.business_day, t.occurred_at, t.rowid
                 """)
@@ -35,19 +56,28 @@ enum CreditQueries {
             let kind: String? = row["kind"]
             let amount: Int64 = row["amount"]
             let remaining: Int64 = row["remaining"]
+            let paid: Int64 = row["paid"]
+            let refunded: Int64 = row["refunded"]
+            let statementID: String? = row["statement_id"]
+            let issued: Int64? = row["issued_minor"]
             // This workflow handles ordinary purchases and opening principal, not installment loans.
             guard let origin: String = row["origin_id"], origin == id, kind == "expense" || kind == "opening",
-                amount > 0, (0...amount).contains(remaining),
+                amount > 0, (0...amount).contains(remaining), (0...amount).contains(refunded),
+                (0...(amount - remaining)).contains(paid),
                 row["interest_minor"] as Int64 == 0, row["fee_minor"] as Int64 == 0
             else { throw LedgerError.inconsistentData }
+            let billable = statementID == nil ? remaining : issued ?? amount
             let item = CreditItem(
                 id: id, businessDay: row["business_day"], memo: row["memo"],
-                isOpening: kind == "opening", amountFen: amount, remainingFen: remaining)
-            if let statementID: String = row["statement_id"] {
+                isOpening: kind == "opening", amountFen: billable, remainingFen: remaining,
+                paidFen: paid, refundedFen: refunded)
+            histories[row["account_id"]]?.positions.append(
+                .init(item: item, statement: statementID, net: row["net_minor"]))
+            if let statementID {
                 billed[statementID, default: []].append(item)
             } else {
-                guard amount == remaining else { throw LedgerError.inconsistentData }
-                pending[row["account_id"], default: []].append(item)
+                guard paid == 0 else { throw LedgerError.inconsistentData }
+                if remaining > 0 { pending[row["account_id"], default: []].append(item) }
             }
         }
         var statements: [String: [CreditStatement]] = [:]
@@ -64,26 +94,33 @@ enum CreditQueries {
             let items = billed[id] ?? []
             let amount: Int64 = row["reported_minor"]
             guard amount > 0, try items.total(\.amountFen) == amount else { throw LedgerError.inconsistentData }
+            let remaining = try items.total(\.remainingFen)
+            let paid = try items.total(\.paidFen)
+            _ = try sumFen(paid, remaining)
             statements[row["account_id"], default: []].append(
                 CreditStatement(
                     id: id, closesOn: row["closes_on"], dueOn: row["due_on"],
-                    amountFen: amount, remainingFen: try items.total(\.remainingFen), items: items,
-                    hasPaymentHistory: row["has_payment"]))
+                    amountFen: amount, remainingFen: remaining, items: items,
+                    hasPaymentHistory: row["has_payment"], paidFen: paid,
+                    refundedFen: try items.total(\.refundedFen)))
         }
         return try profiles.map { row in
             let id: String = row["id"]
             let items = pending[id] ?? []
             let unbilled = try items.total(\.amountFen)
+            let bills = statements[id] ?? []
+            let owed = try bills.reduce(unbilled) { try sumFen($0, $1.remainingFen) }
             guard let kind = AccountKind(rawValue: row["kind"]), let openingDay: String = row["known_from"],
-                let balance: Int64 = row["balance_minor"], balance >= unbilled,
+                let balance: Int64 = row["balance_minor"], balance != Int64.min, max(0, balance) == owed,
                 let difference: Int64 = row["difference_minor"], difference == 0,
                 let close: Int = row["statement_day"], let pay: Int = row["payment_day"]
             else { throw LedgerError.inconsistentData }
             return CreditAccount(
                 id: id, name: row["name"], kind: kind, openingDay: openingDay, limitFen: row["credit_limit_minor"],
                 statementDay: close, paymentDay: pay, payFromID: row["pay_from_id"],
-                outstandingFen: balance, unbilledFen: unbilled, unbilled: items, statements: statements[id] ?? [],
-                openingThrough: row["opening_through"])
+                outstandingFen: owed, unbilledFen: unbilled, unbilled: items, statements: bills,
+                openingThrough: row["opening_through"], creditBalanceFen: max(0, -balance),
+                history: histories[id] ?? CreditHistory())
         }
     }
 

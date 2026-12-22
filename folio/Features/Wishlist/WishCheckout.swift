@@ -34,7 +34,7 @@ struct WishCheckout: View {
         if useExisting { return matches.contains { $0.id == selected } }
         if let payer { return payer.availableToPayFen >= price }
         guard let card else { return false }
-        return card.availableFen.map { $0 >= price } ?? true
+        return card.purchaseCapacityFen.map { $0 >= price } ?? true
     }
 
     var body: some View {

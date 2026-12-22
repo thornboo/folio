@@ -110,25 +110,14 @@ extension LedgerStore {
             guard line.kind != .refund, line.direction != .incoming || line.kind == .repayment else {
                 throw ImportError.invalidChoice
             }
-            try postRepayment(db, command: command, statementID: statement, from: from, amountFen: line.amountFen)
+            try postRepayment(
+                db, command: command, statementID: statement, from: from, amountFen: line.amountFen,
+                dateOnly: line.dateOnly)
         case .refund(let expense):
             guard let original = try ManualJournal.entries(db, id: expense).first, item.canRefund(original) else {
                 throw ImportError.invalidChoice
             }
-            // Only return cash to the original cash account. A card refund also needs a
-            // change to its credit schedule and must not silently become income here.
-            let accountID = original.draft.accountID
-            try command.checkAccount(accountID, in: db, historical: nil)
-            guard
-                try item.potentialReturn(
-                    for: original, in: ManualJournal.entries(db), linked: ImportQueries.inbox(db).linked) == nil
-            else { throw ImportError.possibleReturn }
-            try command.start(db, action: "record")
-            try command.beginJournal(
-                db, kind: "refund", channel: item.source.name, memo: line.merchant, related: expense)
-            try command.insertLine(db, account: accountID, amount: line.amountFen)
-            try command.insertLine(db, account: counterpart(db, kind: .expense), amount: -line.amountFen)
-            try command.post(db)
+            try postRefund(db, command: command, original: original, amountFen: line.amountFen, evidence: item)
         case .match, .ignore: throw ImportError.invalidChoice
         }
     }

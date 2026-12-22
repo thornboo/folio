@@ -475,9 +475,10 @@ extension ReconciliationTests {
                 name: "花呗", kind: .payLater, statementDay: 1, paymentDay: 10,
                 openingDebtFen: 1_000, date: cutoff, basis: .current)
             let initial = try await store.previewImport(file)
-            #expect(initial.items.map(\.decision) == [
-                .review(.beforeOpening), .review(.beforeOpening), .post, .review(.beforeOpening),
-            ])
+            #expect(
+                initial.items.map(\.decision) == [
+                    .review(.beforeOpening), .review(.beforeOpening), .post, .review(.beforeOpening),
+                ])
             let preview = try await store.previewImport(file, options: .init(includeHistory: true))
             #expect(preview.historyCount == 2 && preview.reviewCount == 1)
             let batch = try await store.commitImport(preview)
@@ -545,6 +546,39 @@ extension ReconciliationTests {
 }
 
 extension ReconciliationTests {
+    @Test func importedCreditRefundStaysOnItsCardAndUndoReopensTheEvidence() async throws {
+        try await ledger { store, bank, _ in
+            let card = try await store.addCreditAccount(
+                name: "花呗", kind: .payLater, statementDay: 10, paymentDay: 20, payFromID: bank,
+                date: CreditCycle.date("2025-01-01"))
+            let file = try document(
+                """
+                2025-01-02 09:00:00,早安咖啡,支出,16.80,花呗,成功,H01
+                2025-01-03 10:00:00,早安咖啡退款,收入,5.00,花呗,退款成功,HR01
+                """)
+            try await store.commitImport(store.previewImport(file))
+            let pending = try await store.snapshot()
+            let event = try #require(pending.imports.pending.first)
+            let purchase = try #require(pending.entries.first?.id)
+            let wrong = try await store.record(
+                .init(kind: .expense, amountFen: 1_680, accountID: bank), date: file.lines[0].date)
+            await #expect(throws: ImportError.invalidChoice) {
+                try await store.resolveImport(event, as: .refund(expense: wrong))
+            }
+            try await store.reverse(transactionID: wrong)
+            try await store.resolveImport(event, as: .refund(expense: purchase))
+            let saved = try await store.snapshot(on: file.lines[0].date)
+            let refund = try #require(saved.entries.first { $0.kind == .refund })
+            #expect(refund.draft.accountID == card && saved.cashFen == 500_000)
+            #expect(saved.creditDebtFen == 1_180 && saved.todayExpenseFen == 1_180)
+            #expect(try await store.previewImport(file).newCount == 0)
+            try await store.reverse(transactionID: refund.id)
+            let undo = try await store.snapshot(on: file.lines[0].date)
+            #expect(undo.creditDebtFen == 1_680 && undo.todayExpenseFen == 1_680)
+            #expect(undo.imports.pending.first?.id == event.id && undo.cashFen == 500_000)
+        }
+    }
+
     @Test func twoEqualPartialRefundsWithDifferentReliableIDsAreIndependent() async throws {
         try await ledger { store, _, _ in
             let file = try document(

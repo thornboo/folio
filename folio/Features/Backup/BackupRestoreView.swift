@@ -109,6 +109,7 @@ struct BackupRestoreView: View {
             if summary.importCount > 0 { LabeledContent("导入记录", value: "\(summary.importCount) 批") }
             money("可用现金", summary.cashFen, id: "restore.cash")
             if summary.debtFen != 0 { money("信用欠款", summary.debtFen, id: "restore.debt") }
+            if summary.cardCreditFen != 0 { money("溢缴款", summary.cardCreditFen, id: "restore.cardCredit") }
         }
         Section {
             if let current {
@@ -124,6 +125,9 @@ struct BackupRestoreView: View {
                 if !current.wishes.isEmpty { LabeledContent("当前心愿", value: "\(current.wishes.count) 个") }
                 money("当前可用现金", current.cashFen, id: "restore.originalCash")
                 if current.creditDebtFen != 0 { money("当前信用欠款", current.creditDebtFen, id: "restore.originalDebt") }
+                if current.cardCreditFen != 0 {
+                    money("当前溢缴款", current.cardCreditFen, id: "restore.originalCardCredit")
+                }
             }
             if summary.accountCount == 0 && summary.entryCount == 0 && summary.wishCount == 0
                 && summary.savingsCount == 0

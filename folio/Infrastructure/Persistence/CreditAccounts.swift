@@ -81,7 +81,7 @@ extension LedgerCommand {
     func scheduleCredit(_ db: Database, accountID: String, amount: Int64, batch: ImportPostings? = nil) throws {
         let card =
             try batch?.charge(db, accountID: accountID, amount: amount) ?? CreditQueries.account(accountID, in: db)
-        if let available = card.availableFen, amount > available { throw CreditError.overLimit }
+        if let available = card.purchaseCapacityFen, amount > available { throw CreditError.overLimit }
         guard !card.outstandingFen.addingReportingOverflow(amount).overflow else { throw LedgerError.invalidAmount }
         guard
             let close = CreditCycle.closingDay(

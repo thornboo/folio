@@ -39,7 +39,7 @@ struct WalletTabView: View {
         .alert("净资金怎么算", isPresented: $showingCalculation) {
             Button("知道了", role: .cancel) {}
         } message: {
-            Text("净资金 = 可用现金 − 信用欠款。可用现金已扣除冻结款，包含为储蓄和心愿预留的钱。信用欠款包括未出账消费和已出账待还金额。可用额度不计入现金。")
+            Text("净资金 = 可用现金 + 信用账户溢缴款 − 信用欠款。可用现金已扣除冻结款，包含储蓄和心愿预留。溢缴款只抵扣同一信用账户的消费，不计入可用现金。")
         }
     }
 
@@ -91,6 +91,9 @@ struct WalletTabView: View {
                 leftTitle: "可用现金", leftValue: shown(snapshot.cashFen, missing: noCash ? "未添加" : "待核对"),
                 leftID: "wallet.cash", rightTitle: "信用欠款",
                 rightValue: shown(snapshot.creditDebtFen), rightID: "wallet.debt")
+            if !hidden, let credit = snapshot.cardCreditFen, credit > 0 {
+                PlanValueLine("信用账户溢缴款", amount: Yuan.format(credit))
+            }
             if !hidden, let payment = snapshot.nextCreditPayment {
                 FolioDivider(inset: 0)
                 upcoming(payment)
@@ -256,6 +259,8 @@ struct WalletTabView: View {
                         if card.unbilledFen > 0 {
                             Text("未出账 \(Yuan.format(card.unbilledFen))")
                         }
+                    } else if card.creditBalanceFen > 0 {
+                        Text("溢缴款 \(Yuan.format(card.creditBalanceFen))")
                     } else if card.unbilledFen > 0 {
                         Text("未出账 · 每月 \(card.paymentDay) 日还款")
                     } else {

@@ -12,6 +12,7 @@ struct BackupSummary: Sendable, Equatable {
     let savingsFen: Int64
     let cashFen: Int64?
     let debtFen: Int64?
+    let cardCreditFen: Int64?
 
     init(createdAt: Date, version: Int, snapshot: LedgerSnapshot) {
         self.createdAt = createdAt
@@ -24,6 +25,7 @@ struct BackupSummary: Sendable, Equatable {
         savingsFen = snapshot.savings.totalFen
         cashFen = snapshot.cashFen
         debtFen = snapshot.creditDebtFen
+        cardCreditFen = snapshot.cardCreditFen
     }
 }
 

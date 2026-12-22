@@ -80,7 +80,9 @@ struct BillSettlement: View {
         if let payer, payer.availableToPayFen < bill.amountFen {
             return PlanningError.insufficientBalance.errorDescription
         }
-        if let limit = card?.availableFen, bill.amountFen > limit { return CreditError.overLimit.errorDescription }
+        if let limit = card?.purchaseCapacityFen, bill.amountFen > limit {
+            return CreditError.overLimit.errorDescription
+        }
         return nil
     }
 

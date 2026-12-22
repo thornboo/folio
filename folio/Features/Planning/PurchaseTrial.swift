@@ -145,6 +145,9 @@ struct PurchaseImpact: View {
             if let gap = after.livingShortfallFen, gap > 0 {
                 warning("基本生活费还差 \(Yuan.format(gap))。")
             }
+            if trial.cardCreditUsedFen > 0 {
+                PlanValueLine("使用溢缴款", amount: Yuan.format(trial.cardCreditUsedFen))
+            }
             if let due = trial.dueOn {
                 LabeledContent("预计还款日", value: due)
                 if !plan.window.includes(due) {

@@ -25,10 +25,11 @@ extension LedgerStore {
                             AND (a.opening_through IS NOT NULL) = ?
                             AND (? OR a.opening_through IS NULL OR a.opening_through = ?)
                         )
-                        """, arguments: [
-                            command.id, kind.rawValue, name, openingFen, date == nil, command.day,
-                            basis == .current, date == nil, command.seconds,
-                        ])
+                        """,
+                    arguments: [
+                        command.id, kind.rawValue, name, openingFen, date == nil, command.day,
+                        basis == .current, date == nil, command.seconds,
+                    ])
                 guard exists == true else { throw LedgerError.mismatchedRetry }
                 return command.id
             }
@@ -101,7 +102,8 @@ extension LedgerStore {
             else { throw ImportError.invalidChoice }
         }
         let funding = try command.checkAccount(
-            input.accountID, in: db, allowCredit: input.kind == .expense && !historical, historical: historical
+            input.accountID, in: db, allowCredit: input.kind == .expense && !historical,
+            timing: historical ? .historical : .current
         )
         if let bill {
             try command.prepareBill(db, bill: bill)
@@ -276,11 +278,19 @@ extension LedgerStore {
                 SELECT ? || ':' || id, ?, account_id, -amount_minor, installment_id, component, id
                 FROM postings WHERE transaction_id = ?
                 """, arguments: [command.id, command.id, original.id])
-        try command.post(db, batch: batch, on: original.businessDay)
+        var affectedDay = original.businessDay
+        if original.kind == .refund, let expense = original.originalExpenseID {
+            guard
+                let day = try String.fetchOne(
+                    db, sql: "SELECT business_day FROM transactions WHERE id=?", arguments: [expense])
+            else { throw LedgerError.inconsistentData }
+            affectedDay = day
+        }
+        try command.post(db, batch: batch, on: affectedDay)
         if original.kind == .repayment {
             try command.restoreDebtReserves(db, repayment: original.id)
         }
-        if batch == nil, original.kind == .expense || original.kind == .repayment {
+        if batch == nil, original.kind == .expense || original.kind == .repayment || original.kind == .refund {
             _ = try CreditQueries.accounts(db)
         }
     }
@@ -348,8 +358,10 @@ struct LedgerCommand: Sendable {
         guard duplicate != true else { throw LedgerError.duplicateName }
     }
 
+    enum AccountTiming { case current, historical, refund }
+
     @discardableResult
-    func checkAccount(_ account: String, in db: Database, allowCredit: Bool = false, historical: Bool? = false)
+    func checkAccount(_ account: String, in db: Database, allowCredit: Bool = false, timing: AccountTiming = .current)
         throws -> AccountKind
     {
         guard
@@ -363,8 +375,8 @@ struct LedgerCommand: Sendable {
         else { throw LedgerError.invalidAccount }
         let cutoff: Int64? = row["opening_through"]
         let included = day < opening || (day == opening && cutoff.map { seconds <= $0 } == true)
-        if included && (historical == false || !kind.canIncludeInCash) { throw LedgerError.beforeOpening }
-        if !included && historical == true { throw ImportError.invalidChoice }
+        if included && (timing == .current || !kind.canIncludeInCash) { throw LedgerError.beforeOpening }
+        if !included && timing == .historical { throw ImportError.invalidChoice }
         return kind
     }
 

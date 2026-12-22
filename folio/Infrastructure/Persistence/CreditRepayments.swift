@@ -25,11 +25,15 @@ extension LedgerStore {
     }
 
     static func postRepayment(
-        _ db: Database, command: LedgerCommand, statementID: String, from accountID: String, amountFen: Int64
+        _ db: Database, command: LedgerCommand, statementID: String, from accountID: String, amountFen: Int64,
+        dateOnly: Bool = false
     ) throws {
         let (card, statement) = try CreditQueries.statement(statementID, in: db)
         guard command.day >= statement.closesOn else { throw CreditError.invalidStatementDates }
-        guard amountFen > 0, amountFen <= statement.remainingFen else { throw CreditError.invalidRepayment }
+        let payable = try card.payable(statement, on: command.day, through: dateOnly ? .max : command.seconds)
+        guard amountFen > 0, amountFen <= (try payable.total(\.remainingFen)) else {
+            throw CreditError.invalidRepayment
+        }
         guard let source = try Self.cashAccounts(db, matching: accountID).first else {
             throw CreditError.invalidPayer
         }
@@ -41,7 +45,7 @@ extension LedgerStore {
         try command.start(db, action: "record")
         try command.beginJournal(db, kind: "repayment")
         var left = amountFen
-        for item in statement.items where item.remainingFen > 0 {
+        for item in payable where item.remainingFen > 0 {
             let allocated = min(left, item.remainingFen)
             try command.insertLine(db, account: card.id, amount: allocated, principalFor: item.id)
             left -= allocated
@@ -52,9 +56,11 @@ extension LedgerStore {
         try command.post(db)
         try command.consumeDebtReserves(db)
         let updated = try CreditQueries.account(card.id, in: db)
-        guard updated.outstandingFen == card.outstandingFen - amountFen,
-            updated.statements.first(where: { $0.id == statementID })?.remainingFen == statement.remainingFen
-                - amountFen
+        let before = card.outstandingFen - card.creditBalanceFen
+        let (expected, overflow) = before.subtractingReportingOverflow(amountFen)
+        guard !overflow, updated.outstandingFen - updated.creditBalanceFen == expected,
+            let bill = updated.statements.first(where: { $0.id == statementID }),
+            bill.paidFen == (try sumFen(statement.paidFen, amountFen))
         else { throw LedgerError.inconsistentData }
     }
 }

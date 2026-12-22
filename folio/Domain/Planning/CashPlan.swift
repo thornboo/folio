@@ -92,6 +92,8 @@ struct CashPlan: Sendable {
     struct Trial: Sendable {
         let projection: SpendingPlan.Projection
         let amountFen: Int64
+        let cardCreditUsedFen: Int64
+        var paymentFen: Int64 { amountFen - cardCreditUsedFen }
         let cashFen: Int64
         let spentToday: Int64
         let livingCostFen: Int64?
@@ -118,16 +120,18 @@ struct CashPlan: Sendable {
         simulation.wishesFen -= applyingWishFen
         var due: String?
         var payerGap: FundingGap?
+        let cardCreditUsed = min(amountFen, credit?.creditBalanceFen ?? 0)
         if let credit {
             guard
                 let close = CreditCycle.closingDay(
                     for: window.today, statementDay: credit.statementDay, after: credit.statements.first?.closesOn),
                 let day = CreditCycle.dueDay(for: close, paymentDay: credit.paymentDay)
             else { throw PlanningError.invalidDate }
-            due = day
-            if let payer = credit.payFromID, window.includes(day) {
+            let principal = amountFen - cardCreditUsed
+            due = principal > 0 ? day : nil
+            if principal > 0, let payer = credit.payFromID, window.includes(day) {
                 let purchase = CreditDue(
-                    id: "trial.\(credit.id)", name: credit.name, dueOn: day, payerID: payer, amountFen: amountFen,
+                    id: "trial.\(credit.id)", name: credit.name, dueOn: day, payerID: payer, amountFen: principal,
                     estimated: true, creditID: credit.id, statementID: nil)
                 payerGap = try Self.fundingGaps(
                     accounts: accounts, bills: dueBills,
@@ -137,8 +141,8 @@ struct CashPlan: Sendable {
             simulation.debts.append(
                 .init(
                     id: "trial.\(credit.id)", policy: settings.reserveFutureCredit ? .fullPrincipal : .currentPeriod,
-                    installments: [.init(sequence: 1, dueInWindow: window.includes(day), principalFen: amountFen)],
-                    earmarkedFen: min(amountFen, applyingWishFen)))
+                    installments: [.init(sequence: 1, dueInWindow: window.includes(day), principalFen: principal)],
+                    earmarkedFen: min(principal, applyingWishFen)))
         } else {
             let (after, overflow) = cash.subtractingReportingOverflow(amountFen)
             guard !overflow else { throw SpendingPlan.Failure.amountOverflow }
@@ -164,10 +168,11 @@ struct CashPlan: Sendable {
         }
         let result = try simulation.project()
         return Trial(
-            projection: result, amountFen: amountFen, cashFen: simulation.cashFen ?? cash,
+            projection: result, amountFen: amountFen, cardCreditUsedFen: cardCreditUsed,
+            cashFen: simulation.cashFen ?? cash,
             spentToday: spent, livingCostFen: simulation.remainingLivingCostFen, creditName: credit?.name,
             dailyFen: max(0, result.discretionaryFen) / Int64(window.days), dueOn: due,
             insufficientCash: insufficient,
-            exceedsLimit: credit?.availableFen.map { amountFen > $0 } ?? false, payerGap: payerGap)
+            exceedsLimit: credit?.purchaseCapacityFen.map { amountFen > $0 } ?? false, payerGap: payerGap)
     }
 }

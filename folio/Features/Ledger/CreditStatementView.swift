@@ -87,8 +87,17 @@ struct CreditStatementView: View {
                 rightTitle: "已还金额", rightValue: hidden ? "••••••" : Yuan.format(bill.paidFen),
                 rightID: "statement.remaining.right")
             if !hidden && bill.amountFen > 0 {
+                if bill.refundedFen > 0 {
+                    PlanValueLine("原消费累计退款（含出账前）", amount: Yuan.format(bill.refundedFen))
+                }
+                let adjustment = bill.amountFen - bill.paidFen - bill.remainingFen
+                if adjustment > 0 {
+                    PlanValueLine("出账后抵扣", amount: Yuan.format(adjustment))
+                } else if adjustment < 0 {
+                    PlanValueLine("抵扣减少后补计", amount: Yuan.format(-adjustment))
+                }
                 FolioProgressBar(
-                    fraction: Double(bill.paidFen) / Double(bill.amountFen),
+                    fraction: max(0, 1 - Double(bill.remainingFen) / Double(bill.amountFen)),
                     tint: bill.isPaid ? FolioTheme.positive : FolioTheme.accent, height: 6)
             }
             HStack(spacing: FolioLayout.rowGap) {
@@ -98,8 +107,8 @@ struct CreditStatementView: View {
                 Spacer(minLength: 0)
                 StatementStatus(bill: bill)
             }
-            if !bill.isPaid {
-                Button(snapshot.accounts.isEmpty ? "添加还款账户" : "记一笔还款") {
+            if !bill.isPaid || card.allowsEarlierPayment(bill) {
+                Button(snapshot.accounts.isEmpty ? "添加还款账户" : (bill.isPaid ? "补录退款前的还款" : "记一笔还款")) {
                     present(snapshot.accounts.isEmpty ? .account(.bank) : .repay(card.id, bill.id))
                 }
                 .buttonStyle(FolioPrimaryActionStyle(fullWidth: true))

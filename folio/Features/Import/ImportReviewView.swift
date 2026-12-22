@@ -21,7 +21,7 @@ struct ImportReviewView: View {
     private let matches: [LedgerEntry]
     private let originals: [LedgerEntry]
     private let actions: [Action]
-    private let payables: [(CreditAccount, CreditStatement)]
+    private let payables: [(CreditAccount, CreditStatement, Int64)]
     @State private var action: Action
     @State private var account: String
     @State private var category: String
@@ -44,12 +44,20 @@ struct ImportReviewView: View {
                 < abs($1.occurredAt.timeIntervalSince(event.line.date))
         }
         self.matches = matches
-        originals = snapshot.entries.filter { cashIDs.contains($0.draft.accountID) && event.canRefund($0) }
+        let refundable = cashIDs.union(snapshot.creditAccounts.map(\.id))
+        originals = snapshot.entries.filter { refundable.contains($0.draft.accountID) && event.canRefund($0) }
         payables = snapshot.creditAccounts.flatMap { card in
-            card.statements.filter {
-                $0.closesOn <= event.line.day && $0.remainingFen >= event.line.amountFen
-                    && !card.includesInOpening(day: event.line.day, seconds: event.line.seconds)
-            }.map { (card, $0) }
+            card.statements.compactMap { statement -> (CreditAccount, CreditStatement, Int64)? in
+                let line = event.line
+                guard statement.closesOn <= line.day,
+                    !card.includesInOpening(day: line.day, seconds: line.seconds),
+                    let available = try? card.payable(
+                        statement, on: line.day, through: line.dateOnly ? .max : line.seconds
+                    ).total(\.remainingFen),
+                    available >= line.amountFen
+                else { return nil }
+                return (card, statement, available)
+            }
         }
         var available: [Action] = []
         if event.acceptedVersionFen == nil {
@@ -116,8 +124,10 @@ struct ImportReviewView: View {
             return .refund(expense: target)
         case .post(let kind):
             let card = snapshot.creditAccounts.first { $0.id == account }
-            guard currentCash != nil
-                || (kind == .expense && card?.includesInOpening(day: event.line.day, seconds: event.line.seconds) == false)
+            guard
+                currentCash != nil
+                    || (kind == .expense
+                        && card?.includesInOpening(day: event.line.day, seconds: event.line.seconds) == false)
             else { return nil }
             let linked = snapshot.plan.bills.first { $0.id == bill }
             return .record(kind, account: account, category: cleaned(category), bill: linked, historical: historical)
@@ -224,12 +234,14 @@ struct ImportReviewView: View {
             note("只增加一条来源，保留原账单的账户、分类和金额。")
         case .post(.refund):
             if originals.isEmpty {
-                note("请先导入或记录对应的现金账户消费。信用消费的退款需另行核对，不能记成收入。")
+                note("没有找到可退款的原消费。请核对退款账户、原消费时间和剩余可退金额。")
             } else {
                 entryPicker("原消费", originals)
                 if let selectedExpense {
                     if let other = conflictingReturn {
                         note("已有相近的同额\(other.kind.title)「\(other.title)」。请先核对，若误记成收入请先撤销，已记为退款可直接关联。")
+                    } else if snapshot.creditAccounts.contains(where: { $0.id == selectedExpense.draft.accountID }) {
+                        note("退回「\(selectedExpense.accountName)」，冲减原消费和同账户欠款。多退的部分留在原账户，不增加可用现金。")
                     } else {
                         note("退回「\(selectedExpense.accountName)」，冲减原消费日的支出，不计入收入。")
                     }
@@ -242,8 +254,8 @@ struct ImportReviewView: View {
                 accountPicker("还款账户")
                 Picker("信用账单", selection: $target) {
                     Text("请选择").tag("")
-                    ForEach(payables, id: \.1.id) { card, statement in
-                        Text("\(card.name) · \(statement.closesOn) · 应还 \(Yuan.format(statement.remainingFen))").tag(
+                    ForEach(payables, id: \.1.id) { card, statement, available in
+                        Text("\(card.name) · \(statement.closesOn) · 当时应还 \(Yuan.format(available))").tag(
                             statement.id)
                     }
                 }.accessibilityIdentifier("review.statement")

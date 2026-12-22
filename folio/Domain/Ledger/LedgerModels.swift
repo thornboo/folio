@@ -153,11 +153,14 @@ struct LedgerSnapshot: Sendable {
 
     var isEmpty: Bool { accounts.isEmpty && creditAccounts.isEmpty }
 
-    /// Available cash already excludes holds. Savings are still part of cash,
-    /// and both billed and unbilled principal are part of outstanding credit.
+    var cardCreditFen: Int64? {
+        try? creditAccounts.reduce(0) { try sumFen($0, $1.creditBalanceFen) }
+    }
+
+    /// Card credit is an asset, but is not cash available to pay another card.
     var netFundsFen: Int64? {
-        guard let cashFen, let creditDebtFen else { return nil }
-        let (net, overflow) = cashFen.subtractingReportingOverflow(creditDebtFen)
+        guard let cashFen, let creditDebtFen, let cardCreditFen else { return nil }
+        let (net, overflow) = cashFen.addingReportingOverflow(cardCreditFen - creditDebtFen)
         return overflow ? nil : net
     }
 

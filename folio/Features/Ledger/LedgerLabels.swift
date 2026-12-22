@@ -127,6 +127,7 @@ extension CreditError: LocalizedError {
         case .statementMismatch: "实际账单金额与选中项目不一致，请核对遗漏、退款或费用。"
         case .statementUnavailable, .staleSelection: "账单已发生变化，请重新打开核对。"
         case .invalidRepayment: "请输入大于零且不超过本期剩余应还的金额。"
+        case .invalidRefund: "请核对原消费和退款时间，退款金额不能超过剩余可退金额。"
         case .insufficientFunds: "还款账户的可用余额不足，请核对扣款账户和金额。"
         case .billedPurchase: "这笔消费已出账。请在对应账单中核对，符合条件时可先撤回出账。"
         case .statementInUse: "只能撤回从未记录还款的最新账单。"

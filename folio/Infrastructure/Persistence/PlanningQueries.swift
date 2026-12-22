@@ -62,7 +62,7 @@ extension PlanningQueries {
                 SELECT i.*, a.name AS card_name, d.name AS plan_name, d.reserve_mode, d.reserve_periods,
                        d.pay_from_id, p.pay_from_id AS card_payer, COALESCE(r.reserved_minor,0) AS reserved,
                        (p.account_id IS NOT NULL AND d.id IS d.origin_id AND d.id=i.installment_id) AS ordinary
-                FROM v_installment_balances i
+                FROM v_payable_installments i
                 JOIN debt_plans d ON d.id=i.plan_id
                 JOIN accounts a ON a.id=i.account_id
                 LEFT JOIN credit_profiles p ON p.account_id=i.account_id
@@ -84,7 +84,11 @@ extension PlanningQueries {
                 case "next_periods": policy = .nextPeriods(row["reserve_periods"])
                 default: throw PlanningError.inconsistentDebt
                 }
-                debts.append(.init(id: planID, policy: policy, installments: [], earmarkedFen: row["reserved"]))
+                // A refund releases only the effective reserve. Undo restores
+                // it without rewriting the original wish or its payment history.
+                let reserved: Int64 = row["reserved"]
+                let earmark = ordinary ? min(reserved, row["principal_minor"]) : reserved
+                debts.append(.init(id: planID, policy: policy, installments: [], earmarkedFen: earmark))
             }
             let principal: Int64 = row["principal_minor"]
             let interest: Int64 = row["interest_minor"]

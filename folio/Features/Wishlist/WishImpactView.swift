@@ -193,6 +193,9 @@ private struct WishComparison: View {
                         "「\(gap.name)」本期扣款差 \(Yuan.format(gap.amountFen))，其中新增 \(Yuan.format(impact.additionalPayerGapFen))。"
                     )
                 }
+                if trial.cardCreditUsedFen > 0 {
+                    LabeledContent("使用溢缴款", value: Yuan.format(trial.cardCreditUsedFen))
+                }
                 if let due = trial.dueOn {
                     LabeledContent("预计还款日", value: due).accessibilityIdentifier("impact.due")
                     if impact.futureUnreservedFen > 0 {

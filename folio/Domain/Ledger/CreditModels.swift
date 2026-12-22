@@ -10,8 +10,11 @@ struct CreditItem: Identifiable, Sendable {
     let businessDay: String
     let memo: String?
     let isOpening: Bool
-    let amountFen: Int64
-    let remainingFen: Int64
+    /// Billable now, or the amount confirmed when this item was issued.
+    var amountFen: Int64
+    var remainingFen: Int64
+    let paidFen: Int64
+    let refundedFen: Int64
 }
 
 struct CreditStatement: Identifiable, Sendable {
@@ -23,7 +26,9 @@ struct CreditStatement: Identifiable, Sendable {
     let items: [CreditItem]
     let hasPaymentHistory: Bool
 
-    var paidFen: Int64 { amountFen - remainingFen }
+    /// Only actual payments, net of their reversals. A return is not a payment.
+    let paidFen: Int64
+    let refundedFen: Int64
     var isPaid: Bool { remainingFen == 0 }
 
     func isOverdue(on day: String) -> Bool { !isPaid && dueOn < day }
@@ -51,6 +56,9 @@ struct CreditAccount: Identifiable, Sendable, AccountOpening {
     let unbilled: [CreditItem]
     let statements: [CreditStatement]
     var openingThrough: Int64?
+    /// Refunded value still held by this issuer, unavailable to other accounts.
+    var creditBalanceFen: Int64 = 0
+    var history = CreditHistory()
 
     var terms: CreditTerms {
         CreditTerms(limitFen: limitFen, statementDay: statementDay, paymentDay: paymentDay, payFromID: payFromID)
@@ -58,14 +66,102 @@ struct CreditAccount: Identifiable, Sendable, AccountOpening {
 
     var billedFen: Int64 { outstandingFen - unbilledFen }
     var availableFen: Int64? { limitFen.map { max(0, $0 - outstandingFen) } }
+    var purchaseCapacityFen: Int64? {
+        availableFen.map { min($0, Int64.max - creditBalanceFen) + creditBalanceFen }
+    }
     var overLimitFen: Int64 { max(0, outstandingFen - (limitFen ?? outstandingFen)) }
     var nextUnpaid: CreditStatement? {
         statements.filter { !$0.isPaid }.min { $0.dueOn < $1.dueOn }
     }
+
+    func billable(on day: String) throws -> [CreditItem] {
+        if let items = try history.items(on: day, through: nil, statement: nil) { return items }
+        return unbilled.filter { $0.businessDay <= day }
+    }
+
+    func payable(_ statement: CreditStatement, on day: String, through seconds: Int64) throws -> [CreditItem] {
+        try history.items(on: day, through: seconds, statement: statement.id) ?? statement.items
+    }
+
+    func payableFen(_ statement: CreditStatement, at date: Date) throws -> Int64 {
+        try payable(statement, on: BusinessDay.local(date), through: Int64(date.timeIntervalSince1970))
+            .total(\.remainingFen)
+    }
+
+    func allowsEarlierPayment(_ statement: CreditStatement) -> Bool {
+        guard statement.isPaid, !history.movements.isEmpty else { return false }
+        let items = try? payable(statement, on: statement.closesOn, through: .min)
+        return items?.contains { $0.remainingFen > 0 } == true
+    }
+
     var suggestedClosingDay: String? {
-        guard let first = unbilled.first else { return nil }
-        return CreditCycle.closingDay(
-            for: first.businessDay, statementDay: statementDay, after: statements.first?.closesOn)
+        let lastClose = statements.first?.closesOn
+        if let first = unbilled.first {
+            return CreditCycle.closingDay(for: first.businessDay, statementDay: statementDay, after: lastClose)
+        }
+        // A fully offset purchase needs no regular bill. Offer backfill only
+        // when there was still principal on a previous closing day.
+        guard let lastMovement = history.movements.map(\.day).max() else { return nil }
+        var checkedThrough = ""
+        for position in history.positions where position.statement == nil {
+            let purchaseDay = position.item.businessDay
+            guard purchaseDay > checkedThrough else { continue }
+            guard let close = CreditCycle.closingDay(for: purchaseDay, statementDay: statementDay, after: lastClose),
+                close < lastMovement
+            else { break }
+            if (try? billable(on: close).isEmpty) == false { return close }
+            checkedThrough = close
+        }
+        return nil
+    }
+}
+
+/// An export may contain the refund before the user has entered the earlier
+/// bill or payment. Reconstruct only those cutoffs affected by later activity.
+struct CreditHistory: Sendable {
+    struct Movement: Sendable {
+        let purchase: String
+        let day: String
+        let seconds: Int64
+        let amount: Int64
+        let isRefund: Bool
+    }
+    struct Position: Sendable {
+        let item: CreditItem
+        let statement: String?
+        let net: Int64
+    }
+    var movements: [Movement] = []
+    var positions: [Position] = []
+
+    /// At closing exclude later returns and payments. For a backdated payment
+    /// keep every existing payment allocated, so the same principal cannot be
+    /// paid twice. Only returns after the payment time can increase the cap.
+    func items(on day: String, through seconds: Int64?, statement: String?) throws -> [CreditItem]? {
+        var later = [String: Int64]()
+        for event in movements where seconds == nil || event.isRefund {
+            guard event.day > day || (event.day == day && event.seconds > (seconds ?? .max)) else { continue }
+            later[event.purchase] = try sumFen(later[event.purchase] ?? 0, event.amount)
+        }
+        guard !later.isEmpty else { return nil }
+        var surplus: Int64 = 0
+        var eligible: [(Position, Int64)] = []
+        for position in positions where position.item.businessDay <= day {
+            let (net, overflow) = position.net.addingReportingOverflow(later[position.item.id] ?? 0)
+            guard !overflow, net != .min else { throw LedgerError.inconsistentData }
+            if net < 0 { surplus = try sumFen(surplus, -net) }
+            if net > 0 { eligible.append((position, net)) }
+        }
+        return eligible.compactMap { position, net in
+            // Same immutable purchase order as v_payable_installments.
+            let offset = min(surplus, net)
+            surplus -= offset
+            guard net > offset, position.statement == statement else { return nil }
+            var item = position.item
+            item.remainingFen = net - offset
+            if statement == nil { item.amountFen = item.remainingFen }
+            return item
+        }
     }
 }
 
@@ -73,7 +169,7 @@ enum CreditError: Error, Equatable {
     case invalidSchedule, invalidLimit, overLimit, invalidPayer
     case invalidStatementDates, alreadyClosed, noPurchases, statementMismatch
     case statementUnavailable, invalidRepayment, insufficientFunds, billedPurchase
-    case statementInUse, staleSelection
+    case statementInUse, staleSelection, invalidRefund
 }
 
 extension Collection where Element == CreditItem {

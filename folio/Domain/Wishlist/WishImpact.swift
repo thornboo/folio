@@ -51,7 +51,7 @@ struct WishImpact: Sendable {
             amountFen: price, credit: card, applyingWishFen: wish.reservedFen, cashAccountID: account,
             countsAsLiving: countsAsLiving)
         self.priceFen = price
-        appliedFen = min(price, wish.reservedFen)
+        appliedFen = min(result.paymentFen, wish.reservedFen)
         releasedFen = wish.reservedFen - appliedFen
         trial = result
         before = try CashForecast(plan: plan)
@@ -63,7 +63,7 @@ struct WishImpact: Sendable {
             additionalPayerGapFen = 0
         }
         if let day = result.dueOn, !plan.window.includes(day), !plan.settings.reserveFutureCredit {
-            futureUnreservedFen = price - appliedFen
+            futureUnreservedFen = result.paymentFen - appliedFen
         } else {
             futureUnreservedFen = 0
         }

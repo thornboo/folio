@@ -157,6 +157,7 @@
 		63B5176804734CD5181A98D7 /* 03-wechat.xlsx in Resources */ = {isa = PBXBuildFile; fileRef = A1E708F402A9516780C3B7CB /* 03-wechat.xlsx */; };
 		63E35773F88BE45F59875F5F /* WishPurchaseTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20222DB71E882B41966E1ECA /* WishPurchaseTests.swift */; };
 		63ED294D1B87DCA1B97C61E0 /* AgentDigest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F9780D39DC0416D803A8E16 /* AgentDigest.swift */; };
+		642605082C64C92CD67D8CAE /* CreditRefunds.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDBBC8316E767C0C8EBA41D9 /* CreditRefunds.swift */; };
 		64C9448654BD303C7270F1C4 /* LedgerSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B673F8ED6DE8CAC954A9DBC /* LedgerSession.swift */; };
 		65464FFDBB798600EABF1CA8 /* ImportCenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D0DBB6FBD8FE060150BCB41 /* ImportCenter.swift */; };
 		656367D46D1FE44B3B7C7F16 /* ClassificationRulesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 76B200E80A850AA985F66871 /* ClassificationRulesView.swift */; };
@@ -348,6 +349,7 @@
 		DB3DB99956D9890DDB58D5B8 /* ShortcutSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = B312A9311B20D676B3DC8E36 /* ShortcutSession.swift */; };
 		DB835F1D6187F1215CEB5413 /* ShareFolder.swift in Sources */ = {isa = PBXBuildFile; fileRef = F82291B5E9DF2B1C32CF7DE7 /* ShareFolder.swift */; };
 		DB934C49A66700AA6D91FB88 /* PaymentNoticeShortcutTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C9D3F6C9DF6E57CD21A3631A /* PaymentNoticeShortcutTests.swift */; };
+		DC39D99D69B1BC74C05E1620 /* 010_credit_refunds.sql in Resources */ = {isa = PBXBuildFile; fileRef = F772573A3A5AFFC105D293CD /* 010_credit_refunds.sql */; };
 		DCD34914AEEE58CB37C8CEB7 /* 005_wishlist.sql in Resources */ = {isa = PBXBuildFile; fileRef = DF647FD73A6161AA9AF32131 /* 005_wishlist.sql */; };
 		DCE32F6E17A99C9908B92474 /* AccountEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = D59E57973B94D1FE7C4C923C /* AccountEditor.swift */; };
 		DDEC7368D73F8F9F637AFC95 /* ImportPreviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 825EC76A4ACFD5A71A4E585B /* ImportPreviewView.swift */; };
@@ -805,6 +807,7 @@
 		DCF1E91DD85859D793F9409E /* 04-unionpay.csv */ = {isa = PBXFileReference; path = "04-unionpay.csv"; sourceTree = "<group>"; };
 		DD19BF9586110B3DDDFCF14A /* InboxStatement.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InboxStatement.swift; sourceTree = "<group>"; };
 		DD3703976B0F5B3B6D6C5F95 /* PlanningModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlanningModels.swift; sourceTree = "<group>"; };
+		DDBBC8316E767C0C8EBA41D9 /* CreditRefunds.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CreditRefunds.swift; sourceTree = "<group>"; };
 		DE16C4442FA2C3B724D17F47 /* imports.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = imports.md; sourceTree = "<group>"; };
 		DF647FD73A6161AA9AF32131 /* 005_wishlist.sql */ = {isa = PBXFileReference; path = 005_wishlist.sql; sourceTree = "<group>"; };
 		DFCCB73B5B7DE36780992FA9 /* HistoryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryView.swift; sourceTree = "<group>"; };
@@ -838,6 +841,7 @@
 		F5B7C1A8823A9C55D3B1B71C /* IMAPClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IMAPClient.swift; sourceTree = "<group>"; };
 		F74C6F0E006218BEF0B85A30 /* AgentReadToolsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentReadToolsTests.swift; sourceTree = "<group>"; };
 		F75F5E31456B6466D4344EE8 /* PaymentNoticeInbox.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaymentNoticeInbox.swift; sourceTree = "<group>"; };
+		F772573A3A5AFFC105D293CD /* 010_credit_refunds.sql */ = {isa = PBXFileReference; path = 010_credit_refunds.sql; sourceTree = "<group>"; };
 		F82291B5E9DF2B1C32CF7DE7 /* ShareFolder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareFolder.swift; sourceTree = "<group>"; };
 		F8CFF1442F12909BC7F72734 /* WishlistUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WishlistUITests.swift; sourceTree = "<group>"; };
 		F962374E47CC8FBBA23AD386 /* StatementDocument.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatementDocument.swift; sourceTree = "<group>"; };
@@ -1158,6 +1162,7 @@
 				FF37EE7FB6B580D537CAACE7 /* CategoryChoices.swift */,
 				5164DDA93C05D5256AC16286 /* CreditAccounts.swift */,
 				67AAF0A7D0CEDEB9E726DA31 /* CreditQueries.swift */,
+				DDBBC8316E767C0C8EBA41D9 /* CreditRefunds.swift */,
 				43C35E5FD414B215642F2BA5 /* CreditRepayments.swift */,
 				5B1F6BFBB70A62B9D97B21B5 /* CreditStatements.swift */,
 				0DE7D7A8FC8BA5ACC370F0DC /* ImportCommands.swift */,
@@ -1595,6 +1600,7 @@
 				5C0829DBA41CD06ABEA89080 /* 007_agent_receipts.sql */,
 				1D4BDBE0592B496B0D10226A /* 008_agent_rules.sql */,
 				AB4F5F09A702843C37C9AF3E /* 009_opening_time.sql */,
+				F772573A3A5AFFC105D293CD /* 010_credit_refunds.sql */,
 			);
 			path = Migrations;
 			sourceTree = "<group>";
@@ -1800,6 +1806,7 @@
 				A6596A0E09EF0DD15A0E503D /* 008_agent_rules.sql in Resources */,
 				D337A8C4D1AC5AF83EB8E15C /* 009_opening_time.sql in Resources */,
 				E6A7864384B220BE9FAA2C12 /* 01-alipay.csv in Resources */,
+				DC39D99D69B1BC74C05E1620 /* 010_credit_refunds.sql in Resources */,
 				12D3AA26B6EDB3BC51849F2E /* 02-bank.csv in Resources */,
 				63B5176804734CD5181A98D7 /* 03-wechat.xlsx in Resources */,
 				0D4CB4EBD6DA4CA064D9A3B5 /* 04-unionpay.csv in Resources */,
@@ -1925,6 +1932,7 @@
 				2B97DD9F0CB2611B7F8563FE /* CreditCycle.swift in Sources */,
 				968994C8C9704D43DDF3840F /* CreditModels.swift in Sources */,
 				AC0C936E46D0B1A2E11375A0 /* CreditQueries.swift in Sources */,
+				642605082C64C92CD67D8CAE /* CreditRefunds.swift in Sources */,
 				E79FB2E374C04C6BA7F23ACE /* CreditRepayments.swift in Sources */,
 				A96BB38FB53C714C9CAD5613 /* CreditStatementView.swift in Sources */,
 				89B3F0C7A63933FF960FE14A /* CreditStatements.swift in Sources */,

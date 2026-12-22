@@ -296,6 +296,8 @@ struct EntryDetail: View {
 
     @State private var confirming = false
     @State private var unlinking = false
+    @State private var refunding: LedgerEntry?
+    @State private var refundSaved = false
     private struct RuleRecord: Identifiable {
         let id: String
     }
@@ -306,6 +308,11 @@ struct EntryDetail: View {
 
     private var canFullEdit: Bool { entry.canFullEdit(sources: sources) }
     private var canEditAny: Bool { canFullEdit || entry.canEditCategory }
+    private var canRefund: Bool {
+        !hidden && entry.kind == .expense && !entry.isReversed && !entry.historical
+            && entry.refundedFen < entry.amountFen && entry.occurredAt <= Date()
+            && snapshot.creditAccounts.contains { $0.id == entry.draft.accountID && $0.kind.isCredit }
+    }
 
     private var accountLabel: String {
         switch entry.kind {
@@ -469,6 +476,17 @@ struct EntryDetail: View {
                         }
                     }
 
+                    if canRefund {
+                        Button {
+                            refunding = entry
+                        } label: {
+                            Label("登记原路退款", systemImage: "arrow.uturn.left.circle")
+                        }
+                        .buttonStyle(FolioPrimaryActionStyle(fullWidth: true))
+                        .disabled(session.saving)
+                        .accessibilityIdentifier("detail.refund")
+                    }
+
                     if entry.refundedFen > 0 {
                         Text("这笔支出已有关联退款，如需撤销原消费请先撤销退款。")
                             .font(.footnote).foregroundStyle(.secondary)
@@ -511,6 +529,11 @@ struct EntryDetail: View {
             .folioCanvasBackground()
             .navigationTitle("账单详情")
             .navigationBarTitleDisplayMode(.inline)
+            .sheet(item: $refunding, onDismiss: { if refundSaved { dismiss() } }) { purchase in
+                AmountVisibilityGate {
+                    CreditRefundForm(purchase: purchase) { refundSaved = true }
+                }
+            }
             .sheet(item: $ruleRecord) { record in
                 AmountVisibilityGate {
                     AgentActionSheet(
@@ -580,6 +603,50 @@ struct EntryDetail: View {
             } catch {
                 issue = messageForLedgerError(error)
             }
+        }
+    }
+}
+
+private struct CreditRefundForm: View {
+    @Environment(LedgerSession.self) private var session
+    let purchase: LedgerEntry
+    let didSave: () -> Void
+    @State private var value = ""
+    @State private var date = Date()
+    @State private var request = UUID()
+
+    private var remaining: Int64 { purchase.amountFen - purchase.refundedFen }
+    private var amount: Int64 { Yuan.parse(value) ?? 0 }
+
+    var body: some View {
+        let valid = amount > 0 && amount <= remaining && date >= purchase.occurredAt && date <= Date()
+        LedgerForm(title: "登记原路退款", canSave: valid, saveTitle: "登记退款") {
+            Section {
+                LabeledContent("退回原账户", value: purchase.accountName)
+                PlanValueLine("剩余可退", amount: Yuan.format(remaining), emphasis: true)
+                AmountInput(text: $value, id: "refund.amount").privacySensitive()
+                Button("填入全部可退金额") { value = Yuan.input(remaining) }
+                    .accessibilityIdentifier("refund.full")
+            } footer: {
+                if amount > remaining {
+                    Text("退款不能超过剩余可退金额。").foregroundStyle(FolioTheme.danger)
+                } else if Yuan.parse(value) == 0 {
+                    Text("退款金额需大于零。").foregroundStyle(FolioTheme.danger)
+                }
+            }
+            Section {
+                DatePicker("退款时间", selection: $date, in: purchase.occurredAt...max(purchase.occurredAt, Date()))
+                    .accessibilityIdentifier("refund.date")
+            } footer: {
+                Text("实际到账后再登记。退款冲减原消费日的支出和原账户欠款，超出欠款的部分留在原账户，不增加可用现金。")
+            }
+        } save: { store in
+            guard case .ready(let latest) = session.state,
+                let current = latest.entries.first(where: { $0.id == purchase.id }),
+                !current.isReversed, current.refundedFen == purchase.refundedFen
+            else { throw CreditError.staleSelection }
+            try await store.refund(expenseID: purchase.id, amountFen: amount, requestID: request, date: date)
+            didSave()
         }
     }
 }

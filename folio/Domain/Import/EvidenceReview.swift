@@ -19,7 +19,8 @@ extension ImportEvidence {
             return false
         }
         switch line.kind {
-        case .refund: guard entry.kind == .refund else { return false }
+        case .refund:
+            guard entry.kind == .refund, accountID == nil || accountID == entry.draft.accountID else { return false }
         case .repayment: guard entry.kind == .repayment else { return false }
         default: break
         }
@@ -33,6 +34,7 @@ extension ImportEvidence {
 
     func canRefund(_ entry: LedgerEntry) -> Bool {
         !hasActiveEntry && acceptedVersionFen == nil && line.kind == .refund && line.direction != .outgoing
+            && (accountID == nil || accountID == entry.draft.accountID)
             && !entry.isReversed && entry.kind == .expense && entry.businessDay <= line.day
             && (line.dateOnly || entry.occurredAt <= line.date)
             && entry.amountFen - entry.refundedFen >= line.amountFen

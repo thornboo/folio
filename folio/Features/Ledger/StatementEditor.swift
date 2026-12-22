@@ -24,10 +24,10 @@ struct StatementEditor: View {
 
     private var eligible: [CreditItem] {
         let date = BusinessDay.local(closesOn)
-        return card.unbilled.filter { $0.businessDay <= date }
+        return (try? card.billable(on: date)) ?? []
     }
     private var selected: [CreditItem] { eligible.filter { !excluded.contains($0.id) } }
-    private var total: Int64 { selected.reduce(0) { $0 + $1.amountFen } }
+    private var total: Int64 { (try? selected.total(\.amountFen)) ?? 0 }
     private var matched: Bool { reported.isEmpty || Yuan.parse(reported) == total }
     private var validDate: Bool { BusinessDay.local(closesOn) > (card.statements.first?.closesOn ?? "") }
 
@@ -137,10 +137,12 @@ struct RepaymentEditor: View {
 
     private var payer: LedgerAccount? { accounts.first { $0.id == source } }
     private var amount: Int64 { Yuan.parse(value) ?? 0 }
+    private var payable: Int64 { (try? card.payableFen(bill, at: date)) ?? 0 }
     private var valid: Bool {
         guard let payer else { return false }
-        return amount > 0 && amount <= bill.remainingFen && amount <= payer.availableToPayFen
-            && BusinessDay.local(date) >= bill.closesOn && !payer.includesInOpening(date) && !card.includesInOpening(date)
+        return amount > 0 && amount <= payable && amount <= payer.availableToPayFen
+            && BusinessDay.local(date) >= bill.closesOn && !payer.includesInOpening(date)
+            && !card.includesInOpening(date)
     }
 
     var body: some View {
@@ -149,16 +151,23 @@ struct RepaymentEditor: View {
                 LabeledContent("信用账户", value: card.name)
                 LabeledContent("出账日期", value: bill.closesOn)
                 LabeledContent("还款日", value: bill.dueOn)
-                PlanValueLine("剩余应还", amount: Yuan.format(bill.remainingFen), emphasis: true)
+                PlanValueLine("剩余应还", amount: Yuan.format(payable), emphasis: true)
+                if payable != bill.remainingFen {
+                    Text("已按所选还款时间核对，之后到账的退款会另行抵扣。")
+                        .font(FolioFont.caption).foregroundStyle(FolioTheme.secondaryText)
+                } else if payable == 0 {
+                    Text("请选择实际还款时间，核对退款到账前已还的金额。")
+                        .font(FolioFont.caption).foregroundStyle(FolioTheme.secondaryText)
+                }
                 AmountInput(text: $value, id: "payment.amount").privacySensitive()
-                Button("填入全部应还") { value = Yuan.input(bill.remainingFen) }
+                Button("填入全部应还") { value = Yuan.input(payable) }
                     .font(FolioFont.headline).foregroundStyle(FolioTheme.accent)
                     .accessibilityIdentifier("payment.full")
             } footer: {
-                if amount > bill.remainingFen {
+                if amount > payable {
                     Text("金额超过本期剩余应还。").foregroundStyle(FolioTheme.danger)
                 } else if valid {
-                    Text("登记后本期剩余应还 \(Yuan.format(bill.remainingFen - amount))")
+                    Text("按所选时间，还款后剩余应还 \(Yuan.format(payable - amount))")
                         .font(FolioFont.detail).monospacedDigit().privacySensitive()
                         .foregroundStyle(FolioTheme.text)
                         .accessibilityIdentifier("payment.preview")

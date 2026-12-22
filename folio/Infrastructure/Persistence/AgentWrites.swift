@@ -44,6 +44,11 @@ extension LedgerStore {
             }
         case .link, .refund:
             guard let event = change.event else { throw AgentFailure.invalidRequest }
+            // Credit returns require a user's explicit review of the original
+            // account. A cash-refund proposal must not gain this capability.
+            if change.kind == .refund, try cashAccounts(db, matching: entry.draft.accountID).isEmpty {
+                throw AgentFailure.stale
+            }
             let resolution: ImportResolution = change.kind == .link ? .match(entry.id) : .refund(expense: entry.id)
             guard let target = try resolveImport(db, event: event, as: resolution, decision: command) else {
                 throw AgentFailure.stale

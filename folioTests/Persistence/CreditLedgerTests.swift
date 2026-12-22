@@ -20,6 +20,103 @@ struct CreditLedgerTests {
     }
 
     @Test(arguments: [AccountKind.creditCard, .payLater])
+    func creditReturnsFollowThePurchaseThroughBillingAndRepayment(_ kind: AccountKind) async throws {
+        try await withLedger { store, url in
+            let bank = try await store.addAccount(name: "还款卡", kind: .bank, openingFen: 50_000, date: day(1))
+            let card = try await store.addCreditAccount(
+                name: "信用支付", kind: kind, limitFen: 10_000, statementDay: 10, paymentDay: 20,
+                payFromID: bank, date: day(1))
+            let purchase = try await store.record(
+                .init(kind: .expense, amountFen: 10_000, accountID: card), date: day(8))
+            let request = UUID()
+            let early = try await store.refund(expenseID: purchase, amountFen: 2_000, requestID: request, date: day(9))
+            let replay = try await store.refund(expenseID: purchase, amountFen: 2_000, requestID: request, date: day(9))
+            #expect(early == replay)
+            let unbilled = try await store.snapshot(on: day(8))
+            #expect(unbilled.creditAccounts.first?.unbilledFen == 8_000 && unbilled.todayExpenseFen == 8_000)
+            #expect(unbilled.cashFen == 50_000 && unbilled.plan.projection?.discretionaryFen == 42_000)
+            let bill = try await store.closeStatement(
+                accountID: card, closesOn: day(10), dueOn: day(20), reportedFen: 8_000)
+            let later = try await store.refund(expenseID: purchase, amountFen: 3_000, date: day(11))
+            let billed = try await store.snapshot(on: day(8))
+            let due = try #require(billed.creditAccounts.first?.statements.first)
+            #expect(due.amountFen == 8_000 && due.paidFen == 0 && due.remainingFen == 5_000)
+            #expect(billed.creditDebtFen == 5_000 && billed.plan.projection?.discretionaryFen == 45_000)
+            await #expect(throws: CreditError.invalidRepayment) {
+                try await store.repay(statementID: bill, from: bank, amountFen: 5_001, date: day(12))
+            }
+            try await store.repay(statementID: bill, from: bank, amountFen: 5_000, date: day(12))
+            let final = try await store.refund(expenseID: purchase, amountFen: 5_000, date: day(13))
+            await #expect(throws: CreditError.invalidRefund) {
+                try await store.refund(expenseID: purchase, amountFen: 1, date: day(14))
+            }
+            let returned = try await store.snapshot(on: day(8))
+            #expect(returned.creditDebtFen == 0 && returned.cardCreditFen == 5_000)
+            #expect(returned.netFundsFen == 50_000 && returned.cashFen == 45_000 && returned.todayExpenseFen == 0)
+            #expect(returned.creditAccounts.first?.statements.first?.paidFen == 5_000)
+            #expect(returned.plan.projection?.discretionaryFen == 45_000 && returned.nextCreditPayment == nil)
+            #expect(try BackupValidation.inspect(url) == LedgerStore.migrations.count)
+            try await store.close()
+            let reopened = try await LedgerStore.open(at: url)
+            let upcoming = try await reopened.snapshot(on: day(27))
+            let trial = try upcoming.plan.simulate(amountFen: 6_000, credit: upcoming.creditAccounts.first)
+            let forecast = try CashForecast(plan: upcoming.plan, trial: trial)
+            #expect(forecast.days.last?.dueFen == 1_000 && forecast.finalCashFen == 44_000)
+            try await reopened.record(.init(kind: .expense, amountFen: 6_000, accountID: card), date: day(14))
+            let used = try await reopened.snapshot(on: day(14))
+            #expect(used.creditDebtFen == 1_000 && used.cardCreditFen == 0 && used.todayExpenseFen == 6_000)
+            #expect(used.plan.projection?.discretionaryFen == 44_000 && trial.projection.discretionaryFen == 44_000)
+            try await reopened.reverse(transactionID: final)
+            try await reopened.reverse(transactionID: early)
+            let restored = try await reopened.snapshot(on: day(8))
+            #expect(restored.todayExpenseFen == 7_000 && restored.creditDebtFen == 8_000)
+            #expect(restored.netFundsFen == 37_000 && restored.plan.projection?.discretionaryFen == 37_000)
+            try await reopened.reverse(transactionID: later)
+            let original = try await reopened.snapshot(on: day(8))
+            #expect(original.todayExpenseFen == 10_000 && original.creditDebtFen == 11_000)
+            #expect(original.creditAccounts.first?.statements.first?.remainingFen == 5_000)
+            #expect(original.cashFen == 45_000 && original.netFundsFen == 34_000)
+            try await reopened.close()
+        }
+    }
+
+    @Test func aLaterRefundDoesNotEraseAnEarlierBillOrPayment() async throws {
+        try await withLedger { store, _ in
+            let bank = try await store.addAccount(name: "银行卡", kind: .bank, openingFen: 50_000, date: day(1))
+            let card = try await store.addCreditAccount(
+                name: "信用卡", kind: .creditCard, statementDay: 10, paymentDay: 20, date: day(1))
+            let expense = try await store.record(
+                .init(kind: .expense, amountFen: 10_000, accountID: card), date: day(8))
+            let beforeClose = try await store.refund(expenseID: expense, amountFen: 10_000, date: day(9))
+            let noBill = try await store.snapshot(on: day(9))
+            #expect(noBill.creditAccounts.first?.suggestedClosingDay == nil && noBill.nextCreditPayment == nil)
+            try await store.reverse(transactionID: beforeClose)
+            let refund = try await store.refund(expenseID: expense, amountFen: 10_000, date: day(14))
+            let missingBill = try await store.snapshot(on: day(14))
+            #expect(missingBill.creditAccounts.first?.suggestedClosingDay == "2025-01-10")
+            let bill = try await store.closeStatement(
+                accountID: card, closesOn: day(10), dueOn: day(20), reportedFen: 10_000)
+            await #expect(throws: CreditError.invalidRepayment) {
+                try await store.repay(statementID: bill, from: bank, amountFen: 1, date: day(15))
+            }
+            let payment = try await store.repay(statementID: bill, from: bank, amountFen: 6_000, date: day(12))
+            await #expect(throws: CreditError.invalidRepayment) {
+                try await store.repay(statementID: bill, from: bank, amountFen: 4_001, date: day(11))
+            }
+            let settled = try await store.snapshot(on: day(8))
+            #expect(settled.cashFen == 44_000 && settled.creditDebtFen == 0 && settled.cardCreditFen == 6_000)
+            #expect(settled.netFundsFen == 50_000 && settled.plan.projection?.discretionaryFen == 44_000)
+            try await store.reverse(transactionID: refund)
+            let open = try await store.snapshot(on: day(8))
+            #expect(open.creditDebtFen == 4_000 && open.cardCreditFen == 0 && open.todayExpenseFen == 10_000)
+            try await store.reverse(transactionID: payment)
+            let undo = try await store.snapshot(on: day(8))
+            #expect(undo.cashFen == 50_000 && undo.creditDebtFen == 10_000 && undo.netFundsFen == 40_000)
+            try await store.close()
+        }
+    }
+
+    @Test(arguments: [AccountKind.creditCard, .payLater])
     func billingAndRepaymentDoNotCountPurchasesTwice(_ kind: AccountKind) async throws {
         try await withLedger { store, url in
             let purchaseDay = try day(8)

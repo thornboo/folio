@@ -88,7 +88,7 @@ extension LedgerCommand {
             try Int64.fetchOne(
                 db,
                 sql: """
-                    SELECT principal_minor FROM v_installment_balances
+                    SELECT principal_minor FROM v_payable_installments
                     WHERE installment_id=? AND plan_id=? AND direction='out'
                     """, arguments: [purchase, purchase]) ?? 0
         let converted = min(wish.reservedFen, principal)

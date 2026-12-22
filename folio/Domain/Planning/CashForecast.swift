@@ -100,7 +100,7 @@ struct CashForecast: Sendable {
             items.append(
                 Item(
                     id: "trial", kind: .purchase, name: trial.creditName ?? "本次购买",
-                    dueOn: day, amountFen: trial.amountFen, estimated: true))
+                    dueOn: day, amountFen: trial.paymentFen, estimated: true))
         }
         return items
     }

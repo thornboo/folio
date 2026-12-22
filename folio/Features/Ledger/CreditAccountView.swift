@@ -22,7 +22,7 @@ struct CreditAccountView: View {
                         item: item, hidden: hidden,
                         entry: snapshot.entries.first { $0.id == item.id }, present: present)
                 }
-                CreditGroup(title: "已还清账单", items: settled, unit: "期") { statement($0) }
+                CreditGroup(title: "已结清账单", items: settled, unit: "期") { statement($0) }
                 accountInfo
             }
             .frame(maxWidth: FolioLayout.maxContentWidth)
@@ -50,9 +50,15 @@ struct CreditAccountView: View {
                 leftID: "credit.total.left",
                 rightTitle: "已出账待还", rightValue: hidden ? "••••••" : Yuan.format(card.billedFen),
                 rightID: "credit.total.right")
+            if !hidden && card.creditBalanceFen > 0 {
+                PlanValueLine("溢缴款", amount: Yuan.format(card.creditBalanceFen))
+                Text("仅抵扣本账户消费，不计入可用现金。")
+                    .font(FolioFont.caption).foregroundStyle(FolioTheme.secondaryText)
+            }
             if !hidden, let limit = card.limitFen, let available = card.availableFen {
                 creditLimit(limit, available: available)
             }
+            let closingDay = card.suggestedClosingDay
             let layout =
                 typeSize >= .xxLarge
                 ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: FolioLayout.rowGap))
@@ -70,18 +76,18 @@ struct CreditAccountView: View {
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("credit.purchase")
 
-                if !card.unbilled.isEmpty {
-                    Button("核对出账") { present(.close(card.id)) }
+                if closingDay != nil {
+                    Button(card.unbilled.isEmpty ? "补录退款前的账单" : "核对出账") { present(.close(card.id)) }
                         .buttonStyle(FolioPrimaryActionStyle(fullWidth: true))
                         .disabled(alreadyClosed)
                         .accessibilityIdentifier("credit.close")
                 }
             }
-            if !card.unbilled.isEmpty {
+            if let day = closingDay, !card.unbilled.isEmpty {
                 if alreadyClosed {
                     Text("今天已出账，剩下的消费可在下一期核对。")
                         .font(FolioFont.caption).foregroundStyle(FolioTheme.secondaryText)
-                } else if !hidden, let day = card.suggestedClosingDay {
+                } else if !hidden {
                     Text(day > today ? "预计 \(day) 出账，以平台实际账单为准。" : "预计出账日 \(day)，可核对平台账单。")
                         .font(FolioFont.caption).foregroundStyle(FolioTheme.secondaryText)
                 }
@@ -187,7 +193,8 @@ struct StatementStatus: View {
     var body: some View {
         let overdue = bill.isOverdue(on: BusinessDay.local(Date()))
         let color = bill.isPaid ? FolioTheme.positive : (overdue ? FolioTheme.warning : FolioTheme.secondaryText)
-        Text(bill.isPaid ? "已还清" : overdue ? "已逾期" : bill.paidFen > 0 ? "部分已还" : "待还款")
+        let settled = bill.paidFen < bill.amountFen ? "已结清" : "已还清"
+        Text(bill.isPaid ? settled : overdue ? "已逾期" : bill.paidFen > 0 ? "部分已还" : "待还款")
             .font(FolioFont.caption.weight(.medium))
             .foregroundStyle(color)
     }
