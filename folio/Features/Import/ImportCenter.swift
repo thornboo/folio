@@ -404,6 +404,11 @@ struct ImportCenter: View {
                 Text(hidden ? "显示金额后可导入和核对账单。" : "支持 CSV、TSV 和 XLSX 文件。")
                     .font(FolioFont.caption)
                     .foregroundStyle(FolioTheme.secondaryText)
+                NavigationLink(value: LedgerDestination.ledgerMigration) {
+                    Label("从 iCost 或鲨鱼记账迁移", systemImage: "square.and.arrow.down")
+                }
+                .disabled(hidden)
+                .accessibilityIdentifier("imports.ledgerMigration")
                 Button(action: choose) {
                     HStack(spacing: 8) {
                         if reading != nil {

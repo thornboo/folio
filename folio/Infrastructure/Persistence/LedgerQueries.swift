@@ -19,6 +19,7 @@ extension LedgerStore {
             try sumFen($0, $1.expenseFen)
         }
         let imports = try ImportQueries.inbox(db)
+        try LegacyQueries.attachOrigins(db, to: &entries)
         let merchants = try MerchantQueries.apply(db, entries: &entries, imports: imports)
         try BatchCorrectionQueries.apply(db, entries: &entries)
         let savings = try SavingsQueries.book(
@@ -32,6 +33,8 @@ extension LedgerStore {
             savings: savings,
             plan: plan,
             expenseCategories: try ManualJournal.expenseCategories(db),
+            incomeCategories: try ManualJournal.categories(db, kind: .income),
+            legacyBatches: try LegacyQueries.batches(db),
             balanceChecks: try BalanceQueries.checks(db), fundItems: try FundQueries.items(db),
             financingPlans: try FinancingQueries.plans(db),
             plannedIncomes: try PlanningQueries.incomes(db, before: horizon.endExclusive, entries: entries),
@@ -71,15 +74,19 @@ enum ManualJournal {
     private static let categoryPath = "coalesce(parent.name || ' / ', '') || c.name"
 
     static func expenseCategories(_ db: Database) throws -> [LedgerCategory] {
+        try categories(db, kind: .expense)
+    }
+
+    static func categories(_ db: Database, kind: EntryKind) throws -> [LedgerCategory] {
         try Row.fetchAll(
             db,
             sql: """
                 SELECT c.id, \(categoryPath) AS path FROM categories c
                 LEFT JOIN categories parent ON parent.id=c.parent_id
-                WHERE c.kind='expense' AND c.archived_at IS NULL
-                    AND (c.parent_id IS NULL OR (parent.kind='expense' AND parent.archived_at IS NULL))
+                WHERE c.kind=? AND c.archived_at IS NULL
+                    AND (c.parent_id IS NULL OR (parent.kind=c.kind AND parent.archived_at IS NULL))
                 ORDER BY path, c.id
-                """
+                """, arguments: [kind.rawValue]
         ).map { LedgerCategory(id: $0["id"], path: $0["path"]) }
     }
 

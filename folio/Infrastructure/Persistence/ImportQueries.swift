@@ -23,10 +23,12 @@ enum ImportQueries {
         let sources = try Row.fetchAll(
             db, sql: "SELECT DISTINCT account_id,merchant FROM agent_rule_versions WHERE provider=? AND scope=?",
             arguments: [document.source.rawValue, document.scope])
+        var entries = try ManualJournal.entries(db)
+        try LegacyQueries.attachOrigins(db, to: &entries)
         return ImportPlanner(
             document: document,
             accounts: try ImportAccount.choices(LedgerStore.cashAccounts(db), CreditQueries.accounts(db)),
-            entries: try ManualJournal.entries(db),
+            entries: entries,
             bills: try PlanningQueries.outstandingBills(db, before: window.endExclusive),
             evidence: try evidence(db, includeUndone: true),
             ruleSources: Set(

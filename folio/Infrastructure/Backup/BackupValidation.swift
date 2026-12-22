@@ -50,6 +50,7 @@ enum BackupValidation {
                 try MerchantQueries.validate(db)
             }
             if version >= 18 { try BatchCorrectionQueries.validate(db) }
+            if version >= 20 { try LegacyQueries.validate(db) }
             return version
         }
     }

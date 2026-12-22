@@ -450,6 +450,30 @@ struct EntryDetail: View {
                             entry: entry, snapshot: snapshot, hidden: hidden, onOpenSavings: onOpenSavings)
                     }
 
+                    if !hidden && !entry.legacyOrigins.isEmpty {
+                        FolioCard {
+                            VStack(alignment: .leading, spacing: 12) {
+                                Text("历史账本来源").font(FolioFont.headline)
+                                ForEach(entry.legacyOrigins, id: \.batchID) { origin in
+                                    VStack(alignment: .leading, spacing: 5) {
+                                        let action = origin.created ? "迁移新增" : "关联已有流水"
+                                        Text("\(origin.provider.title) · 第 \(origin.sourceRow) 行 · \(action)")
+                                        let labels = [origin.book, origin.account, origin.category, origin.project]
+                                            .compactMap { $0 }
+                                        if !labels.isEmpty { Text(labels.joined(separator: " · ")) }
+                                        if let merchant = origin.merchant { Text(merchant) }
+                                        if let memo = origin.memo, memo != origin.merchant { Text(memo) }
+                                        if !origin.tags.isEmpty {
+                                            Text(origin.tags.map { "#" + $0 }.joined(separator: " "))
+                                        }
+                                    }
+                                    .font(FolioFont.caption)
+                                    .foregroundStyle(FolioTheme.secondaryText)
+                                }
+                            }
+                        }
+                    }
+
                     if !sources.isEmpty {
                         FolioCard {
                             VStack(alignment: .leading, spacing: 12) {

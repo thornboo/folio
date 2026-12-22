@@ -337,6 +337,12 @@ private struct Matcher {
             for entry in byAmount[adjacent] ?? [] {
                 if abs(entry.occurredAt.timeIntervalSince(line.date)) <= 120 {
                     candidates.append(entry)
+                } else if source == .bank, entry.kind == line.kind.ordinary, entry.draft.accountID == accountID,
+                    entry.legacyOrigins.contains(where: {
+                        LegacyMatches.sameMerchant($0.merchant ?? $0.memo, bank: line.merchant)
+                    })
+                {
+                    return .review(.candidate)
                 } else if entry.draft.accountID == accountID, entry.kind == line.kind.ordinary,
                     let linked = links[entry.id], !linked.contains(where: { $0.source == source }),
                     linked.contains(where: { bankProof(line, other: $0) != nil })

@@ -121,6 +121,7 @@ struct LedgerEntry: Identifiable, Sendable {
     var canonicalMerchant: String?
     var createdFromStatement = false
     var hasSourceHistory = false
+    var legacyOrigins: [LegacyOrigin] = []
     var canLinkIncome: Bool {
         kind == .income && !isReversed && !historical && linkedIncome == nil && !isExpenseRecovery
     }
@@ -158,8 +159,8 @@ struct LedgerEntry: Identifiable, Sendable {
         !isReversed && splitID == nil && !isExpenseRecovery && (kind == .expense || kind == .income)
     }
 
-    func canFullEdit(sources: [ImportEvidence]) -> Bool {
-        !isReversed && !hasExpenseArrangement
+    func canFullEdit(sources: [ImportEvidence], allowLegacyMetadata: Bool = false) -> Bool {
+        !isReversed && !hasExpenseArrangement && (allowLegacyMetadata || legacyOrigins.isEmpty)
             && (kind == .expense || kind == .income || kind == .transfer)
             && refundedFen == 0
             && statementID == nil
@@ -191,6 +192,8 @@ struct LedgerSnapshot: Sendable {
     let savings: SavingsBook
     let plan: CashPlan
     var expenseCategories: [LedgerCategory] = []
+    var incomeCategories: [LedgerCategory] = []
+    var legacyBatches: [LegacyBatch] = []
     var balanceChecks: [BalanceCheck] = []
     var fundItems: [FundItem] = []
     var financingPlans: [FinancingPlan] = []

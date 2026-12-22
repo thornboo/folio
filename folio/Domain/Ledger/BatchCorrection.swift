@@ -136,7 +136,7 @@ struct BatchCorrectionIndex {
     func state(_ entry: LedgerEntry) throws -> BatchCorrectionState {
         let sources = links[entry.id] ?? []
         guard entry.kind == .expense, !entry.isReversed, !entry.hasExpenseArrangement,
-            entry.canFullEdit(sources: []), let detail = entry.classification,
+            entry.canFullEdit(sources: [], allowLegacyMetadata: true), let detail = entry.classification,
             !detail.archived, !detail.agentAssigned,
             detail.projectID.map({ projects[$0] != nil }) ?? true,
             sources.allSatisfy({ $0.state == "accepted" && !$0.undone && !disputed.contains($0.id) })

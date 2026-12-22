@@ -14,6 +14,8 @@ enum LedgerDestination: Hashable {
     case budgets
     case expenses
     case corrections
+    case openingGuide
+    case ledgerMigration
     case merchants
     case health
     case subscriptions
@@ -160,7 +162,8 @@ struct ContentView: View {
 
     var body: some View {
         Group {
-            if snapshot.isEmpty {
+            // Keep the same stack while the first account is saved in the guide.
+            if snapshot.isEmpty || homePath.first == .openingGuide {
                 NavigationStack(path: $homePath) {
                     OnboardingHomeView(
                         snapshot: snapshot,
@@ -338,6 +341,10 @@ struct ContentView: View {
             ExpenseCenter()
         case .corrections:
             BatchCorrectionView()
+        case .openingGuide:
+            OpeningGuide()
+        case .ledgerMigration:
+            LegacyMigrationView()
         case .merchants:
             MerchantCenter()
         case .health:

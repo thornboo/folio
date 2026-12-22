@@ -236,7 +236,15 @@ final class ImportPostings {
         try body(batch)
         guard !batch.days.isEmpty else { return }
         _ = try Int64.fetchOne(db, sql: "SELECT cash_minor FROM v_available_cash")
-        for day in batch.days { _ = try ManualJournal.spending(db, on: day) }
+        if batch.days.count > 8 {
+            // Multi-year migrations should not rebuild the ledger for each day.
+            var amounts: [String: Int64] = [:]
+            for entry in try ManualJournal.entries(db) where batch.days.contains(entry.businessDay) {
+                amounts[entry.businessDay] = try sumFen(amounts[entry.businessDay] ?? 0, entry.expenseFen)
+            }
+        } else {
+            for day in batch.days { _ = try ManualJournal.spending(db, on: day) }
+        }
         _ = try CreditQueries.accounts(db)
     }
 

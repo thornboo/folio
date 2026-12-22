@@ -40,6 +40,25 @@ struct OnboardingHomeView: View {
                     present(.account(.bank))
                 }
 
+                Button {
+                    push(.openingGuide)
+                } label: {
+                    FolioCard(padding: 16, cornerRadius: 20) {
+                        HStack(spacing: 12) {
+                            FolioIconBadge(symbol: "list.number", color: FolioTheme.accent, size: 38)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("开账向导").font(FolioFont.headline).foregroundStyle(.primary)
+                                Text("核对余额与欠款，迁移 iCost 或鲨鱼记账")
+                                    .font(FolioFont.caption).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.tertiary)
+                        }
+                    }
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("home.openingGuide")
+
                 VStack(alignment: .leading, spacing: 12) {
                     FolioSectionHeader("选择常用账户开始", subtitle: "只需名称和余额，无需卡号或登录")
                     let columns = [GridItem(.adaptive(minimum: typeSize >= .xxLarge ? 264 : 154), spacing: 12)]

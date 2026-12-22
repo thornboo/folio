@@ -58,7 +58,8 @@ private struct ImportUndoPlan {
             let operation = try String.fetchOne(
                 db,
                 sql: """
-                    SELECT operation_id FROM import_batches WHERE id=? AND payload_hash IS NOT NULL AND undone_by IS NULL
+                    SELECT operation_id FROM import_batches WHERE id=? AND undone_by IS NULL
+                        AND (payload_hash IS NOT NULL OR EXISTS (SELECT 1 FROM legacy_batches WHERE id=import_batches.id))
                     """, arguments: [batchID])
         else { throw ImportError.stale }
         self.operation = operation
@@ -87,7 +88,10 @@ private struct ImportUndoPlan {
                         UNION ALL SELECT 1 FROM batch_correction_items i WHERE i.entry_id=o.transaction_id
                             AND NOT EXISTS (SELECT 1 FROM operations u WHERE u.undo_of=i.batch_id)
                         UNION ALL SELECT 1 FROM posting_details d JOIN postings p ON p.id=d.posting_id
-                            WHERE p.transaction_id=o.transaction_id AND (d.project_id IS NOT NULL OR (
+                            WHERE p.transaction_id=o.transaction_id AND (
+                                (d.project_id IS NOT NULL AND NOT EXISTS (
+                                    SELECT 1 FROM legacy_batches WHERE id=o.import_id AND d.operation_id=p.transaction_id
+                                )) OR (
                                 d.operation_id<>p.transaction_id
                                 AND (d.operation_id IS NOT owned.operation_id OR d.posting_id IS NOT owned.posting_id)))
                         UNION ALL SELECT 1 FROM v_reserves WHERE plan_id=o.transaction_id AND reserved_minor<>0
@@ -145,7 +149,8 @@ extension LedgerCommand {
         if db.changesCount == 0 { return }
         try db.execute(
             sql: """
-                UPDATE source_events SET state='pending',review_reason=?
+                UPDATE source_events SET state=CASE WHEN id IN (SELECT event_id FROM legacy_rows)
+                    THEN 'ignored' ELSE 'pending' END,review_reason=?
                 WHERE id IN (SELECT event_id FROM source_links WHERE unlinked_by=? AND transaction_id=?)
                 """, arguments: [ImportReason.reversed.rawValue, id, transactionID])
     }

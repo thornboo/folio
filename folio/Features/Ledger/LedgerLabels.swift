@@ -81,6 +81,13 @@ extension LedgerEntry {
                 memo ?? "", mergeName ?? "",
             ]
             .contains { $0.localizedCaseInsensitiveContains(query) }
+            || legacyOrigins.contains { source in
+                ([
+                    source.provider.title, source.book, source.category, source.account, source.project,
+                    source.merchant, source.memo,
+                ].compactMap { $0 } + source.tags)
+                .contains { $0.localizedCaseInsensitiveContains(query) }
+            }
             || expenseParts.contains { part in
                 [part.name, part.category?.path, part.project?.name].compactMap { $0 }
                     .contains { $0.localizedCaseInsensitiveContains(query) }

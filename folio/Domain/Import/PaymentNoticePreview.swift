@@ -248,8 +248,10 @@ private struct NoticeLedger {
                 if let flow = entry.financingDirection {
                     guard flow == .outgoing && entry.draft.accountID == account.id else { return false }
                 }
-                return entry.kind != .income && entry.kind != .refund && entry.amountFen == first.amountFen
-                    && abs(entry.occurredAt.timeIntervalSince(time)) <= 120
+                guard entry.kind != .income && entry.kind != .refund && entry.amountFen == first.amountFen
+                else { return false }
+                return abs(entry.occurredAt.timeIntervalSince(time)) <= 120
+                    || (entry.businessDay == BusinessDay.local(time) && entry.legacyOrigins.contains(where: \.dateOnly))
             })
         {
             return .review(.candidate)

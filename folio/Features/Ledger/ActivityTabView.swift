@@ -142,6 +142,8 @@ struct ActivityTabView: View {
                 Menu {
                     Button("拆分与回款", systemImage: "person.2") { push(.expenses) }
                     Button("批量修正", systemImage: "checklist") { push(.corrections) }
+                    Button("迁移历史账单", systemImage: "square.and.arrow.down") { push(.ledgerMigration) }
+                    Button("开账向导", systemImage: "list.number") { push(.openingGuide) }
                     Button("商户管理", systemImage: "storefront") { push(.merchants) }
                     Button("账本健康检查", systemImage: "stethoscope") { push(.health) }
                 } label: {

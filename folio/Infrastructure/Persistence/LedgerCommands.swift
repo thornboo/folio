@@ -92,19 +92,20 @@ extension LedgerStore {
     static func postEntry(
         _ db: Database, command: LedgerCommand, input: EntryDraft, settling bill: PlannedBill? = nil,
         batch: ImportPostings? = nil, historical: Bool = false, categoryInput: CategoryInput = .manual,
-        projectID: String? = nil
+        projectID: String? = nil, fromLegacy: Bool = false
     ) throws {
         guard input.amountFen > 0 else { throw LedgerError.invalidAmount }
         if let bill, input.kind != .expense || bill.amountFen != input.amountFen {
             throw PlanningError.unmatchedExpense
         }
         if historical {
-            guard bill == nil, input.kind == .expense || input.kind == .income
+            guard bill == nil,
+                input.kind == .expense || input.kind == .income || (fromLegacy && input.kind == .transfer)
             else { throw ImportError.invalidChoice }
         }
         let funding = try command.checkAccount(
-            input.accountID, in: db, allowCredit: input.kind == .expense && !historical,
-            timing: historical ? .historical : .current
+            input.accountID, in: db, allowCredit: input.kind == .expense && (!historical || fromLegacy),
+            timing: historical ? (fromLegacy ? .migrationHistory : .historical) : .current
         )
         if let bill {
             try command.prepareBill(db, bill: bill)
@@ -130,7 +131,8 @@ extension LedgerStore {
             if isExpense, let projectID {
                 try command.setProject(db, line: line, from: nil, to: projectID)
             }
-            if funding.isCredit {
+            // An opening debt already covers historical card purchases.
+            if funding.isCredit && !historical {
                 try command.scheduleCredit(db, accountID: input.accountID, amount: input.amountFen, batch: batch)
             }
         case .transfer:
@@ -138,7 +140,7 @@ extension LedgerStore {
             else {
                 throw LedgerError.invalidTransfer
             }
-            try command.checkAccount(destination, in: db)
+            try command.checkAccount(destination, in: db, timing: historical ? .migrationHistory : .current)
             try command.insertLine(db, account: input.accountID, amount: -input.amountFen)
             try command.insertLine(db, account: destination, amount: input.amountFen)
         case .repayment, .refund, .loanDraw, .loanOut, .collection:
@@ -290,7 +292,7 @@ extension LedgerStore {
             if let wish = original.linkedWish {
                 try command.reopenWish(db, goal: wish.id, purchase: original.id)
             }
-            try command.cancelUnbilledIfNeeded(db, original: original)
+            if !original.historical { try command.cancelUnbilledIfNeeded(db, original: original) }
             try command.reopenBill(db, entryID: original.id)
         }
         // Correct the original business day even if the user crossed a time zone.
@@ -380,7 +382,7 @@ struct LedgerCommand: Sendable {
         guard duplicate != true else { throw LedgerError.duplicateName }
     }
 
-    enum AccountTiming { case current, historical, refund }
+    enum AccountTiming { case current, historical, migrationHistory, refund }
 
     @discardableResult
     func checkAccount(_ account: String, in db: Database, allowCredit: Bool = false, timing: AccountTiming = .current)
@@ -397,8 +399,10 @@ struct LedgerCommand: Sendable {
         else { throw LedgerError.invalidAccount }
         let cutoff: Int64? = row["opening_through"]
         let included = day < opening || (day == opening && cutoff.map { seconds <= $0 } == true)
-        if included && (timing == .current || !kind.canIncludeInCash) { throw LedgerError.beforeOpening }
-        if !included && timing == .historical { throw ImportError.invalidChoice }
+        if included && (timing == .current || (!kind.canIncludeInCash && timing != .migrationHistory)) {
+            throw LedgerError.beforeOpening
+        }
+        if !included && (timing == .historical || timing == .migrationHistory) { throw ImportError.invalidChoice }
         return kind
     }
 

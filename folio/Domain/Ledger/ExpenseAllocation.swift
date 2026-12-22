@@ -181,7 +181,7 @@ extension LedgerEntry {
         return result
     }
 
-    var merchantName: String? { canonicalMerchant ?? cleaned(memo) }
+    var merchantName: String? { canonicalMerchant ?? legacyOrigins.first(where: \.created)?.merchant ?? cleaned(memo) }
     var canReceiveShare: Bool {
         kind == .income && !isReversed && linkedIncome == nil && !isExpenseRecovery && !fundLinked
     }
