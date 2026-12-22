@@ -130,6 +130,34 @@ struct LedgerSnapshot: Sendable {
 
     var isEmpty: Bool { accounts.isEmpty && creditAccounts.isEmpty }
 
+    /// Available cash already excludes holds. Savings are still part of cash,
+    /// and both billed and unbilled principal are part of outstanding credit.
+    var netFundsFen: Int64? {
+        guard let cashFen, let creditDebtFen else { return nil }
+        let (net, overflow) = cashFen.subtractingReportingOverflow(creditDebtFen)
+        return overflow ? nil : net
+    }
+
+    /// Only estimates depend on a valid planning schedule. Confirmed statements
+    /// remain actionable even when a separate obligation cannot be projected.
+    var nextCreditPayment: CreditDue? {
+        let confirmed = creditAccounts.compactMap { card -> CreditDue? in
+            guard let bill = card.nextUnpaid else { return nil }
+            return CreditDue(
+                id: "statement.\(bill.id)", name: card.name, dueOn: bill.dueOn,
+                payerID: card.payFromID, amountFen: bill.remainingFen, estimated: false,
+                creditID: card.id, statementID: bill.id)
+        }.min { ($0.dueOn, $0.id) < ($1.dueOn, $1.id) }
+
+        guard plan.issue == nil else { return confirmed }
+        let ids = Set(creditAccounts.map(\.id))
+        let estimate = plan.payments.filter { $0.estimated && ids.contains($0.creditID) }
+            .min { ($0.dueOn, $0.id) < ($1.dueOn, $1.id) }
+        guard let estimate else { return confirmed }
+        if let confirmed, confirmed.dueOn <= estimate.dueOn { return confirmed }
+        return estimate
+    }
+
     var creditDebtFen: Int64? {
         var sum: Int64 = 0
         for card in creditAccounts {
