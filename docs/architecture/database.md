@@ -4,7 +4,7 @@
 
 核心原则是**相同的钱只算一次**。一笔花呗消费可以有多条支付提醒、一个账单归属和多次还款。用户看到一笔消费，账本保留完整过程，计划只计算还没有结清的部分。
 
-本文描述现有 v14 账本。[Agent 存储设计](agent-storage.md)介绍操作回执、分类规则、设备任务库及后续草案。设备库有独立的迁移版本。
+本文描述现有 v16 账本。[Agent 存储设计](agent-storage.md)介绍操作回执、分类规则、设备任务库及后续草案。设备库有独立的迁移版本。
 
 ## 六类资产与负债
 
@@ -54,9 +54,9 @@ erDiagram
 | 账本核心 · 5 | `accounts`、`transactions`、`postings`、`parties`、`party_aliases` | 谁通过什么渠道，从哪个账户向谁付了多少钱 |
 | 借贷与分期 · 10 | `debt_plans`、`installments`、`installment_adjustments`、`credit_profiles`、`credit_statements`、`financing_contracts`、`financing_sources`、`financing_payments`、`financing_returns`、`financing_waivers` | 还款计划、转分期来源、收付款、退款抵扣和息费减免 |
 | 来源与核对 · 9 | `source_events`、`source_links`、`import_batches`、`batch_events`、`balance_checks`、`balance_adjustments`、`holds`、`fund_items`、`fund_events` | 原始证据、匹配历史、批次结果、余额校准、资金占用和结算进度 |
-| 分类与预算 · 6 | `posting_details`、`categories`、`projects`、`posting_tags`、`tags`、`budgets` | 两级同向分类、场景归集、标签和限额。预算本身不占现金 |
-| 资金规划 · 7 | `goals`、`goal_purchases`、`reserve_events`、`savings_goals`、`savings_events`、`cash_commitments`、`planning_preferences` | 心愿、购买关联、专项预留、储蓄目标及存取和转存、非借贷收支和发薪日或生活费偏好 |
-| 授权与历史 · 4 | `operations`、`grants`、`change_log`、`agent_receipts` | 操作身份、授权、可撤销字段的前后值及用户确认的改动 |
+| 分类与预算 · 7 | `posting_details`、`categories`、`projects`、`posting_tags`、`tags`、`budgets`、`budget_period_limits` | 两级同向分类、场景归集、标签和限额。预算本身不占现金 |
+| 资金规划 · 10 | `goals`、`goal_purchases`、`reserve_events`、`savings_goals`、`savings_events`、`cash_commitments`、`planning_preferences`、`income_plans`、`income_occurrences`、`subscriptions` | 心愿、购买关联、专项预留、储蓄目标及存取和转存、非借贷收支、计划到账和订阅提醒和发薪日或生活费偏好 |
+| 授权与历史 · 6 | `operations`、`grants`、`change_log`、`agent_receipts`、`agent_rule_versions`、`agent_rule_receipts` | 操作身份、授权、可撤销字段的前后值及用户确认的改动 |
 
 ## 记账约定
 
@@ -150,6 +150,13 @@ erDiagram
 [计算快照](../../folio/Infrastructure/Persistence/PlanningQueries.swift)与现金和流水在同一次读取中完成。实际扣款前，按预计扣款账户和信用账户的当前默认还款卡归集本期待付。账户的有符号余额扣除冻结款后，与按日期累计的待付比较。显示最早不足的日期和本期总缺口。没有指定账户的款项只影响全局金额。没有约定日期的个人借入会预留全部剩余本息费，不生成虚构的到期日。其他缺少应付日期或本金覆盖不一致的情况会暂停相关计算。
 
 基本生活费可按天填写或按实际月份天数平摊，不能同时设置。按月分摊的余分排在每月前几天。今日已记的餐饮和交通最多抵扣当天的生活费，撤销和关联待付的交易不抵扣。未设置时不提供「还可额外安排」金额。日均按可支配金额除以剩余天数取整到分，出现缺口时保留负数并提示。
+
+## 预算周期与订阅跟踪
+
+- `budgets` 记录分类、项目、周期和常规额度。首期含起止日。自然周从周一开始，月度从每月 1 日开始，发薪周期记住设定的日号，遇短月取月末，下月仍沿用原日号。自定义区间只跟踪一次。旧版预算保留原有起止日期。
+- `budget_period_limits` 的主键是预算和本期开始日。用户确认后才写入该期额度，到下一期自动沿用常规额度。保存校验预算版本和所属周期，采纳调整还需在同一写事务中重算提议。归档保留历史，不改动账单。
+- `posting_details.project_id` 标记一笔支出所属的项目。项目和分类一起选时取交集。按原消费日汇总净支出，退款冲回原消费，借贷本金、转账和撤销不计。预算的额度和剩余额度都不进入现金预留或未来还款。
+- `subscriptions.series_id` 与一条周期待付的根记录一一对应。记录自动续费状态和提前提醒天数。资金预测只读待付，核销、跳过和停止沿用已有流程。停止跟踪可保留待付，或一并停止今天起的待付，不影响已发生的消费。 调价、改期或换卡会在同一事务里截止原待付、创建新系列。已有逾期或之后已有单独处理的期次时，先核对这些待付。
 
 ## 从数据库到首页
 
@@ -275,5 +282,7 @@ erDiagram
 [分期与借贷迁移](../../folio/Infrastructure/Persistence/Migrations/013_financing.sql)从 12 升到 13，保留原有消费、账单和还款记录。转分期只替换未还本金的归属，独立借款才记录本金转入或转出。恢复备份时核对合同期次、借贷账户、转入来源、退款分配、收付方向和分项金额。
 
 [收入与重复待付迁移](../../folio/Infrastructure/Persistence/Migrations/014_income_plans.sql)从 13 升到 14。旧账本不推断未来工资，也不补记任何到账。恢复时核对展开规模、收入账户、操作来源和有效流水关联。
+
+[预算周期迁移](../../folio/Infrastructure/Persistence/Migrations/015_budgets.sql)从 14 升到 15。[订阅迁移](../../folio/Infrastructure/Persistence/Migrations/016_subscriptions.sql)从 15 升到 16。迁移不为旧账本自动新建预算、订阅或待付。
 
 升级前核对已执行脚本和关键账本保护规则。迁移进度由 `grdb_migrations` 记录，`user_version` 作为文件格式兼容检查。遇到更高版本、无法识别或损坏的库，保留原文件并停止打开。首个发布版本以后，结构变化通过新迁移升级，已发布脚本冻结。若失败则整笔回滚，保留原库和可诊断的错误。发布前用旧库副本复核金额、来源关系、外键和余额，避免自动覆盖用户数据。

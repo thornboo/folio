@@ -63,6 +63,7 @@ folio/
 │   │   │   ├── AgentReadTools.swift
 │   │   │   ├── ClassificationRule.swift
 │   │   │   ├── LedgerQuestion.swift
+│   │   │   ├── BudgetQuestion.swift
 │   │   │   ├── ModelEndpoint.swift
 │   │   │   ├── ModelPreferences.swift
 │   │   │   ├── ModelPrompt.swift
@@ -86,6 +87,7 @@ folio/
 │   │   │   ├── CreditCycle.swift
 │   │   │   ├── CreditModels.swift
 │   │   │   ├── LedgerModels.swift
+│   │   │   ├── LedgerProject.swift
 │   │   │   ├── SmallSpending.swift
 │   │   │   └── Yuan.swift
 │   │   ├── Planning/
@@ -96,7 +98,12 @@ folio/
 │   │   │   ├── OutlookGuidance.swift
 │   │   │   ├── PlanningModels.swift
 │   │   │   ├── PlanningWindow.swift
-│   │   │   └── SpendingPlan.swift
+│   │   │   ├── SpendingPlan.swift
+│   │   │   ├── SpendingBudget.swift
+│   │   │   ├── BudgetPeriod.swift
+│   │   │   ├── BudgetHistory.swift
+│   │   │   ├── BudgetReview.swift
+│   │   │   └── Subscription.swift
 │   │   ├── Savings/
 │   │   │   ├── Savings.swift
 │   │   │   └── SavingsBook.swift
@@ -135,6 +142,8 @@ folio/
 │   │       ├── AgentWrites.swift
 │   │       ├── BillCommands.swift
 │   │       ├── BillSchedule.swift
+│   │       ├── BudgetCommands.swift
+│   │       ├── BudgetQueries.swift
 │   │       ├── CategoryChoices.swift
 │   │       ├── CreditAccounts.swift
 │   │       ├── CreditQueries.swift
@@ -151,6 +160,8 @@ folio/
 │   │       ├── LedgerQueries.swift
 │   │       ├── PlanningQueries.swift
 │   │       ├── PlanningSettingsStore.swift
+│   │       ├── ProjectCommands.swift
+│   │       ├── SubscriptionStore.swift
 │   │       ├── RuleImport.swift
 │   │       ├── RuleRegistry.swift
 │   │       ├── SavingsCommands.swift
@@ -167,7 +178,15 @@ folio/
 │   │           ├── 005_wishlist.sql
 │   │           ├── 006_savings.sql
 │   │           ├── 007_agent_receipts.sql
-│   │           └── 008_agent_rules.sql
+│   │           ├── 008_agent_rules.sql
+│   │           ├── 009_opening_time.sql
+│   │           ├── 010_credit_refunds.sql
+│   │           ├── 011_balance_checks.sql
+│   │           ├── 012_fund_items.sql
+│   │           ├── 013_financing.sql
+│   │           ├── 014_income_plans.sql
+│   │           ├── 015_budgets.sql
+│   │           └── 016_subscriptions.sql
 │   ├── Features/
 │   │   ├── Agent/
 │   │   │   ├── AgentActionSheet.swift
@@ -215,19 +234,23 @@ folio/
 │   │   │   ├── CreditAccountView.swift
 │   │   │   ├── CreditStatementView.swift
 │   │   │   ├── HistoryView.swift
+│   │   │   ├── EntryProjectRow.swift
 │   │   │   ├── LedgerEditors.swift
 │   │   │   ├── LedgerLabels.swift
 │   │   │   ├── QuickEntrySheet.swift
 │   │   │   └── StatementEditor.swift
 │   │   ├── Planning/
 │   │   │   ├── BillEditor.swift
+│   │   │   ├── BudgetCenter.swift
+│   │   │   ├── BudgetEditor.swift
 │   │   │   ├── CashForecastView.swift
 │   │   │   ├── CashOutlookView.swift
 │   │   │   ├── IncomePlansView.swift
 │   │   │   ├── PlanTabView.swift
 │   │   │   ├── PlanView.swift
 │   │   │   ├── PlanningEditor.swift
-│   │   │   └── PurchaseTrial.swift
+│   │   │   ├── PurchaseTrial.swift
+│   │   │   └── SubscriptionsView.swift
 │   │   ├── Savings/
 │   │   │   ├── SavingsContent.swift
 │   │   │   ├── SavingsGoalDetail.swift
@@ -264,6 +287,7 @@ folio/
 │   │   ├── AgentSessionTests.swift
 │   │   ├── AgentTaskStoreTests.swift
 │   │   ├── AgentTestLedger.swift
+│   │   ├── BudgetQuestionTests.swift
 │   │   ├── FinancialAnalysisTests.swift
 │   │   ├── ModelCodecTests.swift
 │   │   ├── ModelEndpointTests.swift
@@ -305,6 +329,8 @@ folio/
 │   │   ├── CashForecastTests.swift
 │   │   ├── CashOutlookTests.swift
 │   │   ├── CashPlanTests.swift
+│   │   ├── BudgetTests.swift
+│   │   ├── SubscriptionTests.swift
 │   │   ├── PlanningWindowTests.swift
 │   │   └── SpendingPlanTests.swift
 │   ├── Savings/
@@ -411,6 +437,15 @@ folio/
 3. 打开[现金流预测](../../folio/Features/Planning/CashOutlookView.swift)，切换 30、60、90 天。展开收付日核对账单和还款，切换浮动收入或查看收入推迟的结果。详见[缺口和压力算法](agent-finance.md#未来现金流和还款压力)。
 4. 工资到账后，优先在「核对收入」关联已有流水。未记过时选「登记新收入」，按实际金额、账户和时间确认。打开这笔收入详情可以解除关联。撤销真实收入会同时恢复未停止的期次。
 
+## 预算与订阅
+
+1. 在「规划 → 资金计划 → [预算管理](../../folio/Features/Planning/BudgetCenter.swift)」设一个月度总预算，再选「餐饮」设置分类额度。周期可选自然周、自然月、发薪周期或自定义日期。发薪日默认取当前月度设置，预算保存后独立沿用该日号。
+2. 在支出详情指定[所属项目](../../folio/Features/Ledger/EntryProjectRow.swift)，如「旅行」。给旅行设置项目预算，还可选择「旅行」和「餐饮」同时筛选。一次 50 元的午餐可以使四个预算各用掉 50 元，账本里仍只有一笔 50 元的消费。退款按原消费日冲回。
+3. 在预算详情核对消费明细和剩余日均。已用比例超过时间进度至少 10 个百分点，或已用完、已超支时，总览显示提醒。查看[建议依据](agent-planning.md#消费预算建议与本期调整)后可确认本期调整，也可以手动修改或恢复常规额度。归档后停止跟踪。
+4. 在「规划 → 资金计划 → [订阅与续费](../../folio/Features/Planning/SubscriptionsView.swift)」可选已有周期待付，也可新增。支持每周、每月、每季度、每年，提前 0 至 30 天在应用内提醒。核对时优先关联已记的扣款，缺少流水时再记一笔。跳过本次会推进到下次。
+5. 同一商户、账户和金额最近三笔合格消费符合固定周期、下次日期尚未过去时，显示待确认候选。未确认前不会创建待付。自动续费开关只记录商户状态，实际开通和退订需在商户处办理。停止跟踪时可以保留原待付。
+6. 在「管理续费与提醒」选「从下次起修改扣款安排」可改金额、日期、周期和预计扣款账户。旧扣款保留原价。遇逾期或已提前处理的后续期次时，先核对待付再变更。
+
 ## 储蓄、心愿与备份
 
 在「规划 → 储蓄」建目标，选择原卡预留或关联已有转账。也可从转账详情进入。已预留的钱换卡只改变存放账户，只有新增部分会减少可支配金额。详见[储蓄核对步骤](savings.md)。
@@ -448,7 +483,7 @@ folio/
 1. [导入中心](../../folio/Features/Import/ImportCenter.swift) 从系统文件选择器接收 URL。读取期间持有访问权限。只读预览通过 [ImportQueries](../../folio/Infrastructure/Persistence/ImportQueries.swift) 获取同一份账本快照。
 2. 再次选择账户、分类、跳过或留待确认时重新计算预览。用户确认后，[ImportCommands](../../folio/Infrastructure/Persistence/ImportCommands.swift) 在同一写事务中复核结果并复用日常过账。部分行失败会回滚整批。
 3. [ImportResolution](../../folio/Infrastructure/Persistence/ImportResolution.swift) 重新校验待确认状态、来源版本和凭证依赖。只有核对通过才关联或过账。[ImportUndo](../../folio/Infrastructure/Persistence/ImportUndo.swift) 负责整批撤销和冲销后的来源恢复。
-4. [小额消费](../../folio/Domain/Ledger/SmallSpending.swift) 从已过账凭证按原价筛选、扣除退款，按商户汇总。只把用户设定的单笔上限存入偏好设置。
+4. [小额消费](../../folio/Domain/Ledger/SmallSpending.swift) 从已过账凭证按原价筛选、扣除退款，按商户或一级分类汇总，支持今天和近 30、60、90 天。只把用户设定的单笔上限存入偏好设置。
 
 [按四份虚构账单逐步复核导入、退款和撤销](imports.md#用四份虚构账单试一次)
 
@@ -478,7 +513,7 @@ folio/
 
 ## 在工程根目录验证
 
-执行以下命令检查空库。预期版本为 `14`，完整性检查为 `ok`，外键检查不返回行。
+执行以下命令检查空库。预期版本为 `16`，完整性检查为 `ok`，外键检查不返回行。
 
 ```sh
 (
@@ -517,6 +552,7 @@ xcodebuild -project folio.xcodeproj -scheme folio -destination 'platform=iOS Sim
 | 小额消费、历史补录、上限与导入界面 | [小额统计](../../folioTests/SmallSpendingTests.swift) · [导入交互](../../folioUITests/ImportUITests.swift) |
 | 固定与滚动周期、可支配金额、信用试算与缺口 | [周期](../../folioTests/Planning/PlanningWindowTests.swift) · [试算](../../folioTests/Planning/CashPlanTests.swift) |
 | 预计收入、跨期还款与现金缺口 | [收支和预留](../../folioTests/Planning/CashOutlookTests.swift) · [本机问答](../../folioTests/Agent/OutlookQuestionTests.swift) · [跨日核对](../../folioTests/Import/ImportPlannerTests.swift) |
+| 多维预算、续费和小额消费 | [预算进度与确认](../../folioTests/Planning/BudgetTests.swift) · [订阅核对与停止](../../folioTests/Planning/SubscriptionTests.swift) · [本机问答](../../folioTests/Agent/BudgetQuestionTests.swift) |
 | 付款前后金额、重复待付、关联与撤销、重试和预留 | [PlanningFlowTests.swift](../../folioTests/Persistence/PlanningFlowTests.swift) |
 | 初次建库、旧版迁移、再次打开、拒绝不兼容或损坏的账本 | [LedgerMigrationTests.swift](../../folioTests/Persistence/LedgerMigrationTests.swift) |
 | 输入金额、精度和边界 | [AmountTests.swift](../../folioTests/Persistence/AmountTests.swift) |
