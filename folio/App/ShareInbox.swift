@@ -102,7 +102,10 @@ final class ShareInbox {
     }
 
     func load(in ledger: LedgerSession, snapshot: LedgerSnapshot) async {
-        guard !Task.isCancelled, ledger.acceptsShares else { return }
+        guard !Task.isCancelled, ledger.acceptsShares, !ledger.appLock.isLocked,
+            !ledger.preferences.bool(forKey: "maskAmounts"),
+            case .ready(let current) = ledger.state, current.revision == snapshot.revision
+        else { return }
         let token = UUID()
         generation = token
         scanning = true

@@ -268,6 +268,7 @@ struct LedgerSnapshot: Sendable {
 }
 
 enum LedgerError: Error {
+    case busy
     case invalidAmount, invalidName, duplicateName, invalidAccount, invalidTransfer
     case beforeOpening, invalidDate, alreadyReversed, unknownEntry, mismatchedRetry, inconsistentData, dependentRefund
 }

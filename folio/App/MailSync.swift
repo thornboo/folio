@@ -288,7 +288,8 @@ final class MailSync {
 
 extension LedgerSession {
     func refreshMailInBackground() async -> Bool {
-        guard !Task.isCancelled, UIApplication.shared.isProtectedDataAvailable, !preferences.bool(forKey: "maskAmounts")
+        guard !Task.isCancelled, !appLock.isLocked, UIApplication.shared.isProtectedDataAvailable,
+            !preferences.bool(forKey: "maskAmounts")
         else { return false }
         if case .loading = state { await load() }
         guard case .ready = state, !Task.isCancelled else { return false }

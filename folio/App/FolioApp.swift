@@ -11,29 +11,33 @@ struct FolioApp: App {
     var body: some Scene {
         WindowGroup {
             Group {
-                switch session.state {
-                case .loading:
-                    ProgressView("正在打开账本")
-                case .locked:
-                    ContentUnavailableView("账本已锁定", systemImage: "lock", description: Text("请解锁设备后再试。"))
-                case .unavailable(let message):
-                    NavigationStack {
-                        ContentUnavailableView {
-                            Label("无法打开本地账本", systemImage: "externaldrive.badge.exclamationmark")
-                        } description: {
-                            Text(message)
-                        } actions: {
-                            Button("重试") { Task { await session.load() } }
-                                .buttonStyle(.borderedProminent)
-                            if session.canRecover {
-                                NavigationLink("从备份恢复") { BackupCenter(snapshot: nil) }
-                                    .accessibilityIdentifier("recovery.open")
+                if session.appLock.isLocked {
+                    AppLockView()
+                } else {
+                    switch session.state {
+                    case .loading:
+                        ProgressView("正在打开账本")
+                    case .locked:
+                        ContentUnavailableView("账本已锁定", systemImage: "lock", description: Text("请解锁设备后再试。"))
+                    case .unavailable(let message):
+                        NavigationStack {
+                            ContentUnavailableView {
+                                Label("无法打开本地账本", systemImage: "externaldrive.badge.exclamationmark")
+                            } description: {
+                                Text(message)
+                            } actions: {
+                                Button("重试") { Task { await session.load() } }
+                                    .buttonStyle(.borderedProminent)
+                                if session.canRecover {
+                                    NavigationLink("从备份恢复") { BackupCenter(snapshot: nil) }
+                                        .accessibilityIdentifier("recovery.open")
+                                }
                             }
                         }
+                    case .ready(let snapshot):
+                        ContentView(snapshot: snapshot)
+                            .id(session.ledgerIdentity)
                     }
-                case .ready(let snapshot):
-                    ContentView(snapshot: snapshot)
-                        .id(session.ledgerIdentity)
                 }
             }
             .onChange(of: session.ledgerIdentity) { restored = true }
@@ -75,6 +79,8 @@ struct FolioApp: App {
                 } else {
                     session.mailSync.cancel()
                     if phase == .background {
+                        restored = false
+                        session.enterBackground()
                         session.inbox.clear()
                         session.paymentInbox.clear()
                     }

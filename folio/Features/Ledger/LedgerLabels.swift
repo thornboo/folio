@@ -158,6 +158,7 @@ extension LedgerEntry {
 extension LedgerError: LocalizedError {
     var errorDescription: String? {
         switch self {
+        case .busy: "有一笔操作正在保存，请稍后核对账本。"
         case .invalidName: "请输入账户名称。"
         case .invalidAmount: "请检查金额，最多可填写两位小数。"
         case .duplicateName: "这个账户名称已存在，请换一个名称。"

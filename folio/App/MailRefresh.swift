@@ -3,6 +3,8 @@ import UIKit
 
 @MainActor
 final class MailRefreshDelegate: NSObject, UIApplicationDelegate {
+    private let scenePrivacy = ScenePrivacy()
+
     func application(
         _ application: UIApplication,
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?

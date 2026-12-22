@@ -20,6 +20,7 @@ final class LedgerSession {
     private(set) var ledgerIdentity = UUID()
     @ObservationIgnored private var restoration: Task<Void, Error>?
     @ObservationIgnored private var loading: Task<Void, Never>?
+    @ObservationIgnored private var closing: Task<Void, Never>?
     private var store: LedgerStore?
     private var generation = UUID()
     @ObservationIgnored private var workspace: AgentWorkspace?
@@ -31,6 +32,8 @@ final class LedgerSession {
     private let file: URL
     private let practice: AgentDemo?
     let preferences: UserDefaults
+    // The isolated practice ledger is only presented inside the authenticated app.
+    @ObservationIgnored private(set) lazy var appLock = AppLock(preferences: practice == nil ? preferences : nil)
     var shortcut: ShortcutRequest?
     let inbox = ShareInbox()
     let mailSync = MailSync()
@@ -49,12 +52,23 @@ final class LedgerSession {
 
     var acceptsShares: Bool { practice == nil }
 
+    // A concurrent import can occupy the writer while a new sheet opens.
+    // Drafts only need the existing binding and never authorize a ledger write.
+    var manualDraftWorkspace: AgentWorkspace? {
+        guard acceptsShares, UIApplication.shared.isProtectedDataAvailable, !appLock.isLocked,
+            restoration == nil, case .ready = state, !preferences.bool(forKey: "maskAmounts")
+        else { return nil }
+        return workspace
+    }
+
     /// Cold delivery can read an existing grant, but must not create a ledger,
     /// reopen a locked session, or cross the boundary of an in-flight restore.
     func noticeWorkspace() throws -> AgentWorkspace? {
-        guard acceptsShares, restoration == nil, UIApplication.shared.isProtectedDataAvailable,
+        guard acceptsShares, UIApplication.shared.isProtectedDataAvailable, restoration == nil,
             !preferences.bool(forKey: "maskAmounts")
         else { return nil }
+        appLock.refreshProtection()
+        guard !appLock.isLocked else { return nil }
         switch state {
         case .locked, .unavailable: return nil
         case .loading: return try AgentWorkspace.existing(beside: file)
@@ -128,10 +142,14 @@ final class LedgerSession {
     }
 
     #if DEBUG
-        init(file: URL, modelTransport: (any ModelTransport)? = nil) {
+        init(
+            file: URL, modelTransport: (any ModelTransport)? = nil, preferences: UserDefaults? = nil,
+            challenge: AppLock.Challenge? = nil
+        ) {
             practice = nil
             self.file = file
-            preferences = UserDefaults(suiteName: "folio.tests.\(UUID().uuidString)") ?? .standard
+            self.preferences = preferences ?? UserDefaults(suiteName: "folio.tests.\(UUID().uuidString)") ?? .standard
+            if let challenge { appLock = AppLock(preferences: self.preferences, challenge: challenge) }
             if let modelTransport {
                 models = ModelSession(vault: ModelVault(ledger: file), transport: modelTransport)
             }
@@ -144,16 +162,33 @@ final class LedgerSession {
         self.preferences = preferences
     }
 
+    func enterBackground() {
+        if appLock.enabled { lock() } else { appLock.relock() }
+    }
+
+    func unlockApp() async {
+        guard UIApplication.shared.isProtectedDataAvailable, await appLock.unlock() else { return }
+        await load()
+    }
+
     func load() async {
+        guard UIApplication.shared.isProtectedDataAvailable else {
+            lock()
+            return
+        }
+        appLock.refreshProtection()
+        guard !appLock.isLocked else { return }
+        let token = generation
         if let restoration { _ = await restoration.result }
-        guard !saving else { return }
+        if let closing { await closing.value }
+        guard generation == token, !appLock.isLocked, !saving else { return }
+        closing = nil
         guard UIApplication.shared.isProtectedDataAvailable else {
             lock()
             return
         }
         // A cold shortcut may arrive while the scene is opening the database.
         if let loading { return await loading.value }
-        let token = generation
         let task = Task { await reload(token: token) }
         loading = task
         await task.value
@@ -169,7 +204,12 @@ final class LedgerSession {
                 db = store
             } else {
                 let active = try await LedgerLocation(primary: file).activeFile()
+                guard token == generation else { return }
                 db = try await LedgerStore.open(at: active)
+                guard token == generation else {
+                    try? await db.close()
+                    return
+                }
             }
             let data = try await db.snapshot(on: practice?.day ?? Date())
             guard token == generation else { return }
@@ -329,12 +369,17 @@ final class LedgerSession {
     }
 
     func save(_ action: (LedgerStore) async throws -> Void) async throws {
-        guard let store, !saving else { throw LedgerError.inconsistentData }
+        guard !saving else { throw LedgerError.busy }
+        guard !appLock.isLocked, let store, UIApplication.shared.isProtectedDataAvailable else {
+            throw LedgerError.inconsistentData
+        }
+        try Task.checkCancellation()
         // Ignore any earlier refresh that finishes after this write.
         let token = beginWrite()
         defer { if generation == token { saving = false } }
         try await action(store)
         // The commit succeeded. A read failure must never invite the user to post it again.
+        guard generation == token else { return }
         do {
             let data = try await store.snapshot(on: practice?.day ?? Date())
             guard generation == token else { return }
@@ -362,7 +407,7 @@ final class LedgerSession {
     }
 
     func reviewWorkspace(for revision: UUID) throws -> AgentWorkspace {
-        guard case .ready(let current) = state, current.revision == revision, !saving,
+        guard !appLock.isLocked, case .ready(let current) = state, current.revision == revision, !saving,
             !preferences.bool(forKey: "maskAmounts"), UIApplication.shared.isProtectedDataAvailable
         else { throw AgentFailure.stale }
         if workspace == nil {
@@ -417,7 +462,7 @@ final class LedgerSession {
     var recoveryVault: RecoveryVault { RecoveryVault(ledgerFile: file) }
 
     func exportBackup(password: String) async throws -> Data {
-        guard let store, !saving else { throw BackupError.stale }
+        guard !appLock.isLocked, let store, !saving else { throw BackupError.stale }
         let token = generation
         let data = try await LedgerBackup.export(store, password: password)
         guard generation == token else { throw BackupError.stale }
@@ -425,7 +470,7 @@ final class LedgerSession {
     }
 
     func reviewBackup(_ data: Data, password: String) async throws -> Review {
-        guard !saving, store != nil || canRecover else { throw BackupError.stale }
+        guard !appLock.isLocked, !saving, store != nil || canRecover else { throw BackupError.stale }
         let token = generation
         let recovering = store == nil
         let summary = try await LedgerBackup.preview(data, password: password)
@@ -434,7 +479,7 @@ final class LedgerSession {
     }
 
     func restoreBackup(_ review: Review, password: String) async throws {
-        guard !saving, review.generation == generation, review.recovering == (store == nil),
+        guard !appLock.isLocked, !saving, review.generation == generation, review.recovering == (store == nil),
             UIApplication.shared.isProtectedDataAvailable
         else { throw BackupError.stale }
         let vault = recoveryVault
@@ -498,6 +543,7 @@ final class LedgerSession {
     /// wait for the old database queue to relinquish its files.
     @discardableResult
     func lock() -> Task<Void, Never> {
+        appLock.relock()
         shortcut = nil
         paymentInbox.clear()
         closeMailbox()
@@ -513,12 +559,21 @@ final class LedgerSession {
         workspace = nil
         canRecover = false
         generation = UUID()
+        let opening = loading
+        opening?.cancel()
         loading = nil
         saving = false
         state = .locked
         let previous = store
         store = nil
-        return Task { try? await previous?.close() }
+        let lastClose = closing
+        let task = Task<Void, Never> {
+            await lastClose?.value
+            await opening?.value
+            try? await previous?.close()
+        }
+        closing = task
+        return task
     }
 
     private func showFailure(_ error: Error) {

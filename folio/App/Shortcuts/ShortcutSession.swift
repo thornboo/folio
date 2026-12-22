@@ -34,7 +34,9 @@ extension LedgerSession {
 
     private func shortcutSnapshot() async throws -> LedgerSnapshot {
         try Task.checkCancellation()
-        guard acceptsShares, UIApplication.shared.isProtectedDataAvailable else { throw ShortcutFailure.unavailable }
+        guard acceptsShares, !appLock.isLocked, UIApplication.shared.isProtectedDataAvailable else {
+            throw ShortcutFailure.unavailable
+        }
         guard !saving else { throw ShortcutFailure.busy }
         if case .loading = state { await load() }
         if case .ready(let value) = state, value.plan.window.today != BusinessDay.local(.now) { await load() }
@@ -100,6 +102,7 @@ extension LedgerSession {
             throw ShortcutFailure.unreadable
         }
         // A successful handoff stays successful even if an editor occupies the UI.
+        guard !appLock.isLocked, case .ready(let current) = state, current.revision == snapshot.revision else { return }
         inbox.refresh()
         if shortcut == nil, case .ready = state { shortcut = ShortcutRequest(destination: .inbox) }
     }

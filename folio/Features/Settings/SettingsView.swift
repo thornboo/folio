@@ -115,6 +115,13 @@ struct SettingsView: View {
             .listRowBackground(FolioTheme.card)
 
             Section("数据与安全") {
+                NavigationLink {
+                    AppLockSettings()
+                } label: {
+                    Label("应用锁", systemImage: "lock.shield")
+                }
+                .accessibilityIdentifier("settings.appLock")
+
                 NavigationLink(value: LedgerDestination.imports) {
                     HStack {
                         Label("账单导入", systemImage: "tray.and.arrow.down")
