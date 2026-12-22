@@ -52,15 +52,17 @@ final class AgentDemo: Sendable {
     }
 
     private static func addPracticeExamples(to store: LedgerStore) async throws {
-        // An ambiguous export contains the same bank row twice. The regular importer
-        // deduplicates the rows but leaves the cross-provider match for confirmation.
+        // Identical copies count as one reference. In the practice ledger,
+        // hold that match for the user to try linking and undoing it.
         let csv = """
             交易时间,对方户名,借方发生额,贷方发生额,交易账户,交易状态,流水号
             2025-01-02 18:08:20,云朵便利店,11.50,,工资卡,已入账,DEMO-BANK-003
             2025-01-02 18:08:20,云朵便利店,11.50,,工资卡,已入账,DEMO-BANK-003
             """
         let bank = try StatementReader.decode(Data(csv.utf8), format: "csv", preferredSource: .bank, alias: "")
-        try await store.commitImport(store.previewImport(bank))
+        guard let row = bank.lines.first?.row else { throw ImportError.access }
+        let practice = ImportOptions(reviewReasons: [row: .candidate])
+        try await store.commitImport(store.previewImport(bank, options: practice))
         // These existing choices live only in this practice ledger.
         try await store.queue.write { db in
             for (parent, child) in [("餐饮", "正餐"), ("购物", "日用")] {
