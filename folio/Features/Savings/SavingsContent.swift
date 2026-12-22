@@ -26,13 +26,8 @@ struct SavingsContent: View {
                             creating = true
                         } label: {
                             Label("新建储蓄目标", systemImage: "plus")
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(.white)
-                                .padding(.horizontal, 20)
-                                .frame(minHeight: 44)
-                                .background(FolioTheme.accent, in: Capsule())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(FolioPrimaryActionStyle())
                         .padding(.top, 4)
                         .accessibilityIdentifier("savings.first")
                     }

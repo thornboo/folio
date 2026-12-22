@@ -136,13 +136,8 @@ struct PlanContent: View {
                             present(.trial)
                         } label: {
                             Label("买前试算", systemImage: "sparkles")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(.white)
-                                .padding(.horizontal, 13)
-                                .padding(.vertical, 7)
-                                .background(FolioTheme.accent, in: Capsule())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(FolioPrimaryActionStyle())
                         .accessibilityIdentifier("plan.trial")
                     }
                 }
@@ -547,9 +542,5 @@ enum Upcoming: Identifiable {
 }
 
 extension Color {
-    static let planWarning = Color(
-        uiColor: UIColor { traits in
-            if traits.userInterfaceStyle == .dark { return .systemOrange }
-            return UIColor(red: 0.72, green: 0.31, blue: 0.04, alpha: 1)
-        })
+    static let planWarning = FolioTheme.warning
 }

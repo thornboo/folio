@@ -12,12 +12,14 @@ struct OnboardingHomeView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
-                FolioPageHeader("folio", roundedTitle: true) {
+                FolioPageHeader {
                     Button {
                         push(.backup)
                     } label: {
                         Text("从备份恢复")
-                            .font(.subheadline.weight(.semibold))
+                            .font(FolioFont.detail.weight(.semibold))
+                            .frame(minHeight: FolioLayout.minHit)
+                            .contentShape(Rectangle())
                             .foregroundStyle(FolioTheme.accent)
                     }
                     .buttonStyle(.plain)

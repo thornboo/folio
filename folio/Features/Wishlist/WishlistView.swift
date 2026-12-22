@@ -128,13 +128,8 @@ struct WishlistContent: View {
                             creating = true
                         } label: {
                             Label("添加第一个心愿", systemImage: "plus")
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(.white)
-                                .padding(.horizontal, 20)
-                                .frame(minHeight: 42)
-                                .background(FolioTheme.accent, in: Capsule())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(FolioPrimaryActionStyle())
                         .padding(.top, 4)
                         .accessibilityIdentifier("wishes.first")
                     }

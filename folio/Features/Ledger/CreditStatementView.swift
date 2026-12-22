@@ -43,12 +43,8 @@ struct CreditStatementView: View {
                                 }
                             } label: {
                                 Text(snapshot.accounts.isEmpty ? "添加还款账户" : "记一笔还款")
-                                    .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(.white)
-                                    .frame(maxWidth: .infinity, minHeight: 44)
-                                    .background(FolioTheme.accent, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(FolioPrimaryActionStyle(fullWidth: true))
                             .accessibilityIdentifier("statement.repay")
                         }
                     }

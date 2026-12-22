@@ -12,89 +12,77 @@ enum FolioRadius {
     static let control: CGFloat = 14
 }
 
+enum FolioLayout {
+    static let pageInset: CGFloat = 16
+    static let widePageInset: CGFloat = 24
+    static let maxContentWidth: CGFloat = 640
+    static let heroInset: CGFloat = 20
+    static let cardInset: CGFloat = 16
+    static let sectionGap: CGFloat = 24
+    static let rowGap: CGFloat = 12
+    static let minHit: CGFloat = 44
+    static let minActionHeight: CGFloat = 48
+}
+
 enum FolioTheme {
-    static let canvas = Color(
-        uiColor: UIColor { traits in
-            if traits.userInterfaceStyle == .dark {
-                return .black
-            }
-            return UIColor(red: 0.961, green: 0.961, blue: 0.969, alpha: 1)
-        }
-    )
+    // sRGB pairs mirror docs/design/tokens.json. UIKit resolves them for the active appearance.
+    private static func color(_ light: UInt32, dark: UInt32) -> Color {
+        Color(uiColor: UIColor { traits in
+            let rgb = traits.userInterfaceStyle == .dark ? dark : light
+            return UIColor(
+                red: CGFloat(rgb >> 16) / 255, green: CGFloat((rgb >> 8) & 0xff) / 255,
+                blue: CGFloat(rgb & 0xff) / 255, alpha: 1
+            )
+        })
+    }
 
-    static let card = Color(
-        uiColor: UIColor { traits in
-            if traits.userInterfaceStyle == .dark {
-                return UIColor(red: 0.086, green: 0.086, blue: 0.094, alpha: 1)
-            }
-            return .white
-        }
-    )
+    static let canvas = color(0xF5F5F7, dark: 0x000000)
+    static let card = color(0xFFFFFF, dark: 0x161618)
+    static let cardSecondary = color(0xF1F1F4, dark: 0x252528)
+    static let text = color(0x161618, dark: 0xF5F5F7)
+    static let secondaryText = color(0x595962, dark: 0xB2B2BC)
+    static let border = color(0xDCDCE1, dark: 0x38383C)
+    static let accent = color(0x1C5FE8, dark: 0x408FFF)
+    static let accentSoft = color(0xE5EEFF, dark: 0x122744)
+    static let onAccentSoft = color(0x154EC4, dark: 0x85B9FF)
+    static let actionFill = color(0x1C5FE8, dark: 0x1C5FE8)
+    static let onAction = color(0xFFFFFF, dark: 0xFFFFFF)
+    static let positive = color(0x006F48, dark: 0x52D693)
+    static let refund = color(0x006B70, dark: 0x5ADAD8)
+    static let transfer = color(0x4D5E80, dark: 0xACC8F2)
+    static let warning = color(0x914900, dark: 0xFFB54F)
+    static let danger = color(0xBA293B, dark: 0xFF7272)
+    static let ice = color(0x82DBFF, dark: 0x82DBFF)
+    static let deep = color(0x153DBA, dark: 0x153DBA)
 
-    static let cardSecondary = Color(
-        uiColor: UIColor { traits in
-            if traits.userInterfaceStyle == .dark {
-                return UIColor(red: 0.145, green: 0.145, blue: 0.158, alpha: 1)
-            }
-            return UIColor(red: 0.945, green: 0.945, blue: 0.955, alpha: 1)
-        }
-    )
+    static let shadow = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark ? .clear : UIColor.black.withAlphaComponent(0.05)
+    })
+}
 
-    static let accent = Color(
-        uiColor: UIColor { traits in
-            if traits.userInterfaceStyle == .dark {
-                return UIColor(red: 0.25, green: 0.56, blue: 1.0, alpha: 1)
-            }
-            return UIColor(red: 0.15, green: 0.41, blue: 0.96, alpha: 1)
-        }
-    )
+enum FolioFont {
+    static let section = Font.title3.weight(.semibold)
+    static let headline = Font.body.weight(.semibold)
+    static let detail = Font.subheadline
+    static let caption = Font.footnote
+    static let amount = Font.system(.body, design: .rounded, weight: .semibold).monospacedDigit()
+}
 
-    static let accentSoft = Color(
-        uiColor: UIColor { traits in
-            if traits.userInterfaceStyle == .dark {
-                return UIColor(red: 0.25, green: 0.56, blue: 1.0, alpha: 0.18)
-            }
-            return UIColor(red: 0.15, green: 0.41, blue: 0.96, alpha: 0.11)
-        }
-    )
+struct FolioPrimaryActionStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+    var fullWidth = false
 
-    static let positive = Color(
-        uiColor: UIColor { traits in
-            if traits.userInterfaceStyle == .dark {
-                return UIColor(red: 0.19, green: 0.82, blue: 0.48, alpha: 1)
-            }
-            return UIColor(red: 0.07, green: 0.62, blue: 0.40, alpha: 1)
-        }
-    )
-
-    static let danger = Color(
-        uiColor: UIColor { traits in
-            if traits.userInterfaceStyle == .dark {
-                return UIColor(red: 1.0, green: 0.37, blue: 0.35, alpha: 1)
-            }
-            return UIColor(red: 0.88, green: 0.24, blue: 0.26, alpha: 1)
-        }
-    )
-
-    static let warning = Color.planWarning
-
-    static let border = Color(
-        uiColor: UIColor { traits in
-            if traits.userInterfaceStyle == .dark {
-                return UIColor.white.withAlphaComponent(0.09)
-            }
-            return UIColor.black.withAlphaComponent(0.055)
-        }
-    )
-
-    static let shadow = Color(
-        uiColor: UIColor { traits in
-            if traits.userInterfaceStyle == .dark {
-                return .clear
-            }
-            return UIColor.black.withAlphaComponent(0.045)
-        }
-    )
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(FolioFont.headline)
+            .multilineTextAlignment(.center)
+            .foregroundStyle(FolioTheme.onAction)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: FolioLayout.minActionHeight)
+            .background(FolioTheme.actionFill, in: Capsule())
+            .opacity(enabled ? (configuration.isPressed ? 0.8 : 1) : 0.5)
+    }
 }
 
 // MARK: - Category & Account Visual Identity
@@ -105,13 +93,13 @@ struct FolioCategoryStyle {
 
     static func forCategory(_ name: String?, kind: EntryKind = .expense, title: String = "") -> Self {
         if kind == .transfer {
-            return Self(symbol: "arrow.left.arrow.right", color: Color(red: 0.24, green: 0.48, blue: 0.96))
+            return Self(symbol: "arrow.left.arrow.right", color: FolioTheme.transfer)
         }
         if kind == .repayment {
-            return Self(symbol: "creditcard.fill", color: Color(red: 0.36, green: 0.34, blue: 0.90))
+            return Self(symbol: "creditcard.fill", color: FolioTheme.transfer)
         }
         if kind == .refund {
-            return Self(symbol: "arrow.uturn.left.circle.fill", color: FolioTheme.positive)
+            return Self(symbol: "arrow.uturn.backward", color: FolioTheme.refund)
         }
         if kind == .income {
             switch name {
@@ -158,10 +146,12 @@ extension LedgerEntry {
     }
 
     var amountColor: Color {
-        if isReversed { return .secondary }
+        if isReversed { return FolioTheme.secondaryText }
         switch kind {
-        case .income, .refund: return FolioTheme.positive
-        case .expense, .transfer, .repayment: return .primary
+        case .income: return FolioTheme.positive
+        case .refund: return FolioTheme.refund
+        case .expense: return FolioTheme.text
+        case .transfer, .repayment: return FolioTheme.transfer
         }
     }
 }
@@ -169,41 +159,38 @@ extension LedgerEntry {
 // MARK: - Shared UI Components
 
 struct FolioCard<Content: View>: View {
-    var padding: CGFloat = 18
+    @Environment(\.colorSchemeContrast) private var contrast
+    var padding: CGFloat = FolioLayout.cardInset
     var cornerRadius: CGFloat = FolioRadius.card
     @ViewBuilder let content: () -> Content
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         content()
             .padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(FolioTheme.card, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+            .background(FolioTheme.card, in: shape)
             .overlay {
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .strokeBorder(FolioTheme.border, lineWidth: 1)
+                if contrast == .increased {
+                    shape.strokeBorder(FolioTheme.secondaryText, lineWidth: 1)
+                }
             }
-            .shadow(color: FolioTheme.shadow, radius: 10, y: 4)
     }
 }
 
 struct FolioIconBadge: View {
-    @Environment(\.colorScheme) private var scheme
     let symbol: String
     let color: Color
-    var size: CGFloat = 40
+    var size: CGFloat = 38
     var iconScale: CGFloat = 0.44
 
     var body: some View {
-        ZStack {
-            Circle()
-                .fill(color.opacity(scheme == .dark ? 0.20 : 0.13))
-            Image(systemName: symbol)
-                .symbolRenderingMode(.hierarchical)
-                .font(.system(size: size * iconScale, weight: .semibold))
-                .foregroundStyle(color)
-        }
-        .frame(width: size, height: size)
-        .accessibilityHidden(true)
+        Image(systemName: symbol)
+            .font(.system(size: size * iconScale, weight: .medium))
+            .foregroundStyle(color)
+            .frame(width: size, height: size)
+            .background(FolioTheme.cardSecondary, in: Circle())
+            .accessibilityHidden(true)
     }
 }
 
@@ -218,19 +205,36 @@ struct FolioSectionHeader<Trailing: View>: View {
         self.trailing = trailing
     }
 
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(title)
-                .font(.headline.weight(.bold))
-                .foregroundStyle(.primary)
-            if let subtitle {
-                Text(subtitle)
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.secondary)
-            }
-            Spacer(minLength: 6)
-            trailing()
+    private var heading: some View {
+        Text(title)
+            .font(FolioFont.section)
+            .foregroundStyle(FolioTheme.text)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    @ViewBuilder private var detail: some View {
+        if let subtitle {
+            Text(subtitle)
+                .font(FolioFont.detail)
+                .foregroundStyle(FolioTheme.secondaryText)
         }
+    }
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                heading.fixedSize()
+                detail.fixedSize()
+                Spacer(minLength: 0)
+                trailing().fixedSize()
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                heading
+                detail
+                trailing()
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -272,7 +276,7 @@ struct FolioHelpTip: View {
             Image(systemName: "questionmark.circle")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
-                .frame(minWidth: 28, minHeight: 28)
+                .frame(minWidth: FolioLayout.minHit, minHeight: FolioLayout.minHit)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -293,6 +297,7 @@ struct FolioHelpTip: View {
 }
 
 struct FolioChip: View {
+    @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiate
     let title: String
     var symbol: String? = nil
     var tint: Color = FolioTheme.accent
@@ -302,76 +307,101 @@ struct FolioChip: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 5) {
-                if let symbol {
+                if selected && differentiate {
+                    Image(systemName: "checkmark")
+                } else if let symbol {
                     Image(systemName: symbol)
-                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(selected ? FolioTheme.onAccentSoft : tint)
                 }
                 Text(title)
-                    .font(.subheadline.weight(selected ? .semibold : .medium))
-                    .lineLimit(1)
+                    .font(FolioFont.detail.weight(selected ? .semibold : .medium))
             }
+            .font(FolioFont.caption.weight(.semibold))
+            .foregroundStyle(selected ? FolioTheme.onAccentSoft : FolioTheme.text)
             .padding(.horizontal, 13)
             .padding(.vertical, 8)
-            .foregroundStyle(selected ? .white : .primary)
-            .background(
-                Capsule()
-                    .fill(selected ? tint : FolioTheme.cardSecondary)
-            )
-            .overlay {
-                if !selected {
-                    Capsule().strokeBorder(FolioTheme.border, lineWidth: 1)
-                }
-            }
+            .background(selected ? FolioTheme.accentSoft : FolioTheme.cardSecondary, in: Capsule())
+            .frame(minWidth: FolioLayout.minHit, minHeight: FolioLayout.minHit)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 
 struct FolioDivider: View {
-    var inset: CGFloat = 52
+    @Environment(\.displayScale) private var displayScale
+    @Environment(\.colorSchemeContrast) private var contrast
+    var inset: CGFloat = 50
 
     var body: some View {
         Rectangle()
-            .fill(FolioTheme.border)
-            .frame(height: 1)
+            .fill(contrast == .increased ? FolioTheme.secondaryText : FolioTheme.border)
+            .frame(height: contrast == .increased ? 1 : 1 / displayScale)
             .padding(.leading, inset)
+            .accessibilityHidden(true)
     }
 }
 
-/// Clean single-row editorial header shared by all root tabs so content starts immediately without an empty top toolbar bar.
+/// The dot is part of the original SF Rounded glyph, so it stays aligned as the font scales.
+struct FolioWordmark: View {
+    @ScaledMetric(relativeTo: .title2) private var size: CGFloat = 26
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: -size * 0.02) {
+            Text(verbatim: "fol").tracking(-size * 0.02)
+            Text(verbatim: "i")
+                .overlay {
+                    Text(verbatim: "i")
+                        .foregroundStyle(FolioTheme.accent)
+                        .mask(alignment: .top) { Rectangle().frame(height: size * 0.38) }
+                }
+            Text(verbatim: "o")
+        }
+        .font(.system(size: size, weight: .bold, design: .rounded))
+        .foregroundStyle(FolioTheme.text)
+        .fixedSize()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: "folio"))
+        .accessibilityAddTraits([.isHeader, .isStaticText])
+    }
+}
+
 struct FolioPageHeader<Trailing: View>: View {
-    let title: String
-    var subtitle: String? = nil
-    var roundedTitle: Bool = false
+    @ScaledMetric(relativeTo: .largeTitle) private var size: CGFloat = 30
+    let title: String?
     @ViewBuilder let trailing: () -> Trailing
 
-    init(
-        _ title: String, subtitle: String? = nil, roundedTitle: Bool = false,
-        @ViewBuilder trailing: @escaping () -> Trailing = { EmptyView() }
-    ) {
+    init(_ title: String? = nil, @ViewBuilder trailing: @escaping () -> Trailing) {
         self.title = title
-        self.subtitle = subtitle
-        self.roundedTitle = roundedTitle
         self.trailing = trailing
     }
 
-    var body: some View {
-        HStack(alignment: .center, spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(.system(size: 30, weight: .bold, design: roundedTitle ? .rounded : .default))
-                    .tracking(roundedTitle ? -0.9 : -0.4)
-                    .accessibilityAddTraits(.isHeader)
-                if let subtitle {
-                    Text(subtitle)
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(.secondary)
-                }
-            }
-            Spacer(minLength: 8)
-            trailing()
+    @ViewBuilder private var heading: some View {
+        if let title {
+            Text(title)
+                .font(.system(size: size, weight: .bold))
+                .foregroundStyle(FolioTheme.text)
+                .accessibilityAddTraits(.isHeader)
+        } else {
+            FolioWordmark()
         }
-        .padding(.horizontal, 2)
+    }
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: FolioLayout.rowGap) {
+                heading.fixedSize()
+                Spacer(minLength: 0)
+                trailing().fixedSize()
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                heading
+                trailing()
+            }
+        }
+        .frame(maxWidth: .infinity, minHeight: FolioLayout.minHit, alignment: .leading)
+        .padding(.horizontal, 4)
     }
 }
 
