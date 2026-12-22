@@ -511,6 +511,7 @@
 		2F01053756BB3AEBB74CFF3F /* SavingsUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SavingsUITests.swift; sourceTree = "<group>"; };
 		2FFAB187EE723383ADCC9703 /* ImportUndo.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImportUndo.swift; sourceTree = "<group>"; };
 		30438C639729B622E108A396 /* 06-wallet-bank.zip */ = {isa = PBXFileReference; lastKnownFileType = archive.zip; path = "06-wallet-bank.zip"; sourceTree = "<group>"; };
+		30AD78D12B1F1F6FC96854E8 /* folio-iOS-Visual-Guide.pdf */ = {isa = PBXFileReference; lastKnownFileType = image.pdf; path = "folio-iOS-Visual-Guide.pdf"; sourceTree = "<group>"; };
 		30B9866EBBD56AD3D637EDB7 /* agent-planning.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "agent-planning.md"; sourceTree = "<group>"; };
 		30E4219D9A4CE5FFD14039C1 /* BackupFiles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupFiles.swift; sourceTree = "<group>"; };
 		31CB2E695395ED176194E56A /* AgentClassification.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentClassification.swift; sourceTree = "<group>"; };
@@ -570,6 +571,7 @@
 		56D257C11C99855419A61E85 /* overview.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = overview.png; sourceTree = "<group>"; };
 		57348F07868F7A65D43D8509 /* BookkeepingReport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BookkeepingReport.swift; sourceTree = "<group>"; };
 		573EFC1C98D5825D744884F6 /* PlanningFlowTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlanningFlowTests.swift; sourceTree = "<group>"; };
+		58147CF2FF17426DE133F5B6 /* screens.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = screens.png; sourceTree = "<group>"; };
 		58EB671242F8F794D4A3E8FA /* NoticePostingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoticePostingTests.swift; sourceTree = "<group>"; };
 		591F9019F491DE01D2D44E87 /* ShortcutSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShortcutSettingsView.swift; sourceTree = "<group>"; };
 		5B1F6BFBB70A62B9D97B21B5 /* CreditStatements.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CreditStatements.swift; sourceTree = "<group>"; };
@@ -766,6 +768,7 @@
 		C7A29F6485E6C5B2512F72FF /* SpendingPace.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpendingPace.swift; sourceTree = "<group>"; };
 		C8160DA431E8A741D7C2D8A7 /* ModelPrompt.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelPrompt.swift; sourceTree = "<group>"; };
 		C839EEC3BFA728F10B97F156 /* Yuan.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Yuan.swift; sourceTree = "<group>"; };
+		C8BBF75712EE9D9826252130 /* welcome.mp4 */ = {isa = PBXFileReference; path = welcome.mp4; sourceTree = "<group>"; };
 		C9D3F6C9DF6E57CD21A3631A /* PaymentNoticeShortcutTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaymentNoticeShortcutTests.swift; sourceTree = "<group>"; };
 		CA4BCC1A4DBCE4E2235A3E0B /* MailBill.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MailBill.swift; sourceTree = "<group>"; };
 		CA83537FF82B6A7874B8FFA7 /* QuestionParserTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuestionParserTests.swift; sourceTree = "<group>"; };
@@ -1356,9 +1359,12 @@
 		A6D69891B20A393BAEF66F37 /* design */ = {
 			isa = PBXGroup;
 			children = (
+				30AD78D12B1F1F6FC96854E8 /* folio-iOS-Visual-Guide.pdf */,
 				56D257C11C99855419A61E85 /* overview.png */,
 				149D65754C92CBE6138EC07D /* README.md */,
+				58147CF2FF17426DE133F5B6 /* screens.png */,
 				1B66374474A6DB0ECF7CE196 /* tokens.json */,
+				C8BBF75712EE9D9826252130 /* welcome.mp4 */,
 			);
 			path = design;
 			sourceTree = "<group>";
