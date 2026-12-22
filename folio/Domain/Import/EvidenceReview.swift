@@ -37,9 +37,12 @@ extension ImportEvidence {
 
     func canMatch(_ entry: LedgerEntry, supportedBy others: [ImportEvidence]) -> Bool {
         if let noticeTargetID, noticeTargetID != entry.id { return false }
-        guard !entry.isReversed, entry.amountFen == line.amountFen, acceptedVersionFen == nil,
-            entry.businessDay == line.day || abs(entry.occurredAt.timeIntervalSince(line.date)) <= 3 * 86400
-        else { return false }
+        guard !entry.isReversed, entry.amountFen == line.amountFen, acceptedVersionFen == nil else { return false }
+        if source == .bank, line.kind == .credit, entry.linkedIncome != nil {
+            guard line.matchesPlannedIncome(entry, accountID: accountID) else { return false }
+        } else if entry.businessDay != line.day && abs(entry.occurredAt.timeIntervalSince(line.date)) > 3 * 86400 {
+            return false
+        }
         if entry.kind != .transfer && (entry.kind != .repayment || entry.financing != nil),
             let external = line.externalID,
             others.contains(where: {

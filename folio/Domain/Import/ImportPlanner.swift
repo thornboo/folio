@@ -124,6 +124,13 @@ struct ImportPlanner {
             if !options.reviewAll, !options.deferred.contains(line.row),
                 options.reviewReasons[line.row] == nil
             {
+                // A matching tracking reference identifies the pending item,
+                // but a receipt may already have been posted from its plan.
+                if proposal.decision == .post, !proposal.historical,
+                    let account, matcher.mirrorsPlannedIncome(line, account: account)
+                {
+                    proposal.decision = .review(.candidate)
+                }
                 tracking.reconcile(
                     &proposal, account: account, planner: self,
                     creditLeft: account.flatMap { creditLeft[$0.id] }, now: now)
@@ -211,6 +218,16 @@ struct ImportPlanner {
 }
 
 extension StatementLine {
+    /// Normalize both business days to UTC midnight so the entire third day remains eligible.
+    func matchesPlannedIncome(_ entry: LedgerEntry, accountID: String?) -> Bool {
+        guard kind == .credit, direction == .incoming, entry.kind == .income, entry.linkedIncome != nil,
+            !entry.isReversed, !entry.historical, entry.draft.accountID == accountID, entry.amountFen == amountFen,
+            let received = CreditCycle.date(entry.businessDay, timeZone: .gmt),
+            let posted = CreditCycle.date(day, timeZone: .gmt)
+        else { return false }
+        return abs(received.timeIntervalSince(posted)) <= 3 * 86400
+    }
+
     func resemblesReceipt(_ other: StatementLine) -> Bool {
         amountFen == other.amountFen && id != other.id
             && (nearReceipt(other.date, merchant: other.merchant) || ((dateOnly || other.dateOnly) && day == other.day))
@@ -239,6 +256,7 @@ private struct Matcher {
     let source: StatementSource
     let byAmount: [Key: [LedgerEntry]]
     let charges: [Int64: [LedgerEntry]]
+    private let plannedIncome: [Int64: [LedgerEntry]]
     let links: [String: [ImportEvidence]]
     let counts: [Key: Int]
     let pending: [Key: [ImportEvidence]]
@@ -251,6 +269,7 @@ private struct Matcher {
     ) {
         self.source = source
         charges = Dictionary(grouping: entries.filter { !$0.isReversed && $0.kind == .expense }, by: \.amountFen)
+        plannedIncome = Dictionary(grouping: entries.filter { $0.linkedIncome != nil }, by: \.amountFen)
         let images = evidence.filter {
             !$0.undone && $0.state != "ignored" && imageBatches.contains($0.batchID)
         }
@@ -339,10 +358,7 @@ private struct Matcher {
             {
                 return true
             }
-            // Distinct reliable order IDs from this provider are independent purchases.
-            return !linked.contains {
-                $0.source == source && $0.line.externalID != nil && $0.line.externalID != line.externalID
-            }
+            return !distinctOrder(line, from: entry)
         }
         guard !possible.isEmpty else { return nil }
         guard possible.count == 1, counts[key] == 1, let entry = possible.first,
@@ -355,6 +371,21 @@ private struct Matcher {
             abs(other.line.date.timeIntervalSince(line.date)) <= 120, bankProof(line, other: other) == .merchant
         else { return .review(.candidate) }
         return .match(entry.id)
+    }
+
+    /// Different reliable references from the same provider identify independent transactions.
+    private func distinctOrder(_ line: StatementLine, from entry: LedgerEntry) -> Bool {
+        links[entry.id, default: []].contains {
+            $0.source == source && $0.line.externalID != nil && $0.line.externalID != line.externalID
+        }
+    }
+
+    func mirrorsPlannedIncome(_ line: StatementLine, account: ImportAccount) -> Bool {
+        guard source == .bank, line.kind == .credit, account.kind.canIncludeInCash else { return false }
+        return plannedIncome[line.amountFen, default: []].contains {
+            line.matchesPlannedIncome($0, accountID: account.id)
+                && (line.externalID == nil || !distinctOrder(line, from: $0))
+        }
     }
 
     /// A bank may post the final capture several days after the wallet. The actual

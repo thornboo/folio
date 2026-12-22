@@ -4,6 +4,43 @@ import Testing
 @testable import folio
 
 struct ImportPlannerTests {
+    @Test func delayedBankCreditNearReceivedIncomeNeedsReview() throws {
+        let text = """
+            交易时间,商户,收支,金额,支付方式,交易状态,流水号
+            2025-01-01 08:00:00,工资代发,收入,100,工资卡,成功,IN1
+            2025-01-07 23:59:00,工资代发,收入,100,工资卡,成功,IN2
+            2025-01-08 00:01:00,工资代发,收入,100,工资卡,成功,IN3
+            """
+        let document = try StatementReader.decode(Data(text.utf8), format: "csv", preferredSource: .bank)
+        let income = LedgerEntry(
+            id: "paid", draft: .init(kind: .income, amountFen: 10000, accountID: account.id),
+            accountName: account.name, destinationName: nil, occurredAt: try #require(CreditCycle.date("2025-01-04")),
+            businessDay: "2025-01-04", reversedAt: nil, statementID: nil, linkedBill: nil,
+            originalExpenseID: nil, refundedFen: 0, historical: false,
+            linkedIncome: .init(id: "salary", name: "工资", dueOn: "2024-12-31"))
+        let planner = ImportPlanner(document: document, accounts: [account], entries: [income], bills: [], evidence: [])
+        let preview = try planner.preview(options: .init())
+        #expect(preview.items.map(\.decision) == [.review(.candidate), .review(.candidate), .post])
+        #expect(preview.incomeFen == 10000)
+        let eligible = document.lines.map { line in
+            ImportEvidence(
+                batchID: "bank", source: .bank, scope: document.scope, line: line, accountID: account.id,
+                reason: .candidate, conflictsWith: nil, acceptedVersionFen: nil, linkID: nil, transactionID: nil,
+                createdEntry: false, hasActiveEntry: false, state: "pending", undone: false
+            ).canMatch(income, supportedBy: [])
+        }
+        #expect(eligible == [true, true, false])
+        var tracked = planner
+        tracked.funds = [
+            .init(
+                id: "tracked", accountID: account.id, kind: .income, merchant: "工资代发", amountFen: 10000,
+                startedAt: income.occurredAt, businessDay: income.businessDay, expectedOn: nil, expenseID: nil,
+                billID: nil, billName: nil, provider: .bank, orderHash: document.lines[1].externalID, events: [])
+        ]
+        let candidate = try tracked.preview(options: .init()).items[1]
+        #expect(candidate.decision == .review(.candidate) && candidate.settlement == nil)
+    }
+
     @Test func financingRequiresManualReviewOfTheExactCashMovement() throws {
         let text = """
             交易时间,商户,收支,金额,支付方式,交易状态,流水号,交易类型
