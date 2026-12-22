@@ -11,12 +11,16 @@ extension LedgerStore {
         let today = BusinessDay.local(date)
         let accounts = try Self.cashAccounts(db)
         let cash = try Int64.fetchOne(db, sql: "SELECT cash_minor FROM v_available_cash")
-        let entries = try ManualJournal.entries(db)
+        var entries = try ManualJournal.entries(db)
         guard let horizon = PlanningWindow(today: today, cadence: .rolling, rollingDays: 90) else {
             throw PlanningError.invalidDate
         }
-        let expenses = try ManualJournal.spending(db, on: today)
+        let expenses = try entries.lazy.filter { $0.businessDay == today }.reduce(Int64(0)) {
+            try sumFen($0, $1.expenseFen)
+        }
         let imports = try ImportQueries.inbox(db)
+        let merchants = try MerchantQueries.apply(db, entries: &entries, imports: imports)
+        try BatchCorrectionQueries.apply(db, entries: &entries)
         let savings = try SavingsQueries.book(
             db, today: today, entries: entries, accounts: accounts, hasPending: !imports.pending.isEmpty)
         let plan = try PlanningQueries.plan(db, today: today, cash: cash, accounts: accounts, entries: entries)
@@ -33,7 +37,8 @@ extension LedgerStore {
             plannedIncomes: try PlanningQueries.incomes(db, before: horizon.endExclusive, entries: entries),
             projects: try Self.projects(db),
             budgets: try BudgetQueries.all(db, today: today),
-            subscriptions: try SubscriptionQueries.all(db, bills: plan.bills))
+            subscriptions: try SubscriptionQueries.all(db, bills: plan.bills),
+            merchants: merchants, batchCorrections: try BatchCorrectionQueries.receipts(db))
     }
 
     /// The payment form and the write transaction must agree on funds held by this account.
@@ -88,22 +93,10 @@ enum ManualJournal {
         """
 
     static func spending(_ db: Database, on day: String) throws -> Int64 {
-        try Int64.fetchOne(
-            db,
-            sql: """
-                SELECT COALESCE(sum(p.amount_minor - \(returnedAmount)),0)
-                FROM transactions t JOIN postings p ON p.transaction_id = t.id AND p.amount_minor > 0
-                WHERE t.business_day = ? AND t.status = 'posted'
-                    AND (t.kind = 'expense' OR (t.kind='repayment' AND p.component IN ('interest','fee')))
-                    AND t.id = t.operation_id
-                    AND NOT EXISTS (
-                        SELECT 1 FROM transactions r
-                        WHERE r.related_id = t.id AND r.kind = 'reversal' AND r.status = 'posted'
-                    )
-                """, arguments: [day]) ?? 0
+        try entries(db, on: day).reduce(Int64(0)) { try sumFen($0, $1.expenseFen) }
     }
 
-    static func entries(_ db: Database, id: String? = nil) throws -> [LedgerEntry] {
+    static func entries(_ db: Database, id: String? = nil, on day: String? = nil) throws -> [LedgerEntry] {
         var sql = """
             SELECT t.id, t.kind, t.business_day, t.occurred_at, t.memo, t.channel,
                    EXISTS(SELECT 1 FROM fund_events e WHERE e.transaction_id=t.id) AS settles_fund,
@@ -113,7 +106,8 @@ enum ManualJournal {
                    src.id AS account_id, src.name AS account_name,
                    coalesce(m.account_id,dst.id) AS destination_id, coalesce(m.name,dst.name) AS destination_name,
                    m.plan_id, m.kind AS financing_kind, m.principal_minor, m.interest_minor, m.fee_minor,
-                   fs.plan_id AS financed_plan,
+                   fs.plan_id AS financed_plan, split.id AS split_id, merged.id AS merge_id, merged.name AS merge_name,
+                   recovery.id AS recovery_id, recovery.kind AS recovery_kind,
                    \(categoryPath) AS category, undo.occurred_at AS reversed_at, item.statement_id,
                    CASE WHEN t.kind='income' THEN credit.id ELSE debit.id END AS category_posting,
                    d.category_id, d.project_id, d.manually_locked, d.operation_id AS category_operation,
@@ -140,6 +134,9 @@ enum ManualJournal {
             )
             LEFT JOIN v_financing_movements m ON m.transaction_id=t.id
             LEFT JOIN v_financed_sources fs ON fs.source_id=t.id
+            LEFT JOIN expense_splits split ON split.expense_id=t.id AND split.retired_by IS NULL
+            LEFT JOIN v_expense_groups merged ON merged.expense_id=t.id
+            LEFT JOIN v_expense_recoveries recovery ON recovery.transaction_id=t.id
             LEFT JOIN income_occurrences receiptLink ON receiptLink.transaction_id=t.id AND receiptLink.reopened_by IS NULL
             LEFT JOIN income_plans income ON income.id=receiptLink.plan_id
             JOIN accounts src ON src.id = CASE WHEN t.kind IN ('income','refund','collection','loan_draw')
@@ -166,8 +163,12 @@ enum ManualJournal {
             sql += " AND t.id = ?"
             arguments = [id]
         }
+        if let day {
+            sql += " AND t.business_day = ?"
+            arguments += [day]
+        }
         sql += " ORDER BY t.occurred_at DESC, t.rowid DESC"
-        return try Row.fetchAll(db, sql: sql, arguments: arguments).map { row in
+        var result = try Row.fetchAll(db, sql: sql, arguments: arguments).map { row in
             guard let kind = EntryKind(rawValue: row["kind"]) else { throw LedgerError.inconsistentData }
             let draft = EntryDraft(
                 kind: kind, amountFen: row["amount"], accountID: row["account_id"],
@@ -208,7 +209,11 @@ enum ManualJournal {
                 financing: movement, financedPlanID: row["financed_plan"],
                 linkedIncome: (row["income_link"] as String?).map {
                     .init(id: $0, name: row["income_name"], dueOn: row["income_due"])
-                })
+                }, splitID: row["split_id"], mergeID: row["merge_id"], mergeName: row["merge_name"],
+                recoveryID: row["recovery_id"],
+                recoveryKind: (row["recovery_kind"] as String?).flatMap(ExpensePartKind.init(rawValue:)))
         }
+        try ExpenseQueries.hydrate(db, entries: &result, id: id, day: day)
+        return result
     }
 }

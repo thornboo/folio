@@ -159,7 +159,7 @@ private struct BudgetDetail: View {
                             PlanValueLine("剩余日均（含今天）", amount: Yuan.format(item.dailyFen))
                         }
                     } footer: {
-                        Text("按退款后的净支出统计。日均只表示预算内的额度，可支配金额请看首页。")
+                        Text("按退款后个人承担的金额统计。拆分消费只计入符合本预算的部分，同一笔消费只列一次。日均可支配金额请看首页。")
                     }
                     if let change = review?.adjustments.first(where: { $0.id == id }) {
                         Section("AI 本期调整建议") {
@@ -183,18 +183,18 @@ private struct BudgetDetail: View {
                         let small = item.entries.filter { SmallSpending.includes($0, limitFen: Int64(smallLimit)) }
                         Section("计入预算的消费 · \(item.entries.count) 笔") {
                             if !small.isEmpty {
-                                PlanValueLine(
-                                    "其中小额 \(small.count) 笔", amount: Yuan.format(small.reduce(0) { $0 + $1.expenseFen })
-                                )
+                                let subtotal = small.reduce(Int64(0)) { $0 + item.scope.amount(in: $1) }
+                                PlanValueLine("其中小额 \(small.count) 笔", amount: Yuan.format(subtotal))
                             }
                             ForEach(item.entries) { entry in
                                 Button {
                                     selected = entry
                                 } label: {
                                     VStack(alignment: .leading, spacing: 4) {
+                                        let category = entry.expenseParts.isEmpty ? entry.reportingCategory : "拆分消费"
                                         PlanValueLine(
-                                            entry.memo ?? entry.reportingCategory ?? "支出",
-                                            amount: Yuan.format(entry.expenseFen))
+                                            entry.merchantName ?? item.scope.category?.path ?? category ?? "支出",
+                                            amount: Yuan.format(item.scope.amount(in: entry)))
                                         Text("\(entry.businessDay) · \(entry.accountName)").font(.caption)
                                             .foregroundStyle(FolioTheme.secondaryText)
                                     }

@@ -189,7 +189,7 @@ struct AgentConfirmation: View {
                 FolioDivider(inset: 0)
                 LabeledContent("原付款账户", value: original.accountName).font(.subheadline)
                 if refund {
-                    let net = original.amountFen - original.refundedFen
+                    let net = original.recoverableRefundFen
                     if original.refundedFen > 0 {
                         LabeledContent("已退金额", value: Yuan.format(original.refundedFen)).font(.subheadline)
                     }

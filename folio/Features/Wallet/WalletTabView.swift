@@ -138,6 +138,12 @@ struct WalletTabView: View {
                 PlanValueLine("借出未收本金", amount: Yuan.format(receivable))
                     .accessibilityIdentifier("wallet.receivable")
             }
+            if !hidden, let unpaid = snapshot.outstandingClaimsFen, unpaid > 0 {
+                NavigationLink(value: LedgerDestination.expenses) {
+                    PlanValueLine("代付与报销待收", amount: Yuan.format(unpaid))
+                }
+                .accessibilityIdentifier("wallet.recoveries")
+            }
             if !hidden, let payment = nextPayment {
                 FolioDivider(inset: 0)
                 upcoming(payment)

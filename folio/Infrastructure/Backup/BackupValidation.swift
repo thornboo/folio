@@ -45,6 +45,11 @@ enum BackupValidation {
             if version >= 13 { try checkFinancing(db) }
             if version >= 15 { try BudgetQueries.validate(db) }
             if version >= 16 { try SubscriptionQueries.validate(db) }
+            if version >= 17 {
+                try ExpenseQueries.validate(db)
+                try MerchantQueries.validate(db)
+            }
+            if version >= 18 { try BatchCorrectionQueries.validate(db) }
             return version
         }
     }

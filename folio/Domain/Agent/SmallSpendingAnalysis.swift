@@ -47,16 +47,11 @@ struct SmallSpendingAnalysis: Sendable {
         leadingGroup = current.groups.first { !$0.id.isEmpty && $0.entries.count >= 2 }
         frequentGroup = current.groups.first { !$0.id.isEmpty && $0.entries.count >= 3 }
 
-        func category(_ entry: LedgerEntry) -> String { cleaned(entry.primaryCategory) ?? "未分类" }
-        var prior: [String: Int64] = [:]
-        for entry in previous.entries {
-            let key = category(entry)
-            prior[key] = try sumFen(prior[key, default: 0], entry.amountFen - entry.refundedFen)
-        }
-        let grouped = Dictionary(grouping: current.entries, by: category)
-        categories = try grouped.map { name, tickets in
-            let net = try tickets.reduce(Int64(0)) { try sumFen($0, $1.amountFen - $1.refundedFen) }
-            return Category(id: name, count: tickets.count, totalFen: net, previousFen: prior[name, default: 0])
+        let prior = Dictionary(uniqueKeysWithValues: previous.categoryGroups.map { ($0.id, $0.totalFen) })
+        categories = current.categoryGroups.map { group in
+            Category(
+                id: group.id, count: group.entries.count, totalFen: group.totalFen,
+                previousFen: prior[group.id, default: 0])
         }.sorted { lhs, rhs in
             lhs.totalFen == rhs.totalFen ? lhs.id < rhs.id : lhs.totalFen > rhs.totalFen
         }

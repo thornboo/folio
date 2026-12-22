@@ -93,6 +93,7 @@ struct QuestionAnswer: Sendable {
         let title: String
         let entryIDs: [String]
         let intent: QuestionIntent
+        var category: String?
         var id: String { title }
     }
 

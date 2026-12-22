@@ -120,7 +120,7 @@ struct FundRefundSection: View {
 
     var body: some View {
         let refunds = snapshot.fundItems.filter { $0.expenseID == purchase.id && $0.kind == .refund }
-        let canTrack = purchase.refundedFen < purchase.amountFen && !refunds.contains(where: \.isOpen)
+        let canTrack = purchase.recoverableRefundFen > 0 && !refunds.contains(where: \.isOpen)
         if canTrack || !refunds.isEmpty {
             FolioCard {
                 VStack(alignment: .leading, spacing: FolioLayout.rowGap) {

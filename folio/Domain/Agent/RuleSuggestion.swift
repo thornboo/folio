@@ -56,7 +56,7 @@ extension RuleBook {
             for entry in examples(for: source) {
                 guard let detail = entry.classification, detail.locked, !detail.archived,
                     let category = detail.categoryID, let operation = detail.operationID,
-                    entry.refundedFen == 0, entry.amountFen > 0,
+                    entry.refundedFen == 0, entry.amountFen > 0, entry.splitID == nil,
                     (now - RuleSuggestion.window...now).contains(Int64(entry.occurredAt.timeIntervalSince1970)),
                     let sequence = choices[
                         CategoryChoice(

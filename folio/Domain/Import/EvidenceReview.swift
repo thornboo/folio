@@ -38,8 +38,8 @@ extension ImportEvidence {
     func canMatch(_ entry: LedgerEntry, supportedBy others: [ImportEvidence]) -> Bool {
         if let noticeTargetID, noticeTargetID != entry.id { return false }
         guard !entry.isReversed, entry.amountFen == line.amountFen, acceptedVersionFen == nil else { return false }
-        if source == .bank, line.kind == .credit, entry.linkedIncome != nil {
-            guard line.matchesPlannedIncome(entry, accountID: accountID) else { return false }
+        if line.kind == .credit, entry.reviewsCredit(from: source) {
+            guard line.matchesLinkedIncome(entry, accountID: accountID) else { return false }
         } else if entry.businessDay != line.day && abs(entry.occurredAt.timeIntervalSince(line.date)) > 3 * 86400 {
             return false
         }
@@ -75,7 +75,7 @@ extension ImportEvidence {
             && (accountID == nil || accountID == entry.draft.accountID)
             && !entry.isReversed && entry.kind == .expense && entry.businessDay <= line.day
             && (line.dateOnly || entry.occurredAt <= line.date)
-            && entry.amountFen - entry.refundedFen >= line.amountFen
+            && entry.recoverableRefundFen >= line.amountFen
     }
 
     /// An earlier bank file may have described the other leg as ordinary income or spending.

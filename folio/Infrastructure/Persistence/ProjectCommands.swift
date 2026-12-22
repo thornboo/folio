@@ -55,7 +55,7 @@ extension LedgerStore {
 extension LedgerCommand {
     fileprivate func assignProject(_ db: Database, entryID: String, projectID: String?) throws {
         guard let entry = try ManualJournal.entries(db, id: entryID).first,
-            entry.kind == .expense, !entry.isReversed, let detail = entry.classification
+            entry.kind == .expense, !entry.isReversed, entry.splitID == nil, let detail = entry.classification
         else { throw LedgerProjectError.invalidExpense }
         guard detail.projectID != projectID else { return }
         try setProject(db, line: detail.postingID, from: detail, to: projectID)

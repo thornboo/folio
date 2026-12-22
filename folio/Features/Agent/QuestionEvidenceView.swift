@@ -30,7 +30,7 @@ struct QuestionEvidenceView: View {
                             Text(
                                 evidence.intent == .repayments
                                     ? "按每笔实际还款金额展示，包含本金、利息和手续费。"
-                                    : "仅显示计入本次答案的流水。消费扣除关联退款，借贷只计实收实付的利息和手续费。")
+                                    : "仅显示计入本次答案的流水。消费只计符合筛选条件的个人承担金额，已扣除关联退款。借贷只计实收实付的利息和手续费。")
                         }
                         .listRowBackground(FolioTheme.card)
                     }
@@ -54,11 +54,15 @@ struct QuestionEvidenceView: View {
     }
 
     private func row(_ entry: LedgerEntry) -> some View {
-        let amount = QuestionLedger.amount(for: entry, intent: evidence.intent)
+        let amount = QuestionLedger.amount(for: entry, intent: evidence.intent, category: evidence.category)
         let merchant = QuestionLedger.merchant(for: entry, in: snapshot)
-        let title = entry.financing?.kind.title ?? merchant ?? entry.title
-        let category =
-            entry.reportingCategory == title || evidence.intent == .repayments ? nil : entry.reportingCategory
+        let split = !entry.expenseParts.isEmpty
+        let title = entry.financing?.kind.title ?? merchant ?? (split ? entry.memo ?? "拆分支出" : entry.title)
+        let names =
+            split
+            ? entry.categoryTotals(primary: false, matching: evidence.category).keys.sorted().joined(separator: "、")
+            : entry.reportingCategory
+        let category = names == title || evidence.intent == .repayments ? nil : names
         let memo = entry.memo == title || entry.financing != nil ? nil : entry.memo
         let style = entry.categoryStyle
         return HStack(alignment: .top, spacing: 12) {

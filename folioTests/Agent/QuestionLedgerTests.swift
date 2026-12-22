@@ -227,6 +227,37 @@ struct QuestionLedgerTests {
         #expect(absent.amountFen == nil && absent.evidence.isEmpty)
     }
 
+    @Test func splitAnswersCountEachTicketOnceAndKeepOnlyThePersonalCategoryShare() throws {
+        var entry = ticket("split", 2100, refunded: 150, category: "居住", memo: "原始备注")
+        entry.canonicalMerchant = "云朵小铺"
+        entry.splitID = "split"
+        func part(_ id: String, _ amount: Int64, _ name: String?) -> ExpensePart {
+            let parent = name == "餐饮 / 饮品" ? "餐饮" : nil
+            return .init(
+                id: id, kind: name == nil ? .advance : .personal, name: id, amountFen: amount,
+                category: name.map { LedgerCategory(id: $0, path: $0) }, parentID: parent, parentName: parent,
+                project: nil, dueOn: nil, closedBy: nil, recoveries: [])
+        }
+        entry.expenseParts = try ExpensePart.allocate(
+            [part("a", 500, "餐饮 / 饮品"), part("b", 250, "餐饮 / 饮品"), part("c", 300, "交通"), part("d", 1050, nil)],
+            original: entry)
+        var receipt = ticket("recovery", 500, .income)
+        receipt.recoveryID = "recovery"
+        let data = try snapshot([entry, receipt, ticket("pay", 700, .income)])
+        let query = try QuestionParser.parse("本月饮品支出", in: data)
+        let result = try QuestionLedger.answer(query, in: data, limitFen: 3000)
+        let evidence = try #require(result.evidence.first)
+        #expect(result.amountFen == 600 && result.rows.first?.label == "餐饮 / 饮品 · 1 笔")
+        #expect(evidence.entryIDs == ["split"] && evidence.category == "餐饮 / 饮品")
+        #expect(QuestionLedger.amount(for: entry, intent: evidence.intent, category: evidence.category) == 600)
+        #expect(try answer(.small, data, filter: .init(category: "餐饮"), measure: .perEntry).amountFen == 600)
+        #expect(try answer(.expenses, data, filter: .init(category: "居住")).amountFen == 0)
+        let merchants = try answer(.merchants, data)
+        #expect(merchants.amountFen == 900 && merchants.rows.first?.label == "云朵小铺 · 1 笔")
+        #expect(try answer(.income, data).evidence.first?.entryIDs == ["pay"])
+        #expect(try answer(.summary, data).amountFen == -200)
+    }
+
     @Test func invalidQueriesAndBothKindsOfOverflowFailClosed() throws {
         let data = try snapshot([ticket("one", .max), ticket("two", 1)])
         let invalid: [LedgerQuestion] = [

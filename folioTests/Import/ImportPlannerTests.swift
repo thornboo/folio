@@ -4,6 +4,38 @@ import Testing
 @testable import folio
 
 struct ImportPlannerTests {
+    @Test func recoveryMatchesBankEvidenceWithoutSettlingAnotherIncome() throws {
+        let wallet = try plan("2025-01-02 09:00:00,项目组,收入,100,工资卡,成功,W01").document
+        let line = try #require(wallet.lines.first)
+        var entry = LedgerEntry(
+            id: "received", draft: .init(kind: .income, amountFen: line.amountFen, accountID: account.id),
+            accountName: account.name, destinationName: nil, occurredAt: line.date, businessDay: line.day,
+            reversedAt: nil, statementID: nil, linkedBill: nil, originalExpenseID: nil, refundedFen: 0,
+            historical: false)
+        entry.recoveryID = "recovery"
+        let proof = ImportEvidence(
+            batchID: "wallet", source: wallet.source, scope: wallet.scope, line: line, accountID: account.id,
+            reason: nil, conflictsWith: nil, acceptedVersionFen: nil, linkID: "link", transactionID: entry.id,
+            createdEntry: true, hasActiveEntry: true, state: "accepted", undone: false)
+        let bank = try plan(
+            """
+            2025-01-02 09:00:30,支付宝-项目组,收入,100,工资卡,成功,B01
+            2025-01-05 23:59:00,项目组,收入,100,工资卡,成功,B02
+            2025-01-06 09:00:00,工资代发,收入,100,工资卡,成功,B03
+            """, source: .bank
+        ).document
+        var planner = ImportPlanner(document: bank, accounts: [account], entries: [entry], bills: [], evidence: [proof])
+        planner.funds = [
+            .init(
+                id: "pending", accountID: account.id, kind: .income, merchant: "项目组", amountFen: line.amountFen,
+                startedAt: line.date, businessDay: line.day, expectedOn: nil, expenseID: nil, billID: nil,
+                billName: nil, provider: .bank, orderHash: bank.lines.first?.externalID, events: [])
+        ]
+        let preview = try planner.preview(options: .init())
+        #expect(preview.items.map(\.decision) == [.match(entry.id), .review(.candidate), .post])
+        #expect(preview.settlementCount == 0 && preview.incomeFen == line.amountFen && !entry.canLinkIncome)
+    }
+
     @Test func delayedBankCreditNearReceivedIncomeNeedsReview() throws {
         let text = """
             交易时间,商户,收支,金额,支付方式,交易状态,流水号

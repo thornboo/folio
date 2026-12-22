@@ -38,7 +38,7 @@ struct AgentReviewItem: Identifiable {
 
     var net: String? {
         guard kind == .refund, let original else { return nil }
-        let remaining = original.amountFen - original.refundedFen
+        let remaining = original.recoverableRefundFen
         guard event.line.amountFen <= remaining else { return nil }
         return "若确认这笔退款，净支出为 " + Yuan.format(remaining - event.line.amountFen)
     }

@@ -15,11 +15,15 @@ struct BudgetScope: Equatable, Sendable {
         return [project?.name, category?.path].compactMap { $0 }.joined(separator: " · ")
     }
 
-    func includes(_ entry: LedgerEntry) -> Bool {
-        guard entry.expenseFen > 0 else { return false }
-        if let project, entry.classification?.projectID != project.id { return false }
-        guard let category else { return true }
-        return entry.classification?.categoryID == category.id || entry.classification?.parentID == category.id
+    /// Both filters must match the same portion. A subset of the validated
+    /// personal allocations cannot exceed the original expense.
+    func amount(in entry: LedgerEntry) -> Int64 {
+        if isTotal { return entry.expenseFen }
+        return entry.expensePortions.reduce(0) { sum, part in
+            if let project, part.projectID != project.id { return sum }
+            if let category, part.categoryID != category.id && part.parentID != category.id { return sum }
+            return sum + part.amountFen
+        }
     }
 }
 
@@ -83,10 +87,15 @@ struct BudgetProgress: Identifiable, Sendable {
         guard budget.standardFen > 0, budget.limitFen >= 0 else { throw BudgetError.invalidAmount }
         let span = budget.period
         let elapsed = try span.elapsed(on: today)
-        let matches = entries.filter {
-            span.start <= $0.businessDay && $0.businessDay <= min(today, span.end) && budget.scope.includes($0)
+        var matches: [LedgerEntry] = []
+        var spent: Int64 = 0
+        let through = min(today, span.end)
+        for entry in entries where span.start <= entry.businessDay && entry.businessDay <= through {
+            let amount = budget.scope.amount(in: entry)
+            guard amount > 0 else { continue }
+            spent = try sumFen(spent, amount)
+            matches.append(entry)
         }
-        let spent = try matches.reduce(Int64(0)) { try sumFen($0, $1.expenseFen) }
         self.budget = budget
         period = span
         self.elapsed = elapsed

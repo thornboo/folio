@@ -3,6 +3,7 @@ import SwiftUI
 extension SmallSpending.Group {
     fileprivate var title: String { id.isEmpty ? "未注明商户" : id }
     fileprivate var style: FolioCategoryStyle {
+        if isCategory { return FolioCategoryStyle.forCategory(id) }
         if let first = entries.first { return first.categoryStyle }
         return FolioCategoryStyle.forCategory(nil, kind: .expense, title: title)
     }
@@ -56,7 +57,7 @@ struct SmallSpendingView: View {
                                 Spacer()
                                 FolioHelpTip(
                                     title: "小额消费统计规则",
-                                    message: "按原价筛选，合计和平均每笔均已扣除退款。商户按名称或备注归组，分类按一级分类汇总。转账、还款、已撤销和待确认的流水不计入。"
+                                    message: "按原扣款金额筛选，只合计扣除退款后自己承担的部分。商户按统一后的名称或备注分组。同一笔消费在每个一级分类下只计一次，金额只算该分类的份额。"
                                 )
                             }
                             Text(hidden ? "••••" : Yuan.format(scope.totalFen))
@@ -106,7 +107,7 @@ struct SmallSpendingView: View {
                             FolioCard(padding: 6) {
                                 LazyVStack(spacing: 0) {
                                     ForEach(entries) { entry in
-                                        EntryRow(entry: entry, hidden: hidden, showTime: true) { select(entry) }
+                                        ticket(entry, in: scope)
                                             .padding(.horizontal, 10)
                                         if entry.id != entries.last?.id {
                                             FolioDivider(inset: 62)
@@ -140,6 +141,35 @@ struct SmallSpendingView: View {
         }
         .onChange(of: limit) { selection = nil }
         .onChange(of: snapshot.entries.map(\.isReversed)) { selection = nil }
+    }
+
+    @ViewBuilder private func ticket(_ entry: LedgerEntry, in scope: SmallSpending.Group) -> some View {
+        if entry.expenseParts.isEmpty && entry.refundedFen == 0 && entry.canonicalMerchant == nil {
+            EntryRow(entry: entry, hidden: hidden, showTime: true) { select(entry) }
+        } else {
+            let categories = scope.isCategory ? [scope.id] : entry.categoryTotals(primary: true).keys.sorted()
+            let style = FolioCategoryStyle.forCategory(categories.first)
+            Button {
+                select(entry)
+            } label: {
+                FolioLedgerLine(symbol: style.symbol, tint: entry.amountColor) {
+                    Text(entry.merchantName ?? entry.kind.title).font(FolioFont.headline)
+                    Text("\(categories.joined(separator: "、")) · \(entry.subtitle)")
+                        .font(FolioFont.caption).foregroundStyle(FolioTheme.secondaryText).lineLimit(2)
+                    Text(entry.localTimeLabel).font(FolioFont.caption).foregroundStyle(FolioTheme.secondaryText)
+                } value: {
+                    FolioLedgerAmount(hidden ? "••••" : "−" + Yuan.format(scope.amountFen(for: entry)))
+                        .font(FolioFont.amount).privacySensitive()
+                    Text(scope.isCategory ? "本分类份额" : "个人净支出")
+                        .font(FolioFont.caption).foregroundStyle(FolioTheme.secondaryText)
+                }
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("entry.active")
+            .contextMenu {
+                Button("查看详情", systemImage: "doc.text.magnifyingglass") { select(entry) }
+            }
+        }
     }
 
     private func filters(_ groups: [SmallSpending.Group], selected: String?) -> some View {

@@ -179,6 +179,7 @@ extension LedgerStore {
                 throw LedgerError.unknownEntry
             }
             guard !original.isReversed else { throw LedgerError.alreadyReversed }
+            guard original.splitID == nil, !original.isExpenseRecovery else { throw ExpenseError.linked }
             guard original.financing == nil else { throw FinancingError.financed }
             let onlyCategoryChanged =
                 original.draft.kind == input.kind
@@ -205,6 +206,7 @@ extension LedgerStore {
                 return original.id
             }
 
+            guard original.mergeID == nil else { throw ExpenseError.linked }
             guard original.financedPlanID == nil else { throw FinancingError.financed }
             guard original.refundedFen == 0 else { throw LedgerError.dependentRefund }
             guard !original.fundLinked else { throw FundError.linkedEntry }
@@ -235,6 +237,7 @@ extension LedgerStore {
             try Self.postEntry(
                 db, command: recordCommand, input: input, categoryInput: categoryInput,
                 projectID: original.kind == .expense ? original.classification?.projectID : nil)
+            try BatchCorrectionQueries.copyMerchant(db, from: original.id, to: recordCommand.id)
             return recordCommand.id
         }
     }
@@ -264,6 +267,7 @@ extension LedgerStore {
             throw LedgerError.unknownEntry
         }
         guard !original.isReversed else { throw LedgerError.alreadyReversed }
+        guard original.splitID == nil, original.mergeID == nil else { throw ExpenseError.linked }
         guard original.financedPlanID == nil else { throw FinancingError.financed }
         guard original.refundedFen == 0 else { throw LedgerError.dependentRefund }
         if original.hasPendingRefund { throw FundError.pendingRefund }
@@ -276,6 +280,7 @@ extension LedgerStore {
             try command.prepareFinancingUndo(db, original: original, movement: movement)
         }
         try command.start(db, action: "undo", undoOf: original.id)
+        if let recovery = original.recoveryID { try command.releaseRecovery(db, id: recovery) }
         try command.reopenSources(db, transactionID: original.id)
         if let income = original.linkedIncome {
             try command.reopenIncome(db, linkID: income.id, entryID: original.id)

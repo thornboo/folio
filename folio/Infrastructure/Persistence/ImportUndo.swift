@@ -81,6 +81,11 @@ private struct ImportUndoPlan {
                         UNION ALL SELECT 1 FROM savings_events WHERE transaction_id=o.transaction_id AND unlinked_by IS NULL
                         UNION ALL SELECT 1 FROM installments WHERE id=o.transaction_id AND statement_id IS NOT NULL
                         UNION ALL SELECT 1 FROM v_financed_sources WHERE source_id=o.transaction_id
+                        UNION ALL SELECT 1 FROM expense_splits WHERE expense_id=o.transaction_id AND retired_by IS NULL
+                        UNION ALL SELECT 1 FROM v_expense_groups WHERE expense_id=o.transaction_id
+                        UNION ALL SELECT 1 FROM v_expense_recoveries WHERE transaction_id=o.transaction_id
+                        UNION ALL SELECT 1 FROM batch_correction_items i WHERE i.entry_id=o.transaction_id
+                            AND NOT EXISTS (SELECT 1 FROM operations u WHERE u.undo_of=i.batch_id)
                         UNION ALL SELECT 1 FROM posting_details d JOIN postings p ON p.id=d.posting_id
                             WHERE p.transaction_id=o.transaction_id AND (d.project_id IS NOT NULL OR (
                                 d.operation_id<>p.transaction_id

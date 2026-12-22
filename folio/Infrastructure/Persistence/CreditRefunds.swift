@@ -32,7 +32,7 @@ extension LedgerStore {
         evidence: ImportEvidence? = nil, trackingID: String? = nil, automatic: Bool = false
     ) throws {
         guard original.kind == .expense, !original.isReversed, amountFen > 0,
-            amountFen <= original.amountFen - original.refundedFen, command.day >= original.businessDay,
+            amountFen <= original.recoverableRefundFen, command.day >= original.businessDay,
             evidence?.line.dateOnly == true || command.seconds >= Int64(original.occurredAt.timeIntervalSince1970)
         else { throw CreditError.invalidRefund }
         let account = original.draft.accountID

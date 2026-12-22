@@ -113,6 +113,7 @@ struct FundReconciliation {
             proposal.decision = .post
         } else if case .match(let id) = proposal.decision {
             guard let existing = planner.entries.first(where: { $0.id == id }), !existing.settlesFund,
+                !existing.hasExpenseArrangement,
                 existing.draft.accountID == item.accountID, existing.businessDay >= item.businessDay,
                 !existing.historical, existing.kind == item.kind.entryKind, existing.amountFen == line.amountFen
             else { return }

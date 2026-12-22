@@ -34,10 +34,13 @@ extension PlanningQueries {
             if bills.contains(where: { CreditCycle.date($0.dueOn, timeZone: .gmt) == nil }) {
                 throw PlanningError.invalidDate
             }
-            let spent = try entries.lazy.filter {
-                $0.kind == .expense && !$0.isReversed && $0.businessDay == today
-                    && ($0.primaryCategory == "餐饮" || $0.primaryCategory == "交通") && $0.linkedBill == nil
-            }.reduce(0) { try sumFen($0, $1.amountFen - $1.refundedFen) }
+            var spent: Int64 = 0
+            for entry in entries
+            where entry.kind == .expense && entry.businessDay == today && entry.linkedBill == nil {
+                for part in entry.expensePortions where part.primary == "餐饮" || part.primary == "交通" {
+                    spent = try sumFen(spent, part.amountFen)
+                }
+            }
             let wishes = try Int64.fetchAll(db, sql: "SELECT reserved_minor FROM v_reserves WHERE purpose='goal'")
                 .reduce(0) { try sumFen($0, $1) }
             let schedule = try obligations(db, window: window, protectCredit: preferences.reserveFutureCredit)

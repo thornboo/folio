@@ -70,13 +70,21 @@ extension EntryKind {
 extension LedgerEntry {
     var title: String {
         if financing != nil && memo == destinationName { return kind.title }
-        return memo ?? category ?? kind.title
+        if let recoveryKind { return recoveryKind == .advance ? "收回代付" : "报销到账" }
+        return canonicalMerchant ?? memo ?? category ?? kind.title
     }
 
     func matchesLedgerSearch(_ query: String) -> Bool {
         query.isEmpty
-            || [title, subtitle, reportingCategory ?? "", kind.title, channel ?? "", financing?.kind.title ?? ""]
-                .contains { $0.localizedCaseInsensitiveContains(query) }
+            || [
+                title, subtitle, reportingCategory ?? "", kind.title, channel ?? "", financing?.kind.title ?? "",
+                memo ?? "", mergeName ?? "",
+            ]
+            .contains { $0.localizedCaseInsensitiveContains(query) }
+            || expenseParts.contains { part in
+                [part.name, part.category?.path, part.project?.name].compactMap { $0 }
+                    .contains { $0.localizedCaseInsensitiveContains(query) }
+            }
     }
 
     var localTimeLabel: String {
@@ -111,6 +119,8 @@ extension LedgerEntry {
 
     var accountingNote: String? {
         switch kind {
+        case .income where isExpenseRecovery: "回款不计收入"
+        case .expense where splitID != nil: "已拆分"
         case .repayment where expenseFen > 0: "仅息费计入支出"
         case .collection where incomeFen > 0: "仅息费计入收入"
         case .transfer, .repayment, .loanDraw, .loanOut, .collection: "不计收支"
@@ -212,6 +222,9 @@ extension SavingsError: LocalizedError {
 
 func messageForLedgerError(_ error: Error) -> String {
     if let error = error as? BudgetError { return error.localizedDescription }
+    if let error = error as? ExpenseError { return error.localizedDescription }
+    if let error = error as? MerchantError { return error.localizedDescription }
+    if let error = error as? BatchCorrectionError { return error.localizedDescription }
     if let error = error as? LedgerProjectError { return error.localizedDescription }
     if let message = (error as? IncomePlanError)?.errorDescription { return message }
     if let message = (error as? FinancingError)?.errorDescription { return message }

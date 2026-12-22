@@ -15,9 +15,10 @@ struct BudgetHistory: Sendable {
         var blocks: [Int64] = [0, 0, 0]
         var dates = Set<String>()
 
-        mutating func add(_ entry: LedgerEntry, block: Int) throws {
-            blocks[block] = try sumFen(blocks[block], entry.expenseFen)
-            dates.insert(entry.businessDay)
+        mutating func add(_ amount: Int64, on day: String, block: Int) throws {
+            guard amount > 0 else { return }
+            blocks[block] = try sumFen(blocks[block], amount)
+            dates.insert(day)
         }
 
         func amount(for days: Int, observed: Int) throws -> Int64? {
@@ -69,14 +70,14 @@ struct BudgetHistory: Sendable {
                 income[block] = try sumFen(income[block], entry.incomeFen)
             }
             guard entry.expenseFen > 0 else { continue }
-            try all.add(entry, block: block)
+            try all.add(entry.expenseFen, on: entry.businessDay, block: block)
             rows.append((entry, block))
-            if let classification = entry.classification {
-                for id in [classification.categoryID, classification.parentID].compactMap({ $0 }) {
-                    try categories[id, default: Sample()].add(entry, block: block)
+            for part in entry.expensePortions {
+                for id in Set([part.categoryID, part.parentID].compactMap({ $0 })) {
+                    try categories[id, default: Sample()].add(part.amountFen, on: entry.businessDay, block: block)
                 }
-                if let id = classification.projectID {
-                    try projects[id, default: Sample()].add(entry, block: block)
+                if let id = part.projectID {
+                    try projects[id, default: Sample()].add(part.amountFen, on: entry.businessDay, block: block)
                 }
             }
         }
@@ -97,8 +98,8 @@ struct BudgetHistory: Sendable {
         case (nil, let project?): sample = projects[project.id]
         case (.some, .some):
             var combined = Sample()
-            for row in rows where scope.includes(row.entry) {
-                try combined.add(row.entry, block: row.block)
+            for row in rows {
+                try combined.add(scope.amount(in: row.entry), on: row.entry.businessDay, block: row.block)
             }
             sample = combined
         }

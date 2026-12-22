@@ -12,7 +12,7 @@ struct ActivityTabView: View {
             switch self {
             case .all: true
             case .expense: entry.kind == .expense || entry.kind == .refund || entry.expenseFen > 0
-            case .income: entry.kind == .income || entry.incomeFen > 0
+            case .income: (entry.kind == .income && !entry.isExpenseRecovery) || entry.incomeFen > 0
             case .transfer: entry.kind == .transfer || (entry.kind == .repayment && entry.financing == nil)
             case .financing: entry.financing != nil
             }
@@ -138,6 +138,19 @@ struct ActivityTabView: View {
                 }
                 .accessibilityHint("导入账单、处理待核对记录")
                 .accessibilityIdentifier("history.imports")
+
+                Menu {
+                    Button("拆分与回款", systemImage: "person.2") { push(.expenses) }
+                    Button("批量修正", systemImage: "checklist") { push(.corrections) }
+                    Button("商户管理", systemImage: "storefront") { push(.merchants) }
+                    Button("账本健康检查", systemImage: "stethoscope") { push(.health) }
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                        .font(.title2)
+                        .frame(width: FolioLayout.minHit, height: FolioLayout.minHit)
+                }
+                .accessibilityLabel("整理账单")
+                .accessibilityIdentifier("history.organize")
 
                 Button(action: record) {
                     Image(systemName: "plus")
@@ -316,15 +329,16 @@ struct ActivityTabView: View {
     }
 
     private func breakdown(_ entries: [LedgerEntry], total: Int64) -> some View {
-        let groups = Dictionary(grouping: entries.filter { $0.expenseFen > 0 }) { $0.reportingCategory ?? "未分类" }
-        let amounts = groups.mapValues { $0.reduce(Int64(0)) { $0 + $1.expenseFen } }
+        let amounts = entries.reduce(into: [String: Int64]()) { result, entry in
+            result.merge(entry.categoryTotals(primary: false), uniquingKeysWith: +)
+        }
         let names = amounts.keys.sorted { a, b in
             let first = amounts[a, default: 0], second = amounts[b, default: 0]
             return first == second ? a < b : first > second
         }
         return VStack(alignment: .leading, spacing: 12) {
             FolioDivider(inset: 0)
-            Text("当月支出分类 · 已扣除关联退款")
+            Text("当月个人支出分类 · 已扣除关联退款")
                 .font(FolioFont.caption).foregroundStyle(FolioTheme.secondaryText)
             ForEach(names, id: \.self) { name in
                 let amount = amounts[name, default: 0]

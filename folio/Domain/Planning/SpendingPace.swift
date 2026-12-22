@@ -49,7 +49,7 @@ struct SpendingPace: Sendable, Equatable {
             guard entry.refundedFen >= 0, entry.refundedFen <= entry.amountFen else {
                 throw LedgerError.invalidAmount
             }
-            let net = entry.amountFen - entry.refundedFen
+            let net = entry.expenseFen
             guard net > 0 else { continue }
             if entry.businessDay == today {
                 todayTotal = try sumFen(todayTotal, net)
@@ -58,11 +58,12 @@ struct SpendingPace: Sendable, Equatable {
             active.insert(entry.businessDay)
             count += 1
             total = try sumFen(total, net)
-            let category = cleaned(entry.primaryCategory) ?? "未分类"
-            categories[category] = try sumFen(categories[category, default: 0], net)
+            for (category, amount) in entry.categoryTotals(primary: true) {
+                categories[category] = try sumFen(categories[category, default: 0], amount)
+            }
 
             // A partial refund changes the net amount, never the original small-ticket threshold.
-            guard entry.amountFen <= limitFen, let name = cleaned(entry.memo),
+            guard entry.amountFen <= limitFen, let name = entry.merchantName,
                 name != cleaned(entry.channel), !Self.genericNames.contains(name),
                 !name.contains(where: { "*＊•●…".contains($0) })
             else { continue }

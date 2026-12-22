@@ -104,7 +104,7 @@ struct AgentReadTools: Sendable {
         for ids in links.values where ids.count > 1 { contested.formUnion(ids) }
         for entry in snapshot.entries {
             guard let claims = refunds[entry.id], claims.count > 1 else { continue }
-            var remaining = entry.amountFen - entry.refundedFen
+            var remaining = entry.recoverableRefundFen
             for claim in claims {
                 if claim.line.amountFen > remaining {
                     contested.formUnion(claims.map(\.id))

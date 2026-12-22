@@ -195,6 +195,9 @@ struct QuestionTerms {
         var paths = Set(snapshot.expenseCategories.map(\.path))
         paths.formUnion(EntryKind.expense.categories + EntryKind.income.categories)
         paths.formUnion(snapshot.entries.lazy.compactMap(\.reportingCategory))
+        for entry in snapshot.entries where !entry.isReversed && !entry.expenseParts.isEmpty {
+            paths.formUnion(entry.expenseParts.compactMap { $0.category?.path })
+        }
         paths.insert("未分类")
         var aliases = [(String, String)]()
         for path in paths {

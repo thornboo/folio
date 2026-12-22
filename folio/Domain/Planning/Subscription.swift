@@ -60,6 +60,7 @@ extension LedgerSnapshot {
         for entry in entries
         where entry.kind == .expense && !entry.isReversed && !entry.historical
             && entry.businessDay <= plan.window.today && entry.refundedFen == 0 && entry.linkedBill == nil
+            && !entry.hasExpenseArrangement
             && entry.linkedWish == nil && !entry.fundLinked && entry.financedPlanID == nil
         {
             guard let name = QuestionLedger.merchant(for: entry, in: self) ?? cleaned(entry.memo),

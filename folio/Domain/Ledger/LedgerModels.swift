@@ -112,7 +112,16 @@ struct LedgerEntry: Identifiable, Sendable {
     var financing: FinancingMovement?
     var financedPlanID: String?
     var linkedIncome: BillLink?
-    var canLinkIncome: Bool { kind == .income && !isReversed && !historical && linkedIncome == nil }
+    var splitID: String?
+    var expenseParts: [ExpensePart] = []
+    var mergeID: String?
+    var mergeName: String?
+    var recoveryID: String?
+    var recoveryKind: ExpensePartKind?
+    var canonicalMerchant: String?
+    var canLinkIncome: Bool {
+        kind == .income && !isReversed && !historical && linkedIncome == nil && !isExpenseRecovery
+    }
     var fundLinked: Bool { settlesFund || hasPendingRefund }
 
     var unassignedTransferFen: Int64 {
@@ -133,22 +142,22 @@ struct LedgerEntry: Identifiable, Sendable {
     /// Cash transfers and principal never contribute to spending or earnings.
     var expenseFen: Int64 {
         guard !isReversed else { return 0 }
-        if kind == .expense { return amountFen - refundedFen }
+        if kind == .expense { return personalFen }
         return kind == .repayment ? financing?.costFen ?? 0 : 0
     }
 
     var incomeFen: Int64 {
         guard !isReversed else { return 0 }
-        if kind == .income { return amountFen }
+        if kind == .income { return isExpenseRecovery ? 0 : amountFen }
         return kind == .collection ? financing?.costFen ?? 0 : 0
     }
 
     var canEditCategory: Bool {
-        !isReversed && (kind == .expense || kind == .income)
+        !isReversed && splitID == nil && !isExpenseRecovery && (kind == .expense || kind == .income)
     }
 
     func canFullEdit(sources: [ImportEvidence]) -> Bool {
-        !isReversed
+        !isReversed && !hasExpenseArrangement
             && (kind == .expense || kind == .income || kind == .transfer)
             && refundedFen == 0
             && statementID == nil
@@ -162,7 +171,7 @@ struct LedgerEntry: Identifiable, Sendable {
     }
 
     func canCompleteWish(priceFen: Int64) -> Bool {
-        kind == .expense && amountFen == priceFen && !isReversed && !historical && refundedFen == 0
+        kind == .expense && amountFen == priceFen && !isReversed && !historical && refundedFen == 0 && splitID == nil
             && linkedBill == nil && linkedWish == nil
     }
 }
@@ -187,6 +196,8 @@ struct LedgerSnapshot: Sendable {
     var projects: [LedgerProject] = []
     var budgets: [SpendingBudget] = []
     var subscriptions: [Subscription] = []
+    var merchants = MerchantBook()
+    var batchCorrections: [BatchCorrectionReceipt] = []
 
     var loanDebtFen: Int64? {
         try? financingPlans.filter { !$0.kind.isCredit && !$0.kind.isReceivable }
@@ -214,8 +225,10 @@ struct LedgerSnapshot: Sendable {
         else { return nil }
         let (net, overflow) = cashFen.addingReportingOverflow(cardCreditFen - creditDebtFen)
         let (total, excess) = net.addingReportingOverflow(paidDepositFen)
+        guard let outstandingClaimsFen else { return nil }
         let (assets, outOfRange) = total.addingReportingOverflow(receivableFen - loanDebtFen)
-        return overflow || excess || outOfRange ? nil : assets
+        let (netAssets, tooLarge) = assets.addingReportingOverflow(outstandingClaimsFen)
+        return overflow || excess || outOfRange || tooLarge ? nil : netAssets
     }
 
     /// Only estimates depend on a valid planning schedule. Confirmed statements

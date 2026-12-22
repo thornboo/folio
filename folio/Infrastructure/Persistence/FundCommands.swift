@@ -37,7 +37,7 @@ extension LedgerStore {
                     expense.kind == .expense, !expense.isReversed, !expense.historical,
                     expense.draft.accountID == accountID, command.day >= expense.businessDay,
                     command.seconds >= Int64(expense.occurredAt.timeIntervalSince1970),
-                    amountFen <= expense.amountFen - expense.refundedFen
+                    amountFen <= expense.recoverableRefundFen
                 else { throw CreditError.invalidRefund }
                 guard try FundQueries.refundID(db, expense: expenseID) == nil else { throw FundError.pendingRefund }
             } else if kind.reservesFunds || kind == .deposit {
@@ -173,7 +173,8 @@ extension LedgerCommand {
     func attachFund(_ db: Database, item: FundItem, entry: LedgerEntry, amount: Int64) throws {
         guard item.kind != .refund, item.accepts(amount),
             item.billID == nil || (entry.linkedBill == nil && entry.linkedWish == nil),
-            !entry.isReversed, !entry.historical, !entry.settlesFund, entry.draft.accountID == item.accountID,
+            !entry.isReversed, !entry.historical, !entry.settlesFund, !entry.hasExpenseArrangement,
+            entry.draft.accountID == item.accountID,
             entry.kind == item.kind.entryKind, entry.amountFen == amount,
             entry.businessDay >= item.businessDay, entry.businessDay <= day
         else { throw FundError.invalidSettlement }

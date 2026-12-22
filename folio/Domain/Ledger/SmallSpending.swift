@@ -6,9 +6,14 @@ struct SmallSpending: Sendable {
         let id: String
         var entries: [LedgerEntry] = []
         var totalFen: Int64 = 0
+        var isCategory = false
 
         var activeDays: Int { Set(entries.map(\.businessDay)).count }
         var averageTicketFen: Int64? { entries.isEmpty ? nil : totalFen / Int64(entries.count) }
+
+        func amountFen(for entry: LedgerEntry) -> Int64 {
+            isCategory ? entry.categoryTotals(primary: true)[id, default: 0] : entry.expenseFen
+        }
 
         func share(of total: Int64) -> Double {
             total > 0 ? Double(totalFen) / Double(total) : 0
@@ -24,13 +29,13 @@ struct SmallSpending: Sendable {
 
     /// Compute the second breakdown only when requested by the detail view.
     var categoryGroups: [Group] {
-        Self.grouped(entries) { cleaned($0.primaryCategory) ?? "未分类" }
+        Self.grouped(entries, byCategory: true)
     }
 
     /// Test the original ticket price. A refund cannot turn a large purchase into a small one.
     static func includes(_ entry: LedgerEntry, limitFen: Int64) -> Bool {
         entry.kind == .expense && !entry.isReversed && entry.amountFen <= limitFen
-            && entry.refundedFen >= 0 && entry.refundedFen < entry.amountFen
+            && entry.refundedFen >= 0 && entry.refundedFen < entry.amountFen && entry.expenseFen > 0
     }
 
     init(entries: [LedgerEntry], today: String, limitFen: Int64, todayOnly: Bool = false) throws {
@@ -53,24 +58,32 @@ struct SmallSpending: Sendable {
         }
         let total = try qualifying.reduce(Int64(0)) { try sumFen($0, $1.expenseFen) }
         all = Group(id: "", entries: qualifying, totalFen: total)
-        groups = Self.grouped(qualifying) { entry in
-            entry.memo == entry.channel ? "" : (cleaned(entry.memo) ?? "")
-        }
+        groups = Self.grouped(qualifying, byCategory: false)
     }
 
-    private static func grouped(_ entries: [LedgerEntry], by key: (LedgerEntry) -> String) -> [Group] {
+    private static func grouped(_ entries: [LedgerEntry], byCategory: Bool) -> [Group] {
         var positions: [String: Int] = [:]
         var result: [Group] = []
         for entry in entries {
-            let name = key(entry)
-            let index = positions[name] ?? result.count
-            if index == result.count {
-                positions[name] = index
-                result.append(Group(id: name))
+            func add(_ name: String, amount: Int64) {
+                let index = positions[name] ?? result.count
+                if index == result.count {
+                    positions[name] = index
+                    result.append(Group(id: name, isCategory: byCategory))
+                }
+                result[index].entries.append(entry)
+                // Positive subtotals are bounded by the checked sum of all qualifying tickets.
+                result[index].totalFen += amount
             }
-            result[index].entries.append(entry)
-            // Positive subtotals are bounded by the checked sum of all qualifying tickets.
-            result[index].totalFen += entry.expenseFen
+            if byCategory {
+                // Multiple portions of a single ticket can share a parent.
+                for (name, amount) in entry.categoryTotals(primary: true).sorted(by: { $0.key < $1.key }) {
+                    add(name, amount: amount)
+                }
+            } else {
+                let merchant = entry.merchantName
+                add(merchant == cleaned(entry.channel) ? "" : (merchant ?? ""), amount: entry.expenseFen)
+            }
         }
         // Equal totals retain first appearance in the journal's newest-first ordering.
         return result.sorted { $0.totalFen > $1.totalFen }

@@ -229,6 +229,10 @@ struct EntryRow: View {
             if hidden, entry.financing != nil { return entry.accountName }
             return entry.subtitle
         case .expense, .income:
+            if entry.isExpenseRecovery { return entry.subtitle }
+            if entry.splitID != nil || entry.mergeName != nil {
+                return [entry.mergeName, entry.subtitle].compactMap { $0 }.joined(separator: " · ")
+            }
             let category = entry.memo == nil ? nil : entry.category
             return [category, entry.subtitle].compactMap { $0 }.joined(separator: " · ")
         }
@@ -258,6 +262,10 @@ struct EntryRow: View {
                     .privacySensitive()
                 if entry.isReversed {
                     Text("已撤销").font(FolioFont.caption).foregroundStyle(FolioTheme.secondaryText)
+                } else if entry.splitID != nil && !hidden {
+                    FolioLedgerAmount("自付 \(Yuan.format(entry.expenseFen))")
+                        .font(FolioFont.caption).foregroundStyle(FolioTheme.secondaryText)
+                        .privacySensitive()
                 } else if entry.refundedFen > 0 && !hidden {
                     FolioLedgerAmount("已退 \(Yuan.format(entry.refundedFen))")
                         .font(FolioFont.caption).monospacedDigit()
@@ -306,7 +314,7 @@ struct EntryDetail: View {
     private var canEditAny: Bool { canFullEdit || entry.canEditCategory }
     private var canRefund: Bool {
         !hidden && entry.kind == .expense && !entry.isReversed && !entry.historical
-            && entry.refundedFen < entry.amountFen && entry.occurredAt <= Date()
+            && entry.recoverableRefundFen > 0 && entry.occurredAt <= Date()
             && snapshot.creditAccounts.contains { $0.id == entry.draft.accountID && $0.kind.isCredit }
             && !snapshot.fundItems.contains { $0.expenseID == entry.id && $0.isOpen }
     }
@@ -338,9 +346,12 @@ struct EntryDetail: View {
                     .strikethrough(entry.isReversed)
                     .foregroundStyle(hidden ? FolioTheme.secondaryText : entry.amountColor)
                     .accessibilityLabel(hidden ? "金额已隐藏" : amount)
-                Text([entry.kind.title, entry.accountingNote].compactMap { $0 }.joined(separator: " · "))
-                    .font(FolioFont.detail)
-                    .foregroundStyle(FolioTheme.secondaryText)
+                Text(
+                    [entry.isExpenseRecovery ? entry.title : entry.kind.title, entry.accountingNote]
+                        .compactMap { $0 }.joined(separator: " · ")
+                )
+                .font(FolioFont.detail)
+                .foregroundStyle(FolioTheme.secondaryText)
                 if entry.isReversed {
                     Text("已撤销").font(FolioFont.headline).foregroundStyle(FolioTheme.secondaryText)
                 }
@@ -377,10 +388,15 @@ struct EntryDetail: View {
                                 FolioDivider(inset: 0)
                                 detailRow("支付渠道", value: channel)
                             }
-                            if entry.kind == .expense || entry.kind == .income {
+                            if let merchant = entry.canonicalMerchant {
                                 FolioDivider(inset: 0)
-                                detailRow("分类", value: entry.category ?? "未分类")
-                                if !hidden, let detail = entry.classification, detail.agentAssigned,
+                                detailRow("商户", value: merchant)
+                            }
+                            if entry.kind == .expense || (entry.kind == .income && !entry.isExpenseRecovery) {
+                                FolioDivider(inset: 0)
+                                detailRow(entry.splitID == nil ? "分类" : "原分类", value: entry.category ?? "未分类")
+                                if !hidden, entry.splitID == nil, let detail = entry.classification,
+                                    detail.agentAssigned,
                                     !detail.locked, let operationID = detail.operationID
                                 {
                                     Button {
@@ -397,7 +413,7 @@ struct EntryDetail: View {
                                     .accessibilityIdentifier("detail.rule")
                                 }
                             }
-                            if !hidden, entry.kind == .expense, !entry.isReversed {
+                            if !hidden, entry.kind == .expense, !entry.isReversed, entry.splitID == nil {
                                 EntryProjectRow(entryID: entry.id, issue: $issue)
                             }
                             FolioDivider(inset: 0)
@@ -405,8 +421,10 @@ struct EntryDetail: View {
                             if entry.refundedFen > 0 {
                                 FolioDivider(inset: 0)
                                 detailRow("已退款", value: hidden ? "••••" : Yuan.format(entry.refundedFen))
+                            }
+                            if entry.refundedFen > 0 || entry.splitID != nil {
                                 FolioDivider(inset: 0)
-                                detailRow("实际支出", value: hidden ? "••••" : Yuan.format(entry.amountFen - entry.refundedFen))
+                                detailRow("个人支出", value: hidden ? "••••" : Yuan.format(entry.expenseFen))
                             }
                             if BusinessDay.local(entry.occurredAt) != entry.businessDay {
                                 FolioDivider(inset: 0)
@@ -451,6 +469,9 @@ struct EntryDetail: View {
                         }
                     }
 
+                    if !hidden && !entry.isReversed {
+                        ExpenseDetailLink(entry: entry, snapshot: snapshot)
+                    }
                     if let wish = entry.linkedWish {
                         FolioCard {
                             VStack(alignment: .leading, spacing: 8) {
@@ -538,6 +559,9 @@ struct EntryDetail: View {
                             .font(.footnote).foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, 6)
+                    } else if entry.hasExpenseArrangement {
+                        Text("撤销前请先解除合并、拆分或回款关联。")
+                            .font(.footnote).foregroundStyle(.secondary)
                     } else if !entry.isReversed && entry.savingsLinkedFen == 0 {
                         Button(role: .destructive) {
                             confirming = true
@@ -678,7 +702,7 @@ private struct CreditRefundForm: View {
     @State private var date = Date()
     @State private var request = UUID()
 
-    private var remaining: Int64 { purchase.amountFen - purchase.refundedFen }
+    private var remaining: Int64 { purchase.recoverableRefundFen }
     private var amount: Int64 { Yuan.parse(value) ?? 0 }
 
     var body: some View {

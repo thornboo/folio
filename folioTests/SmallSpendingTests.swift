@@ -69,6 +69,34 @@ struct SmallSpendingTests {
         #expect(dining.share(of: ninety.totalFen) == 0.75)
     }
 
+    @Test func splitTicketsCountOncePerParentAndUsePersonalAmounts() throws {
+        func part(_ name: String, _ amount: Int64, parent: String? = nil, advance: Bool = false) -> ExpensePart {
+            ExpensePart(
+                id: name, kind: advance ? .advance : .personal, name: name, amountFen: amount,
+                category: advance ? nil : .init(id: name, path: name), parentID: parent, parentName: parent,
+                project: nil, dueOn: nil, closedBy: nil, recoveries: [])
+        }
+        var ticket = entry("门店一", 3000, returned: 200)
+        ticket.canonicalMerchant = "茶铺"
+        ticket.expenseParts = try ExpensePart.allocate(
+            [
+                part("茶", 1000, parent: "餐饮"), part("点心", 600, parent: "餐饮"), part("交通", 300),
+                part("同事", 1100, advance: true),
+            ], original: ticket)
+        var advance = entry("茶铺", 800)
+        advance.expenseParts = [part("同事", 800, advance: true)]
+        let entries = [ticket, advance, entry("茶铺", 700, category: "餐饮")]
+        let analysis = try SmallSpendingAnalysis(entries: entries, today: "2025-03-02", limitFen: 3000)
+        #expect(analysis.current.totalFen == 2400 && analysis.current.entries.count == 2)
+        #expect(analysis.leadingGroup?.id == "茶铺" && analysis.leadingGroup?.totalFen == 2400)
+        #expect(analysis.categories.map(\.totalFen) == [2100, 300] && analysis.categories.first?.count == 2)
+        let dining = try #require(analysis.current.categoryGroups.first)
+        #expect(dining.id == "餐饮" && dining.amountFen(for: ticket) == 1400)
+        #expect(!SmallSpending.includes(ticket, limitFen: 2999))
+        let pace = try SpendingPace(entries: entries, today: "2025-03-02", limitFen: 3000)
+        #expect(pace.topCategory == "餐饮" && pace.categoryFen == 2100 && pace.merchantFen == 2400)
+    }
+
     @Test func invalidThresholdAndOverflowDoNotProduceAFalseTotal() throws {
         #expect(throws: LedgerError.invalidAmount) {
             try SmallSpending(entries: [], today: "2025-03-01", limitFen: 0)

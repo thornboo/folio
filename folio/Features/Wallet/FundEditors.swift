@@ -61,7 +61,7 @@ struct FundEditor: View {
         if merchant.unicodeScalars.count > 80 { return "商户或事项最多 80 个字符。" }
         if !value.isEmpty && Yuan.parse(value) == 0 { return "金额需大于零。" }
         if let purchase {
-            if amount > purchase.amountFen - purchase.refundedFen { return "退款不能超过剩余可退金额。" }
+            if amount > purchase.recoverableRefundFen { return "退款不能超过剩余可退金额。" }
             if date < purchase.occurredAt { return "退款申请时间不能早于原消费。" }
         }
         if account?.includesInOpening(date) == true { return LedgerError.beforeOpening.errorDescription }
@@ -79,7 +79,7 @@ struct FundEditor: View {
             Section {
                 if let purchase {
                     LabeledContent("原消费", value: purchase.title)
-                    let remaining = purchase.amountFen - purchase.refundedFen
+                    let remaining = purchase.recoverableRefundFen
                     PlanValueLine("剩余可退", amount: Yuan.format(remaining))
                     Button("填入剩余可退金额") { value = Yuan.input(remaining) }
                         .accessibilityIdentifier("fund.refundFull")

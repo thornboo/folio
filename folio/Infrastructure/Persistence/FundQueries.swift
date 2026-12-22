@@ -86,6 +86,12 @@ enum FundQueries {
         _ db: Database, item: FundItem, command: LedgerCommand, action: FundAction,
         amount: Int64 = 0, transaction: String? = nil, automatic: Bool = false, linkedExisting: Bool = false
     ) throws {
+        // Automatic evidence matches bypass attachFund. Keep the evidence link independent of settlement.
+        if automatic, linkedExisting, let transaction,
+            try ManualJournal.entries(db, id: transaction).first?.hasExpenseArrangement != false
+        {
+            throw FundError.invalidSettlement
+        }
         if let billID = item.billID, let transaction {
             guard item.amountFen == amount else { throw PlanningError.unmatchedExpense }
             try command.settleBill(db, billID: billID, entryID: transaction)

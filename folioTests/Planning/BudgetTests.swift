@@ -74,6 +74,44 @@ struct BudgetTests {
         }
     }
 
+    @Test func splitExpensesMatchTheSamePortionAcrossProgressAndHistory() async throws {
+        try await AgentTestLedger.withLedger { store, _ in
+            let today = try day("2025-01-08")
+            let bank = try #require(try await store.snapshot(on: today).accounts.first?.id)
+            try await store.addProject(name: "旅行")
+            for date in ["2025-01-01", "2025-01-04", "2025-01-07"] {
+                try await store.record(
+                    .init(kind: .expense, amountFen: 2000, accountID: bank, category: "餐饮"), date: day(date))
+            }
+            let original = try await store.snapshot(on: today)
+            let meal = try #require(original.expenseCategories.first { $0.path == "餐饮" })
+            let trip = try #require(original.projects.first)
+            for entry in original.entries {
+                try await store.splitExpense(
+                    entry,
+                    parts: [
+                        .init(kind: .personal, name: "", amountFen: 100, category: meal, project: trip),
+                        .init(kind: .personal, name: "", amountFen: 200, category: meal, project: trip),
+                        .init(kind: .personal, name: "", amountFen: 400, category: meal),
+                        .init(kind: .personal, name: "", amountFen: 500, project: trip),
+                        .init(kind: .advance, name: "同行人", amountFen: 800),
+                    ])
+            }
+            let scopes = [
+                BudgetScope(), .init(category: meal), .init(project: trip), .init(category: meal, project: trip),
+            ]
+            for scope in scopes {
+                try await store.addBudget(.init(cycle: .monthly, scope: scope, limitFen: 5000), date: today)
+            }
+            let review = try BudgetReview(snapshot: await store.snapshot(on: today))
+            let history = try #require(review.history)
+            let estimates = try scopes.map { try history.suggestion(for: $0, cycle: .weekly)?.amountFen }
+            #expect(review.active.allSatisfy { $0.entries.count == 3 })
+            #expect(review.active.map(\.spentFen) == [3600, 2100, 2400, 900])
+            #expect(estimates == [3600, 2100, 2400, 900])
+        }
+    }
+
     @Test func aFutureGapProtectsInterestAndFeesWithoutChargingLoanPrincipal() async throws {
         try await AgentTestLedger.withLedger { store, _ in
             let today = try day("2025-01-02")

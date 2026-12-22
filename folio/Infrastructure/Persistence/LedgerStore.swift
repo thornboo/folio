@@ -23,7 +23,7 @@ struct LedgerStore: Sendable {
         "001_initial", "002_planning", "003_imports", "004_order_revisions", "005_wishlist", "006_savings",
         "007_agent_receipts", "008_agent_rules", "009_opening_time", "010_credit_refunds", "011_balance_checks",
         "012_fund_items", "013_financing", "014_income_plans",
-        "015_budgets", "016_subscriptions",
+        "015_budgets", "016_subscriptions", "017_expense_shares", "018_batch_corrections",
     ]
 
     static func migrator() throws -> DatabaseMigrator {
@@ -77,6 +77,24 @@ struct LedgerStore: Sendable {
                     "event_active_link", "link_source", "unlink_source", "protect_source", "retain_source_link",
                     "retain_evidence",
                 ]
+                if version >= 18 {
+                    required.formUnion([
+                        "batch_corrections", "batch_correction_items", "v_batch_merchants", "batch_correction_guard",
+                        "correction_item_guard", "batch_correction_immutable", "batch_correction_retain",
+                        "correction_item_immutable", "correction_item_retain",
+                    ])
+                }
+                if version >= 17 {
+                    required.formUnion([
+                        "expense_splits", "expense_parts", "expense_recoveries", "expense_groups",
+                        "expense_group_items",
+                        "one_expense_split", "one_expense_recovery", "v_expense_recoveries", "v_expense_groups",
+                        "expense_split_guard", "expense_split_retire", "expense_part_history", "expense_recovery_guard",
+                        "expense_recovery_history", "recovery_income_guard", "recovery_fund_guard",
+                        "expense_group_guard",
+                        "parties", "party_aliases",
+                    ])
+                }
                 if version >= 16 {
                     required.formUnion([
                         "subscriptions", "subscription_insert_guard", "subscription_update_guard",

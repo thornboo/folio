@@ -108,7 +108,7 @@ enum AgentClassification {
     }
 
     private static func checked(_ db: Database, entry: LedgerEntry) throws -> LedgerClassification {
-        guard entry.kind == .expense, !entry.isReversed, let detail = entry.classification,
+        guard entry.kind == .expense, !entry.isReversed, entry.splitID == nil, let detail = entry.classification,
             let current = try ManualJournal.entries(db, id: entry.id).first,
             current.kind == .expense, !current.isReversed, current.classification == detail,
             current.category == entry.category,
