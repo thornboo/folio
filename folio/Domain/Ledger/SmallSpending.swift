@@ -6,47 +6,73 @@ struct SmallSpending: Sendable {
         let id: String
         var entries: [LedgerEntry] = []
         var totalFen: Int64 = 0
+
+        var activeDays: Int { Set(entries.map(\.businessDay)).count }
+        var averageTicketFen: Int64? { entries.isEmpty ? nil : totalFen / Int64(entries.count) }
+
+        func share(of total: Int64) -> Double {
+            total > 0 ? Double(totalFen) / Double(total) : 0
+        }
     }
 
     static let defaultLimit = 3000
-    let entries: [LedgerEntry]
-    let totalFen: Int64
+    let all: Group
+    var entries: [LedgerEntry] { all.entries }
+    var totalFen: Int64 { all.totalFen }
     let groups: [Group]
     let startDay: String
 
+    /// Compute the second breakdown only when requested by the detail view.
+    var categoryGroups: [Group] {
+        Self.grouped(entries) { cleaned($0.primaryCategory) ?? "未分类" }
+    }
+
+    /// Test the original ticket price. A refund cannot turn a large purchase into a small one.
+    static func includes(_ entry: LedgerEntry, limitFen: Int64) -> Bool {
+        entry.kind == .expense && !entry.isReversed && entry.amountFen <= limitFen
+            && entry.refundedFen >= 0 && entry.refundedFen < entry.amountFen
+    }
+
     init(entries: [LedgerEntry], today: String, limitFen: Int64, todayOnly: Bool = false) throws {
+        try self.init(entries: entries, today: today, limitFen: limitFen, days: todayOnly ? 1 : 30)
+    }
+
+    init(entries: [LedgerEntry], today: String, limitFen: Int64, days: Int) throws {
         guard limitFen > 0 else { throw LedgerError.invalidAmount }
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = .gmt
-        guard let end = CreditCycle.date(today, timeZone: .gmt),
-            let start = calendar.date(byAdding: .day, value: todayOnly ? 0 : -29, to: end)
+        guard days > 0, let end = CreditCycle.date(today, timeZone: .gmt),
+            let start = calendar.date(byAdding: .day, value: 1 - days, to: end),
+            calendar.component(.era, from: start) == 1, start <= end
         else { throw LedgerError.invalidDate }
         let firstDay = BusinessDay.local(start, timeZone: .gmt)
         startDay = firstDay
 
-        // Test the original ticket price first. Partial refunds can't turn large purchases into small ones.
-        let qualifying = entries.filter { entry in
-            entry.kind == .expense && !entry.isReversed && entry.amountFen <= limitFen
-                && entry.refundedFen < entry.amountFen && (firstDay...today).contains(entry.businessDay)
+        let qualifying = entries.filter {
+            Self.includes($0, limitFen: limitFen) && (firstDay...today).contains($0.businessDay)
         }
-        var sum: Int64 = 0
+        let total = try qualifying.reduce(Int64(0)) { try sumFen($0, $1.expenseFen) }
+        all = Group(id: "", entries: qualifying, totalFen: total)
+        groups = Self.grouped(qualifying) { entry in
+            entry.memo == entry.channel ? "" : (cleaned(entry.memo) ?? "")
+        }
+    }
+
+    private static func grouped(_ entries: [LedgerEntry], by key: (LedgerEntry) -> String) -> [Group] {
         var positions: [String: Int] = [:]
         var result: [Group] = []
-        for entry in qualifying {
-            let amount = entry.amountFen - entry.refundedFen
-            sum = try sumFen(sum, amount)
-            let name = entry.memo == entry.channel ? "" : (cleaned(entry.memo) ?? "")
+        for entry in entries {
+            let name = key(entry)
             let index = positions[name] ?? result.count
             if index == result.count {
                 positions[name] = index
                 result.append(Group(id: name))
             }
             result[index].entries.append(entry)
-            result[index].totalFen = try sumFen(result[index].totalFen, amount)
+            // Positive subtotals are bounded by the checked sum of all qualifying tickets.
+            result[index].totalFen += entry.expenseFen
         }
-        self.entries = qualifying
-        totalFen = sum
         // Equal totals retain first appearance in the journal's newest-first ordering.
-        groups = result.sorted { $0.totalFen > $1.totalFen }
+        return result.sorted { $0.totalFen > $1.totalFen }
     }
 }

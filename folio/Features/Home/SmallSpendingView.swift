@@ -13,8 +13,9 @@ struct SmallSpendingView: View {
     @Binding var hidden: Bool
     @Binding var limit: Int
     let select: (LedgerEntry) -> Void
-    @State private var merchant: String?
-    @State private var todayOnly = false
+    @State private var selection: String?
+    @State private var byCategory = false
+    @State private var days = 30
     @State private var editing = false
 
     init(
@@ -23,7 +24,7 @@ struct SmallSpendingView: View {
     ) {
         self.snapshot = snapshot
         self.select = select
-        _merchant = State(initialValue: merchant)
+        _selection = State(initialValue: merchant)
         _hidden = hidden
         _limit = limit
     }
@@ -31,19 +32,20 @@ struct SmallSpendingView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                Picker("统计范围", selection: $todayOnly) {
-                    Text("今天").tag(true)
-                    Text("近 30 天").tag(false)
+                Picker("统计范围", selection: $days) {
+                    Text("今天").tag(1)
+                    ForEach([30, 60, 90], id: \.self) { Text("近 \($0) 天").tag($0) }
                 }
                 .pickerStyle(.segmented)
-                .onChange(of: todayOnly) { merchant = nil }
+                .accessibilityIdentifier("small.period")
 
                 if let summary = try? SmallSpending(
-                    entries: snapshot.entries, today: snapshot.plan.window.today, limitFen: Int64(limit),
-                    todayOnly: todayOnly
+                    entries: snapshot.entries, today: snapshot.plan.window.today, limitFen: Int64(limit), days: days
                 ) {
-                    let group = summary.groups.first { $0.id == merchant }
-                    let entries = group?.entries ?? summary.entries
+                    let groups = byCategory ? summary.categoryGroups : summary.groups
+                    let group = groups.first { $0.id == selection }
+                    let scope = group ?? summary.all
+                    let entries = scope.entries
 
                     FolioCard(padding: 18) {
                         VStack(alignment: .leading, spacing: 12) {
@@ -54,10 +56,10 @@ struct SmallSpendingView: View {
                                 Spacer()
                                 FolioHelpTip(
                                     title: "小额消费统计规则",
-                                    message: "按原消费金额不高于上限判断，合计金额已自动扣除退款。转账、还款和待确认导入流水不计入。"
+                                    message: "按原价筛选，合计和平均每笔均已扣除退款。商户按名称或备注归组，分类按一级分类汇总。转账、还款、已撤销和待确认的流水不计入。"
                                 )
                             }
-                            Text(hidden ? "••••" : Yuan.format(group?.totalFen ?? summary.totalFen))
+                            Text(hidden ? "••••" : Yuan.format(scope.totalFen))
                                 .font(.system(size: 36, weight: .bold, design: .rounded))
                                 .monospacedDigit()
                                 .contentTransition(.numericText())
@@ -65,13 +67,19 @@ struct SmallSpendingView: View {
                                 .minimumScaleFactor(0.55)
                                 .accessibilityIdentifier("small.total")
                                 .privacySensitive()
+                            if !hidden, let average = scope.averageTicketFen {
+                                FolioAmountPair(
+                                    leftTitle: "有消费的天数", leftValue: "\(scope.activeDays) 天", leftID: "small.activeDays",
+                                    rightTitle: "平均每笔", rightValue: Yuan.format(average), rightID: "small.average")
+                            }
                             if !hidden, let group {
-                                let share = Double(group.totalFen) / Double(max(1, summary.totalFen))
+                                let share = group.share(of: summary.totalFen)
                                 VStack(alignment: .leading, spacing: 6) {
                                     FolioProgressBar(fraction: share, tint: group.style.color, height: 8)
-                                    Text("占这段时间小额支出的 \(share.formatted(.percent.precision(.fractionLength(0))))")
+                                    Text("占这段时间小额支出的 \(share.formatted(.percent.precision(.fractionLength(0...1))))")
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
+                                        .accessibilityIdentifier("small.share")
                                 }
                             }
                             FolioDivider(inset: 0)
@@ -79,25 +87,8 @@ struct SmallSpendingView: View {
                         }
                     }
 
-                    if !summary.groups.isEmpty && !hidden {
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 8) {
-                                FolioChip(title: "全部", selected: merchant == nil) {
-                                    merchant = nil
-                                }
-                                ForEach(summary.groups) { item in
-                                    FolioChip(
-                                        title: "\(item.title) · \(item.entries.count)笔",
-                                        tint: item.style.color,
-                                        selected: merchant == item.id
-                                    ) {
-                                        merchant = item.id
-                                    }
-                                }
-                            }
-                            .padding(.vertical, 2)
-                        }
-                        .accessibilityIdentifier("small.merchant")
+                    if !groups.isEmpty && !hidden {
+                        filters(groups, selected: group?.id)
                     }
 
                     if entries.isEmpty {
@@ -113,11 +104,11 @@ struct SmallSpendingView: View {
                         VStack(alignment: .leading, spacing: 10) {
                             FolioSectionHeader("消费明细", subtitle: "\(entries.count) 笔")
                             FolioCard(padding: 6) {
-                                VStack(spacing: 0) {
-                                    ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
+                                LazyVStack(spacing: 0) {
+                                    ForEach(entries) { entry in
                                         EntryRow(entry: entry, hidden: hidden, showTime: true) { select(entry) }
                                             .padding(.horizontal, 10)
-                                        if index < entries.count - 1 {
+                                        if entry.id != entries.last?.id {
                                             FolioDivider(inset: 62)
                                         }
                                     }
@@ -147,8 +138,37 @@ struct SmallSpendingView: View {
         .sheet(isPresented: $editing) {
             AmountVisibilityGate { SmallLimitEditorSheet(limit: $limit) }
         }
-        .onChange(of: limit) { merchant = nil }
-        .onChange(of: snapshot.entries.map(\.isReversed)) { merchant = nil }
+        .onChange(of: limit) { selection = nil }
+        .onChange(of: snapshot.entries.map(\.isReversed)) { selection = nil }
+    }
+
+    private func filters(_ groups: [SmallSpending.Group], selected: String?) -> some View {
+        VStack(spacing: 8) {
+            Picker("分组方式", selection: $byCategory) {
+                Text("按商户").tag(false)
+                Text("按分类").tag(true)
+            }
+            .pickerStyle(.segmented)
+            .accessibilityIdentifier("small.grouping")
+            .onChange(of: byCategory) { selection = nil }
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(spacing: 8) {
+                    FolioChip(title: "全部", selected: selected == nil) { selection = nil }
+                    ForEach(groups) { item in
+                        FolioChip(
+                            title: "\(item.title) · \(item.entries.count) 笔 · \(Yuan.format(item.totalFen))",
+                            tint: item.style.color, selected: selected == item.id
+                        ) {
+                            selection = item.id
+                        }
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+            .id(byCategory)
+            .accessibilityIdentifier(byCategory ? "small.category" : "small.merchant")
+        }
+        .privacySensitive()
     }
 
     private var limitButton: some View {

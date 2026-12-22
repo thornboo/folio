@@ -6,12 +6,13 @@ import Testing
 struct SmallSpendingTests {
     private func entry(
         _ name: String?, _ fen: Int64, day: String = "2025-03-01", kind: EntryKind = .expense,
-        returned: Int64 = 0, reversed: Bool = false, channel: String = "支付宝"
+        returned: Int64 = 0, reversed: Bool = false, channel: String = "支付宝", category: String? = nil
     ) -> LedgerEntry {
         let date = CreditCycle.date(day) ?? .distantPast
         return LedgerEntry(
             id: UUID().uuidString,
-            draft: .init(kind: kind, amountFen: fen, accountID: "bank", channel: channel, memo: name),
+            draft: .init(
+                kind: kind, amountFen: fen, accountID: "bank", channel: channel, memo: name, category: category),
             accountName: "工资卡", destinationName: nil, occurredAt: date, businessDay: day,
             reversedAt: reversed ? date : nil, statementID: nil, linkedBill: nil, originalExpenseID: nil,
             refundedFen: returned, historical: false)
@@ -47,6 +48,25 @@ struct SmallSpendingTests {
         #expect(result.groups.map(\.id) == ["咖啡", "交通", ""])
         #expect(result.groups.map(\.totalFen) == [1600, 1600, 300])
         #expect(result.groups.first?.entries.count == 2 && result.totalFen == 3500)
+    }
+
+    @Test func longerWindowsKeepNetTicketsAndDistinctActiveDaysInEachGroup() throws {
+        let entries = [
+            entry("咖啡", 1100, day: "2025-03-31", returned: 100, category: "餐饮"),
+            entry("茶", 500, day: "2025-03-31", category: "餐饮"),
+            entry("咖啡", 1500, day: "2025-01-31", category: "餐饮"),
+            entry("地铁", 1000, day: "2025-01-01"), entry("过早", 200, day: "2024-12-31"),
+        ]
+        let sixty = try SmallSpending(entries: entries, today: "2025-03-31", limitFen: 3000, days: 60)
+        let ninety = try SmallSpending(entries: entries, today: "2025-03-31", limitFen: 3000, days: 90)
+        #expect(sixty.startDay == "2025-01-31" && sixty.totalFen == 3000)
+        #expect(ninety.startDay == "2025-01-01" && ninety.totalFen == 4000)
+        #expect(ninety.groups.first?.entries.map(\.id) == [entries[0].id, entries[2].id])
+        let groups = ninety.categoryGroups
+        #expect(groups.map(\.id) == ["餐饮", "未分类"])
+        let dining = try #require(groups.first)
+        #expect(dining.activeDays == 2 && dining.averageTicketFen == 1000)
+        #expect(dining.share(of: ninety.totalFen) == 0.75)
     }
 
     @Test func invalidThresholdAndOverflowDoNotProduceAFalseTotal() throws {
