@@ -612,6 +612,7 @@
 		19E70A64F68257EA269D8DCE /* 05-bill.eml */ = {isa = PBXFileReference; path = "05-bill.eml"; sourceTree = "<group>"; };
 		19F2F29480A46CD0A586BF7C /* ImportPlanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImportPlanner.swift; sourceTree = "<group>"; };
 		1A4A4D0D923550A556B3D34D /* BudgetQuestion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BudgetQuestion.swift; sourceTree = "<group>"; };
+		1A4EF1F5774197F308FC1E59 /* acceptance.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = acceptance.md; sourceTree = "<group>"; };
 		1AC2E635F42CA33832346352 /* BatchReconciliationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BatchReconciliationTests.swift; sourceTree = "<group>"; };
 		1AECD575BAC7AA73E689A945 /* WishImpact.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WishImpact.swift; sourceTree = "<group>"; };
 		1B66374474A6DB0ECF7CE196 /* tokens.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = tokens.json; sourceTree = "<group>"; };
@@ -1369,6 +1370,7 @@
 		54A79E9097ADE78FE3303094 /* architecture */ = {
 			isa = PBXGroup;
 			children = (
+				1A4EF1F5774197F308FC1E59 /* acceptance.md */,
 				4DD4E7FD01EF2987BF07F175 /* agent-actions.md */,
 				0B68BC85749A8E07F964C1D6 /* agent-finance.md */,
 				62C8AF39DA581B09AD0DF401 /* agent-habits.md */,
@@ -2757,7 +2759,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Config/Folio.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
 				INFOPLIST_FILE = "Config/Folio-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = folio;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
@@ -2780,7 +2782,7 @@
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_ENTITLEMENTS = Config/Folio.entitlements;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = ShareExtension/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -2974,7 +2976,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Config/Folio.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
 				EXCLUDED_SOURCE_FILE_NAMES = "$(inherited) AgentDemo.swift ExampleIMAPStream.swift 01-alipay.csv 02-bank.csv 03-wechat.xlsx 04-unionpay.csv 05-bill.eml";
 				INFOPLIST_FILE = "Config/Folio-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = folio;
@@ -3014,7 +3016,7 @@
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_ENTITLEMENTS = Config/Folio.entitlements;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = ShareExtension/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (

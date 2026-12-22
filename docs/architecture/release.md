@@ -2,7 +2,7 @@
 
 [工程设计](README.md) · [数据使用与申报](privacy.md) · [隐私政策内测稿](../../folio/Resources/PrivacyPolicy.txt) · [真机验收](device-checklist.md)
 
-**当前结论　可以继续内部验收，暂缓提交 App Store。** 2026 年 12 月 23 日检查了 1.0（1）的 Debug 模拟器包和无签名 iOS Release 包。主路径可以离线使用。发布主体、公开政策和支持网址、隐私申报、分发签名及真机验收仍待完成。以下范围是首版建议，实际包里保留的可选功能也要接受审核。
+**当前结论　继续内部验收，暂缓提交 App Store。** RC1 使用 1.0（2），主应用和分享扩展同步递增构建号。内部代号不写入商店版本。主路径可以离线使用。发布主体、公开政策和支持网址、隐私申报、分发签名及[真实数据与真机验收](acceptance.md)仍待完成。以下范围是首版建议，实际包里保留的可选功能也要接受审核。
 
 ## 首版承诺
 
@@ -31,6 +31,17 @@
 
 以上集成在 Release 中有入口。对尚未通过验收的功能，提交前应选择完成验收或从候选包移除对应入口并重新核包。仅删宣传文案无法替代功能验收。
 
+## 功能可用性与错误处理
+
+| 入口 | 本机能判断什么 | 接下来怎么做 |
+| --- | --- | --- |
+| 图片记账、AI 与隐私 | 配置能否读取、当前账本授权、图片支持和许可、整批剩余次数。检查本身不发送请求 | 未授权或额度不足时用本机识别，或减少图片数量。配置满足条件仍需确认发送，服务连通性另验 |
+| 支付通知、快捷指令 | 系统版本、来源设置是否可读，以及是否同时允许银行和支付平台 | 按提示在「快捷指令」配置对应自动化。folio 无法确认外部触发器已安装。缺少一方时用正式文件对账 |
+| 邮箱同步 | 应用锁、系统后台刷新状态与本机设置 | 受限时解锁并用「立即同步」。后台执行时间由系统安排，详见 [Apple 后台刷新状态](https://developer.apple.com/documentation/uikit/uiapplication/backgroundrefreshstatus) |
+| 账单、旧账本 | [只读试导入](imports.md#只读试导入)可按本地账户核对内容、重复和异常 | 预览不写账。需要入账时重新选取文件，核对实际账户与日期 |
+
+[可用性判断](../../folio/App/FeatureAvailability.swift)不会授权扣款、自动记账或向外发送数据。[错误处理](../../folio/App/FolioIssue.swift)优先使用经审核的本机说明。可识别的引号、文件格式和授权问题提示具体处理方法。未知文件、系统和服务错误按操作给出提示，避免显示带私人路径或服务返回内容的错误原文。疑似写入中断时先核对结果，再决定是否重试。
+
 ## Debug 与 Release
 
 | 检查事项 | 普通 Debug | Release |
@@ -38,7 +49,9 @@
 | 账本、偏好、邮箱与模型 | 正常安装使用持久账本、系统偏好、真实 IMAP 和模型传输 | 同一套路径。同一设备同一应用标识覆盖安装可能沿用原数据，切换配置不能隔离账本 |
 | [演示账本](../../folio/Infrastructure/Agent/AgentDemo.swift)、[模拟邮箱](../../folio/Infrastructure/Import/ExampleIMAPStream.swift) | 另有临时练习账本、只读示例邮件和模拟邮箱。携带五份虚构文件 | [工程配置](../../project.yml)排除两份演示源码及五份文件，入口只编入 Debug |
 | 隔离自动化 | [启动识别](../../folio/App/LedgerSession.swift)仅在测试宿主或有效测试 UUID 下切换临时账本和模拟服务。测试标识、虚构通知和文件注入受 Debug 限制 | 不编入上述注入路径。普通「用虚构账单试用」请求用户选定的服务，仍需确认 |
-| 验证结论 | iPhone 16e 模拟器，iOS 26.3.1。7 项单元测试、1 项首次使用界面测试通过，0 失败、0 跳过 | 通用 iOS 设备目标编译成功，核对包内资源和标记。未签名、未安装、未验证商店分发 |
+| 验证结论 | RC1 使用 iPhone 16e 模拟器，iOS 26.3.1。9 项单元测试、3 项界面测试通过，0 失败、0 跳过 | 通用 iOS 设备目标构建成功。未签名、未安装、未验证商店分发 |
+
+2026 年 12 月 23 日用虚构文件核对了[试读与正式导入](../../folioUITests/ReconciliationUITests.swift)。工资卡以当天零点 5,000 元开账，同一笔 16.80 元的支付宝和银行记录，试读预计新增 1 笔、关联 1 笔。退出后现金和可支配金额都是 5,000 元。另在隔离账本正式确认后，两项均为 4,983.20 元。选择「保存时」开账时，更早的付款可能已经包含在期初余额中，应先核对开账边界。
 
 ## 首次使用
 
@@ -49,6 +62,8 @@
 
 ## 重复检查构建产物
 
+RC1 的 Debug 和 Release 均为 1.0（2），最低系统 iOS 18，含 20 份迁移脚本和 3 份隐私清单。两个包的主应用均导出 6 个快捷指令动作。分享扩展没有引入 App Intents，Xcode 提示跳过该扩展的元数据提取。脚本按本次 SDK 的导出格式核对动作，切换工具链时需重新确认。Release 未发现已知测试标记或样例。
+
 在仓库根目录运行以下命令。先用 XcodeGen 生成工程。无签名构建用于静态核对，目标是通用 iOS 设备，不会在 iPhone 上运行测试。
 
 ```sh
@@ -58,13 +73,15 @@ xcodebuild -project folio.xcodeproj -scheme folio -configuration Release \
   -destination 'generic/platform=iOS' -derivedDataPath "$build_dir" \
   -jobs 3 CODE_SIGNING_ALLOWED=NO build
 app="$build_dir/Build/Products/Release-iphoneos/folio.app"
-python3 scripts/check_release.py "$app"
+python3 scripts/check_release.py "$app" --report "$build_dir/folio-check.json"
 python3 scripts/check_release.py "$app" --submission
 ```
 
-[检查脚本](../../scripts/check_release.py)只读现有包，不联网。可加 `--debug /path/to/Debug-iphonesimulator/folio.app` 对照本地 Debug 包。本次两包版本与最低系统一致，均包含 20 份迁移脚本、离线政策、主应用、分享扩展及 GRDB 的隐私清单。Release 未发现已知测试标记或账单样本。文件名、标记和常见密钥格式扫描只能发现部分误打包问题，不验证所有路径或实际签名权限。
+[检查脚本](../../scripts/check_release.py)只读现有包，不联网。可加 `--debug /path/to/Debug-iphonesimulator/folio.app` 对照本地 Debug 包。核对版本、最低系统、应用组、主程序与分享扩展可执行文件、App Intents 元数据、邮件刷新声明、SQL 迁移、离线政策、主应用和扩展及 GRDB 隐私清单。Release 额外筛查测试标记、样本和常见密钥格式。静态检查无法覆盖全部误打包情形，也无法证明设备上的签名权限可用。
 
-`--submission` 遇到内测稿或缺少 HTTPS 政策地址时返回非零。当前两项都未完成。通过此项仍须人工确认链接可访问、内容与主体一致，以及下列审核事项。
+`--report` 只在包外新建文件，已有文件会保留。报告含构建信息、Release 内容指纹、Debug 对照状态、待解决项和未验证范围。指纹按相对路径排序，依次写入 UTF-8 路径、零字节及文件内容的 SHA-256 摘要，再计算整体 SHA-256。用于复核同一份包，重新构建或签名后需重新检查。
+
+`--submission` 遇到内测稿、缺少 HTTPS 政策地址或明显的本地及占位网址时返回非零。当前政策为内测稿，尚未提供公开地址。通过此项仍须人工确认链接可访问、内容与主体一致，以及下列审核事项。
 
 ## 提交前清单
 
