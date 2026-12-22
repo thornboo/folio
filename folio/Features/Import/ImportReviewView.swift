@@ -27,6 +27,7 @@ struct ImportReviewView: View {
     @State private var category: String
     @State private var target = ""
     @State private var bill = ""
+    @State private var fundChoice: String?
     @State private var request = UUID()
     @State private var ignoring = false
     @State private var checkingLeg: LedgerEntry?
@@ -102,12 +103,65 @@ struct ImportReviewView: View {
             from: account, to: target, in: snapshot.entries, linked: snapshot.imports.linked)
     }
 
+    private var eligibleFunds: [FundItem] {
+        let accountID: String
+        let kind: EntryKind
+        let day: String
+        switch action {
+        case .match:
+            guard let entry = matches.first(where: { $0.id == target }), !entry.historical, !entry.settlesFund else {
+                return []
+            }
+            (accountID, kind, day) = (entry.draft.accountID, entry.kind, entry.businessDay)
+        case .post(let type):
+            guard !historical, type == .expense || type == .income else { return [] }
+            (accountID, kind, day) = (account, type, event.line.day)
+        }
+        return snapshot.fundItems.filter {
+            $0.kind != .refund && $0.kind.entryKind == kind && $0.accountID == accountID && $0.isOpen
+                && $0.businessDay <= day && $0.accepts(event.line.amountFen)
+                && (bill.isEmpty || $0.billID == nil)
+        }
+    }
+
+    private func likelyMatch(_ fund: FundItem) -> Bool {
+        if let hash = fund.orderHash, fund.provider == event.source { return hash == event.line.externalID }
+        return fund.merchant == event.line.merchant || fund.amountFen == event.line.amountFen
+    }
+
+    @ViewBuilder private var fundPicker: some View {
+        let funds = eligibleFunds
+        if !funds.isEmpty {
+            let required = funds.contains(where: likelyMatch)
+            Picker("核销资金跟踪", selection: $fundChoice) {
+                Text(required ? "请核对" : "未选择").tag(String?.none)
+                Text("另一笔交易，保留跟踪").tag(Optional(""))
+                ForEach(funds) { fund in
+                    Text("\(fund.merchant) · \(fund.kind.title) · \(Yuan.format(fund.amountFen)) · \(fund.businessDay)")
+                        .tag(Optional(fund.id))
+                }
+            }.accessibilityIdentifier("review.fund")
+            if let fund = funds.first(where: { $0.id == fundChoice }) {
+                if fund.kind == .deposit {
+                    note("只将本笔金额计为扣款，剩余押金 \(Yuan.format(fund.amountFen - event.line.amountFen)) 退回原账户。")
+                } else {
+                    note("结清这笔跟踪，同一笔资金只计算一次。")
+                }
+            } else if required && fundChoice == nil {
+                note("该账户有相近的待处理记录，请核对是否为同一笔。")
+            }
+        }
+    }
+
     private var resolution: ImportResolution? {
         guard actions.contains(action) else { return nil }
+        let funds = eligibleFunds
+        guard fundChoice != nil || !funds.contains(where: likelyMatch) else { return nil }
+        let selectedFund = funds.first { $0.id == fundChoice }?.id
         if action != .match && event.line.date > Date() { return nil }
         switch action {
         case .match:
-            return matches.contains { $0.id == target } ? .match(target) : nil
+            return matches.contains { $0.id == target } ? .match(target, fundID: selectedFund) : nil
         case .post(.transfer):
             guard currentCash != nil, !historical, account != target,
                 separateTransfer || bankLegs.isEmpty,
@@ -130,7 +184,9 @@ struct ImportReviewView: View {
                         && card?.includesInOpening(day: event.line.day, seconds: event.line.seconds) == false)
             else { return nil }
             let linked = snapshot.plan.bills.first { $0.id == bill }
-            return .record(kind, account: account, category: cleaned(category), bill: linked, historical: historical)
+            return .record(
+                kind, account: account, category: cleaned(category), bill: linked, historical: historical,
+                fundID: selectedFund)
         }
     }
 
@@ -177,6 +233,7 @@ struct ImportReviewView: View {
                             .onChange(of: action) {
                                 target = ""
                                 bill = ""
+                                fundChoice = nil
                                 category =
                                     event.line.kind.ordinary.map {
                                         action == .post($0) ? (event.line.category ?? "") : ""
@@ -188,6 +245,7 @@ struct ImportReviewView: View {
                         Text(action.title).fontWeight(.medium)
                     }
                     fields
+                    fundPicker
                 } footer: {
                     if event.line.date > Date() {
                         Text("流水时间在未来，请核对交易时间后再处理。")
@@ -215,8 +273,14 @@ struct ImportReviewView: View {
             guard let resolution else { throw ImportError.invalidChoice }
             try await store.resolveImport(event, as: resolution, requestID: request)
         }
-        .onChange(of: account) { separateTransfer = false }
-        .onChange(of: target) { separateTransfer = false }
+        .onChange(of: account) {
+            separateTransfer = false
+            fundChoice = nil
+        }
+        .onChange(of: target) {
+            separateTransfer = false
+            fundChoice = nil
+        }
         .sheet(item: $checkingLeg) { entry in
             AmountVisibilityGate {
                 EntryDetail(
@@ -231,7 +295,7 @@ struct ImportReviewView: View {
         case .match:
             if event.hasActiveEntry { note("原账单仍然有效。可以重新关联，或在原账单详情中撤销后再记。") }
             entryPicker("已有账单", matches)
-            note("只增加一条来源，保留原账单的账户、分类和金额。")
+            note("关联来源后保留原账单的账户、分类和金额。")
         case .post(.refund):
             if originals.isEmpty {
                 note("没有找到可退款的原消费。请核对退款账户、原消费时间和剩余可退金额。")

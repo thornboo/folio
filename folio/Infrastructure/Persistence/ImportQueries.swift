@@ -36,7 +36,8 @@ enum ImportQueries {
                     db,
                     sql: """
                         SELECT operation_id FROM change_log WHERE entity='import_batches' AND field='image_import'
-                        """)))
+                        """)),
+            funds: try FundQueries.items(db))
     }
 
     static func evidence(_ db: Database, id: String? = nil, transaction: String? = nil, includeUndone: Bool = false)

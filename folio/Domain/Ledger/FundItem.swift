@@ -60,6 +60,8 @@ struct FundItem: Identifiable, Equatable, Sendable {
     let businessDay: String
     let expectedOn: String?
     let expenseID: String?
+    let billID: String?
+    let billName: String?
     let provider: StatementSource?
     let orderHash: String?
     let events: [FundEvent]
@@ -76,6 +78,10 @@ struct FundItem: Identifiable, Equatable, Sendable {
     }
 
     var remainingFen: Int64 { isOpen ? amountFen - settledFen : 0 }
+
+    func accepts(_ amount: Int64) -> Bool {
+        amount > 0 && amount <= remainingFen && (billID == nil || amount == amountFen)
+    }
 
     var statusTitle: String {
         if events.contains(where: { $0.action == .released }) {

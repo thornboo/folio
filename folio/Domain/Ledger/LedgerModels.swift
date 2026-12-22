@@ -103,7 +103,9 @@ struct LedgerEntry: Identifiable, Sendable {
     var linkedWish: WishLink?
     var savingsLinkedFen: Int64 = 0
     var classification: LedgerClassification?
-    var fundLinked = false
+    var settlesFund = false
+    var hasPendingRefund = false
+    var fundLinked: Bool { settlesFund || hasPendingRefund }
 
     var unassignedTransferFen: Int64 {
         kind == .transfer && !isReversed && !historical ? max(0, amountFen - savingsLinkedFen) : 0

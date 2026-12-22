@@ -58,6 +58,12 @@ extension LedgerStore {
         let command = try LedgerCommand(requestID, date: Date())
         try await queue.write { db in
             guard try command.beginPlanChange(db, field: "unlinkBill", values: [id, entryID]) else { return }
+            if try Bool.fetchOne(
+                db, sql: "SELECT EXISTS(SELECT 1 FROM v_fund_progress WHERE bill_id=? AND settled_by=?)",
+                arguments: [id, entryID]) == true
+            {
+                throw FundError.linkedEntry
+            }
             try command.reopenBill(db, entryID: entryID, matching: id)
         }
     }

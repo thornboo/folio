@@ -28,6 +28,7 @@ struct ImportProposal: Identifiable, Equatable, Sendable {
     let conflictsWith: String?
     var historical = false
     var settlesNotice = false
+    var settlement: FundSettlement?
     var id: Int { line.row }
 
     var needsReview: Bool {
@@ -52,6 +53,7 @@ struct ImportPreview: Identifiable, Sendable {
     var ruleNotices: [Int: ImportRuleNotice] = [:]
 
     var automaticCount: Int { ruleNotices.values.count { $0.applies } }
+    var settlementCount: Int { items.count { $0.settlement != nil } }
 
     var newCount: Int { items.count { $0.decision == .post } }
     var historyCount: Int { items.count { $0.historical && $0.decision == .post } }
@@ -182,8 +184,10 @@ struct ImportAccount: Identifiable, Sendable, AccountOpening {
 
 enum ImportResolution: Sendable, Equatable {
     case ignore
-    case match(String)
-    case record(EntryKind, account: String, category: String?, bill: PlannedBill? = nil, historical: Bool = false)
+    case match(String, fundID: String? = nil)
+    case record(
+        EntryKind, account: String, category: String?, bill: PlannedBill? = nil, historical: Bool = false,
+        fundID: String? = nil)
     case transfer(from: String, to: String)
     case repay(from: String, statement: String)
     case refund(expense: String)

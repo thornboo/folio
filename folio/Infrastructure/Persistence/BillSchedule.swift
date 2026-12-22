@@ -8,7 +8,9 @@ extension PlanningQueries {
         let rows = try Row.fetchAll(
             db,
             sql: """
-                SELECT *, (settled_by IS NULL AND cancelled_at IS NULL) AS pending
+                SELECT *, (settled_by IS NULL AND cancelled_at IS NULL AND id NOT IN (
+                    SELECT bill_id FROM v_fund_progress WHERE bill_id IS NOT NULL AND is_open=1
+                )) AS pending
                 FROM cash_commitments
                 WHERE direction='out' AND (monthly_day IS NOT NULL OR series_id IS NOT NULL
                     OR (settled_by IS NULL AND cancelled_at IS NULL))

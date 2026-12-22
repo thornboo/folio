@@ -10,13 +10,25 @@ CREATE TABLE fund_items (
     business_day TEXT NOT NULL CHECK(date(business_day,'+0 days') IS business_day),
     expected_on TEXT CHECK(expected_on>=business_day AND date(expected_on,'+0 days') IS expected_on),
     expense_id TEXT REFERENCES transactions(id),
+    bill_id TEXT REFERENCES cash_commitments(id) CHECK(bill_id IS NULL OR kind='expense'),
     provider TEXT CHECK(provider IN ('alipay','wechat','unionPay','bank')),
     order_hash TEXT CHECK(order_hash IS NULL OR (length(order_hash)=64 AND kind<>'deposit')),
     CHECK((kind='refund')=(expense_id IS NOT NULL)),
     CHECK((provider IS NULL)=(order_hash IS NULL))
 ) STRICT;
 CREATE INDEX fund_by_purchase ON fund_items(expense_id) WHERE expense_id IS NOT NULL;
+CREATE INDEX fund_by_bill ON fund_items(bill_id) WHERE bill_id IS NOT NULL;
 CREATE INDEX fund_by_reference ON fund_items(provider,order_hash) WHERE order_hash IS NOT NULL;
+
+-- Earlier ledgers could contain active reservations without a tracking record.
+-- Preserve the original holds and amounts, including their optional evidence.
+UPDATE holds SET id='legacy.' || lower(hex(randomblob(16)))
+WHERE ended_at IS NULL AND (length(trim(id))=0 OR id IN (SELECT id FROM operations));
+INSERT INTO operations(id,actor,action,created_at)
+SELECT id,'system','reconcile',unixepoch() FROM holds WHERE ended_at IS NULL;
+INSERT INTO fund_items(id,account_id,kind,amount_minor,merchant,started_at,business_day)
+SELECT id,account_id,'hold',amount_minor,'原有冻结',started_at,date(started_at,'unixepoch','localtime')
+FROM holds WHERE ended_at IS NULL;
 
 -- Each actual settlement belongs to at most one item, even when several
 -- exports or notifications provide evidence for the same transaction.
@@ -29,9 +41,10 @@ CREATE TABLE fund_events (
     amount_minor INTEGER NOT NULL CHECK(amount_minor>=0),
     transaction_id TEXT UNIQUE REFERENCES transactions(id),
     automatic INTEGER NOT NULL CHECK(automatic IN (0,1)),
+    linked_existing INTEGER NOT NULL CHECK(linked_existing IN (0,1)),
     CHECK((action='settled')=(transaction_id IS NOT NULL)),
     CHECK((action='settled')=(amount_minor>0)),
-    CHECK(action='settled' OR automatic=0)
+    CHECK(action='settled' OR (automatic=0 AND linked_existing=0))
 ) STRICT;
 CREATE INDEX fund_event_history ON fund_events(item_id);
 CREATE UNIQUE INDEX fund_transition ON fund_events(item_id,action) WHERE action<>'settled';

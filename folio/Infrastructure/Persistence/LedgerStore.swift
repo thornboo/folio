@@ -79,7 +79,8 @@ struct LedgerStore: Sendable {
                 if version >= 12 {
                     required.formUnion([
                         "fund_items", "fund_events", "v_fund_progress", "v_fund_events", "fund_by_purchase",
-                        "fund_by_reference", "fund_event_history", "fund_transition", "fund_event_guard",
+                        "fund_by_bill", "fund_by_reference", "fund_event_history", "fund_transition",
+                        "fund_event_guard",
                         "fund_item_no_update", "fund_item_no_delete", "fund_event_no_update", "fund_event_no_delete",
                     ])
                     _ = try db.makeStatement(sql: "SELECT settled_minor,is_open,settled_by FROM v_fund_progress")

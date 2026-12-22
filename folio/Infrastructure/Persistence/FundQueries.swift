@@ -2,15 +2,16 @@ import Foundation
 import GRDB
 
 enum FundQueries {
-    static func items(_ db: Database, id: String? = nil, openOnly: Bool = false) throws -> [FundItem] {
-        let table = openOnly ? "v_fund_progress" : "fund_items"
-        var sql = "SELECT * FROM \(table) WHERE " + (openOnly ? "is_open=1" : "1")
+    static func items(_ db: Database, id: String? = nil) throws -> [FundItem] {
+        var sql = """
+            SELECT f.*,b.name AS bill_name FROM fund_items f LEFT JOIN cash_commitments b ON f.bill_id=b.id
+            """
         var arguments = StatementArguments()
         if let id {
-            sql += " AND id=?"
+            sql += " WHERE f.id=?"
             arguments += [id]
         }
-        let rows = try Row.fetchAll(db, sql: sql + " ORDER BY started_at DESC,id", arguments: arguments)
+        let rows = try Row.fetchAll(db, sql: sql + " ORDER BY f.started_at DESC,f.id", arguments: arguments)
         guard !rows.isEmpty else { return [] }
         var events: [String: [FundEvent]] = [:]
         let history = """
@@ -32,6 +33,7 @@ enum FundQueries {
                 id: row["id"], accountID: row["account_id"], kind: kind, merchant: row["merchant"],
                 amountFen: row["amount_minor"], startedAt: Date(timeIntervalSince1970: TimeInterval(seconds)),
                 businessDay: row["business_day"], expectedOn: row["expected_on"], expenseID: row["expense_id"],
+                billID: row["bill_id"], billName: row["bill_name"],
                 provider: (row["provider"] as String?).flatMap(StatementSource.init(rawValue:)),
                 orderHash: row["order_hash"], events: events[row["id"]] ?? [])
         }
@@ -59,12 +61,12 @@ enum FundQueries {
                     AND (is_open=1 OR settled_minor>0)
                     UNION ALL
                     SELECT 1 FROM source_events WHERE provider=? AND external_id=? AND (event_type='refund')=?
-                    AND source_scope=? AND state='accepted'
+                    AND source_scope IN (?,?) AND state='accepted'
                 )
                 """,
             arguments: [
                 provider.rawValue, hash, kind == .refund, provider.rawValue, hash, kind == .refund,
-                FamiliarMerchants.defaultScope,
+                FamiliarMerchants.defaultScope, NoticeReceipt.scope,
             ])
         if conflict == true { throw FundError.conflictingOrder }
     }
@@ -82,8 +84,12 @@ enum FundQueries {
 
     static func append(
         _ db: Database, item: FundItem, command: LedgerCommand, action: FundAction,
-        amount: Int64 = 0, transaction: String? = nil, automatic: Bool = false
+        amount: Int64 = 0, transaction: String? = nil, automatic: Bool = false, linkedExisting: Bool = false
     ) throws {
+        if let billID = item.billID, let transaction {
+            guard item.amountFen == amount else { throw PlanningError.unmatchedExpense }
+            try command.settleBill(db, billID: billID, entryID: transaction)
+        }
         if let transaction, item.kind.reservesFunds {
             try db.execute(
                 sql: "UPDATE holds SET settled_by=? WHERE id=? AND ended_at IS NOT NULL AND settled_by IS NULL",
@@ -92,11 +98,13 @@ enum FundQueries {
         }
         try db.execute(
             sql: """
-                INSERT INTO fund_events(id,item_id,action,occurred_at,business_day,amount_minor,transaction_id,automatic)
-                VALUES (?,?,?,?,?,?,?,?)
+                INSERT INTO fund_events(id,item_id,action,occurred_at,business_day,amount_minor,transaction_id,
+                                        automatic,linked_existing)
+                VALUES (?,?,?,?,?,?,?,?,?)
                 """,
             arguments: [
                 command.id, item.id, action.rawValue, command.seconds, command.day, amount, transaction, automatic,
+                linkedExisting,
             ])
     }
 

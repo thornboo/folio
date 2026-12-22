@@ -181,6 +181,7 @@ private struct FundDetail: View {
                     let account = snapshot.balanceAccounts.first { $0.id == item.accountID }
                     LabeledContent("账户", value: account?.name ?? "原账户")
                     PlanValueLine(item.kind.title, amount: Yuan.format(item.amountFen), emphasis: true)
+                    if let name = item.billName { LabeledContent("关联待付", value: name) }
                     LabeledContent("状态", value: item.statusTitle).accessibilityIdentifier("fund.status")
                     if item.settledFen > 0 {
                         PlanValueLine(item.kind == .refund ? "已退款" : "已结算", amount: Yuan.format(item.settledFen))
@@ -224,7 +225,7 @@ private struct FundDetail: View {
                             } else {
                                 Text(title)
                             }
-                            Text(event.automatic ? "\(event.businessDay) · 正式账单自动核销" : event.businessDay)
+                            Text(event.automatic ? "\(event.businessDay) · 自动核销" : event.businessDay)
                                 .font(FolioFont.caption).foregroundStyle(FolioTheme.secondaryText)
                             if let openEntry, let id = event.transactionID,
                                 let entry = snapshot.entries.first(where: { $0.id == id })

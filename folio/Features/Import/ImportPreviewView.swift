@@ -146,6 +146,10 @@ struct ImportPreviewView: View {
                     Text("含 \(preview.historyCount) 笔开账前的收支，不影响余额。")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
+                if preview.settlementCount > 0 {
+                    Label("将核销 \(preview.settlementCount) 笔资金跟踪", systemImage: "checkmark.circle")
+                        .font(.footnote).foregroundStyle(FolioTheme.accent)
+                }
                 if preview.automaticCount > 0 {
                     Label(
                         authorization == nil

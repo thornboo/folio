@@ -309,7 +309,9 @@ struct ReconciliationView: View {
         Section {
             Label(result.importCount == 0 ? "本次未发现新增流水" : "已保存本次对账", systemImage: "checkmark.circle.fill")
                 .font(.headline).foregroundStyle(FolioTheme.positive).accessibilityIdentifier("reconciliation.saved")
-            LabeledContent("补录收支", value: "\(result.newCount) 笔")
+            LabeledContent("新增流水", value: "\(result.newCount) 笔")
+            let settlements = result.groups.reduce(0) { $0 + $1.settlementCount }
+            if settlements > 0 { LabeledContent("其中核销资金跟踪", value: "\(settlements) 笔") }
             LabeledContent("关联凭证", value: "\(result.matches) 笔")
             let repeated = result.repeatedInSelection
             LabeledContent("账本已有", value: "\(result.duplicates - repeated) 笔")

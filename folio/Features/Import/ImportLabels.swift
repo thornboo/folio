@@ -39,9 +39,9 @@ extension StatementLine {
 extension ImportProposal {
     var label: String {
         switch decision {
-        case .post: historical ? "补历史" : "入账"
+        case .post: settlement != nil ? "核销" : (historical ? "补历史" : "入账")
         case .review: "待确认"
-        case .match: settlesNotice ? "核销通知" : "关联已有"
+        case .match: settlement != nil ? "关联并核销" : (settlesNotice ? "核销通知" : "关联已有")
         case .duplicate: "重复"
         case .excluded: "跳过"
         }
@@ -50,10 +50,19 @@ extension ImportProposal {
     var detail: String {
         switch decision {
         case .post:
+            if let settlement {
+                switch settlement.kind {
+                case .refund: return "退款已到账，将按本次金额冲减原消费并更新退款进度。"
+                case .income: return "确认收入到账，结束这笔待入账跟踪。"
+                default: return "将释放原占用 \(Yuan.format(settlement.releasedFen))，仅按正式金额记一笔支出。"
+                }
+            }
             if historical { return "开账前的收支，仅补历史记录，当前余额不变。" }
             return "确认后将新增一笔\(line.kind.ordinary?.title ?? "账单")。"
         case .review(let reason): return reason.title
-        case .match: return settlesNotice ? "已通过支付通知入账，仅关联正式账单，余额不变。" : "与已有账单关联，不重复计算收支。"
+        case .match:
+            if settlement != nil { return "核销资金跟踪并关联已有流水，不再新增收支。" }
+            return settlesNotice ? "已通过支付通知入账，仅关联正式账单，余额不变。" : "与已有账单关联，不重复计算收支。"
         case .duplicate: return "已在账本或当前文件中找到同一条流水。"
         case .excluded: return "这条流水不会写入本次导入记录。"
         }

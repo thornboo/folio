@@ -62,8 +62,19 @@ enum BackupValidation {
                       OR h.started_at<>f.started_at OR (h.ended_at IS NULL)<>f.is_open
                       OR h.settled_by IS NOT f.settled_by))
                 UNION ALL
+                SELECT 1 FROM transactions t JOIN operations o ON o.id=t.operation_id
+                WHERE t.kind='transfer' AND o.action='reconcile'
+                  AND NOT EXISTS (SELECT 1 FROM deposits d WHERE d.id=t.id)
+                UNION ALL
                 SELECT 1 FROM v_fund_progress WHERE kind='refund' AND is_open=1
                     GROUP BY expense_id HAVING count(*)>1
+                UNION ALL
+                SELECT 1 FROM v_fund_progress f JOIN cash_commitments c ON c.id=f.bill_id
+                WHERE c.amount_minor<>f.amount_minor OR c.direction<>'out'
+                    OR ((f.is_open OR f.settled_minor>0) AND c.settled_by IS NOT f.settled_by)
+                UNION ALL
+                SELECT 1 FROM v_fund_progress WHERE bill_id IS NOT NULL AND is_open=1
+                    GROUP BY bill_id HAVING count(*)>1
                 UNION ALL
                 SELECT 1 FROM v_fund_progress f WHERE f.kind='refund' AND NOT EXISTS (
                     SELECT 1 FROM transactions t JOIN postings p ON p.transaction_id=t.id
@@ -85,6 +96,7 @@ enum BackupValidation {
                     SELECT 1 FROM transactions t JOIN operations o ON o.id=t.operation_id
                     JOIN postings p ON p.transaction_id=t.id JOIN postings s ON s.transaction_id=t.id
                     WHERE t.id=d.id AND t.kind='transfer' AND o.action='reconcile'
+                    AND o.id=d.id AND o.actor='user' AND (SELECT count(*) FROM postings WHERE transaction_id=d.id)=2
                     AND p.account_id=d.account_id AND p.amount_minor=d.delta
                     AND s.account_id='system.suspense' AND s.amount_minor=-d.delta
                     AND d.reversed=EXISTS (SELECT 1 FROM transactions r WHERE r.kind='reversal' AND r.related_id=t.id))

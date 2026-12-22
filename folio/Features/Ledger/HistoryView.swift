@@ -463,7 +463,13 @@ struct EntryDetail: View {
                                 FolioDivider(inset: 0)
                                 detailRow("计划付款日", value: link.dueOn)
                                 FolioDivider(inset: 0)
-                                Button("解除与待付的关联") { unlinking = true }
+                                if snapshot.fundItems.contains(where: {
+                                    $0.billID == link.id && $0.events.contains { $0.transactionID == entry.id }
+                                }) {
+                                    Text("已随资金跟踪结清。撤销支出会恢复待结算状态。")
+                                        .font(.caption).foregroundStyle(.secondary)
+                                } else {
+                                    Button("解除与待付的关联") { unlinking = true }
                                     .font(.subheadline.weight(.semibold))
                                     .foregroundStyle(FolioTheme.accent)
                                     .accessibilityIdentifier("detail.unlink")
@@ -474,6 +480,7 @@ struct EntryDetail: View {
                                     } message: {
                                         Text("保留这笔支出和账户余额，恢复计划中的待付款项。")
                                     }
+                                }
                             }
                         }
                     }

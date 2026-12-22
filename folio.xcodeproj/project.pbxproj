@@ -214,6 +214,7 @@
 		8628C7C55F11C10E66E00DF8 /* FundCenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 657E3307A9C59CF46D519CA8 /* FundCenter.swift */; };
 		86911D2299B43E93417C822B /* ReceiptEvidence.swift in Sources */ = {isa = PBXBuildFile; fileRef = 666898018DDBD4A5569002CD /* ReceiptEvidence.swift */; };
 		88019C8F1B6D50E97CAD0107 /* HabitPreferences.swift in Sources */ = {isa = PBXBuildFile; fileRef = 62566F8A5BBC1853D7587C2D /* HabitPreferences.swift */; };
+		88257539C4A80A72FDBD4571 /* FundReconciliation.swift in Sources */ = {isa = PBXBuildFile; fileRef = A388A19FCFF5E335DDE53A19 /* FundReconciliation.swift */; };
 		8829575D5E8B9554B87B83EE /* LedgerQuestion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 60A31B76A13D9DB54729901C /* LedgerQuestion.swift */; };
 		88D5AAF9C8FAEE24D70BA397 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4329AA8C3113FDFB9FBC8208 /* ContentView.swift */; };
 		88D761D8134390300EE3637A /* QuestionUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0AA54F15FC3C1AF90B4688BC /* QuestionUITests.swift */; };
@@ -737,6 +738,7 @@
 		A2625C1786AE952C4B05CB88 /* 02-bank.csv */ = {isa = PBXFileReference; path = "02-bank.csv"; sourceTree = "<group>"; };
 		A3280000CEC7E357C34F37EF /* savings.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = savings.md; sourceTree = "<group>"; };
 		A37ED2F0E4ED49441E5069B0 /* ReceiptEditView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReceiptEditView.swift; sourceTree = "<group>"; };
+		A388A19FCFF5E335DDE53A19 /* FundReconciliation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FundReconciliation.swift; sourceTree = "<group>"; };
 		A38CE32C08E16CFC557DD7EC /* MailboxEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MailboxEditor.swift; sourceTree = "<group>"; };
 		A4697179AC375439AE34A0C4 /* SpokenExpenseTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpokenExpenseTests.swift; sourceTree = "<group>"; };
 		A4F21871CC86793C17691E26 /* SavingsHistoryRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SavingsHistoryRow.swift; sourceTree = "<group>"; };
@@ -946,6 +948,7 @@
 			children = (
 				57348F07868F7A65D43D8509 /* BookkeepingReport.swift */,
 				03CADD463FAB722A751D820C /* EvidenceReview.swift */,
+				A388A19FCFF5E335DDE53A19 /* FundReconciliation.swift */,
 				EA01067C0C04D8E40E98FFDB /* ImportModels.swift */,
 				19F2F29480A46CD0A586BF7C /* ImportPlanner.swift */,
 				CA4BCC1A4DBCE4E2235A3E0B /* MailBill.swift */,
@@ -2015,6 +2018,7 @@
 				83D63C4060BBBCB3F3DB0AE1 /* FundEditors.swift in Sources */,
 				38BBA58D144CEDEAFCF98F19 /* FundItem.swift in Sources */,
 				95CE56790DA9194E2DA63E08 /* FundQueries.swift in Sources */,
+				88257539C4A80A72FDBD4571 /* FundReconciliation.swift in Sources */,
 				C77FE9A6B44441FBB835FAD3 /* FundingBasis.swift in Sources */,
 				025F000F5C2774060053A32B /* FundingChoices.swift in Sources */,
 				06CB274FC3B532DD25207A14 /* FundingDetails.swift in Sources */,

@@ -13,6 +13,7 @@ struct FundEditor: View {
     @State private var expected = Date()
     @State private var provider: StatementSource?
     @State private var order = ""
+    @State private var billID = ""
     @State private var request = UUID()
 
     init(snapshot: LedgerSnapshot, accountID: String?, purchase: LedgerEntry? = nil) {
@@ -36,6 +37,13 @@ struct FundEditor: View {
 
     private var account: BalanceAccount? { accounts.first { $0.id == accountID } }
     private var amount: Int64 { Yuan.parse(value) ?? 0 }
+
+    private var bills: [PlannedBill] {
+        guard kind == .expense, !accountID.isEmpty, amount > 0 else { return [] }
+        return snapshot.plan.bills.filter {
+            $0.amountFen == amount && ($0.accountID == nil || $0.accountID == accountID)
+        }
+    }
 
     private var note: String {
         switch kind {
@@ -95,6 +103,16 @@ struct FundEditor: View {
             } footer: {
                 Text(note)
             }
+            if !bills.isEmpty {
+                Section {
+                    Picker("关联待付", selection: $billID) {
+                        Text("不关联").tag("")
+                        ForEach(bills) { Text("\($0.name) · \($0.dueOn)").tag($0.id) }
+                    }.accessibilityIdentifier("fund.bill")
+                } footer: {
+                    Text("同一笔待付只预留一次。结算时同步结清，取消时恢复待付。")
+                }
+            }
             Section {
                 DatePicker("发生时间", selection: $date, in: ...Date()).accessibilityIdentifier("fund.date")
                 Toggle("设置预计日期", isOn: $hasExpectedDay).accessibilityIdentifier("fund.expectedToggle")
@@ -128,9 +146,13 @@ struct FundEditor: View {
             _ = try await store.trackFunds(
                 kind: kind, accountID: accountID, merchant: merchant, amountFen: amount, expenseID: purchase?.id,
                 expectedOn: hasExpectedDay ? BusinessDay.local(expected) : nil,
-                provider: provider, order: provider == nil ? nil : cleaned(order), requestID: request, date: date)
+                provider: provider, order: provider == nil ? nil : cleaned(order),
+                bill: bills.first { $0.id == billID }, requestID: request, date: date)
         }
+        .onChange(of: accountID) { billID = "" }
+        .onChange(of: amount) { billID = "" }
         .onChange(of: kind) {
+            billID = ""
             if account == nil { accountID = accounts.count == 1 ? accounts[0].id : "" }
             if kind == .deposit { provider = nil }
         }
@@ -177,13 +199,14 @@ struct FundActionEditor: View {
         self.item = item
         self.action = action
         self.request = request
-        let canLink = action == .settled && item.kind != .deposit && item.kind != .refund
+        let canLink = action == .settled && item.kind != .refund
         let choices =
             canLink
             ? snapshot.entries.filter {
                 $0.draft.accountID == item.accountID && $0.kind == item.kind.entryKind
-                    && !$0.isReversed && !$0.historical && !$0.fundLinked
-                    && $0.businessDay >= item.businessDay && $0.amountFen <= item.remainingFen
+                    && !$0.isReversed && !$0.historical && !$0.settlesFund
+                    && $0.businessDay >= item.businessDay && item.accepts($0.amountFen)
+                    && (item.billID == nil || ($0.linkedWish == nil && $0.linkedBill == nil))
             } : []
         matches = choices
         _linking = State(initialValue: !choices.isEmpty)
@@ -199,6 +222,7 @@ struct FundActionEditor: View {
         case .processing:
             return item.kind == .refund ? "仅更新进度，金额到账后再登记退款。" : "继续保留原占用，信用账户会按已确认的扣款预计还款。"
         case .released:
+            if item.billID != nil { return "结束跟踪并恢复原待付，不产生支出。" }
             switch item.kind {
             case .deposit: return "全部押金将退回原账户，不计收入。"
             case .income: return "结束这笔跟踪，账户余额保持不变。"
@@ -207,10 +231,14 @@ struct FundActionEditor: View {
         case .settled:
             if linking && selected == nil { return "关联同一账户已记过的流水，避免重复记账。" }
             if amount <= 0 || amount > item.remainingFen { return "金额需大于零，且不超过待处理金额。" }
+            if item.billID != nil { return "需按待付原金额结清。如果金额有变化，请先取消跟踪并核对待付。" }
             let rest = item.remainingFen - amount
             switch item.kind {
             case .refund: return rest > 0 ? "本次到账冲减原消费，剩余 \(Yuan.format(rest)) 继续跟踪。" : "到账金额冲减原消费，结束跟踪。"
-            case .deposit: return "扣款计入支出，剩余 \(Yuan.format(rest)) 退回原账户。"
+            case .deposit:
+                return linking
+                    ? "沿用这笔消费，结清押金后实际退回 \(Yuan.format(rest))。"
+                    : "扣款计入支出，剩余 \(Yuan.format(rest)) 退回原账户。"
             case .income: return "按实际到账金额结清，差额不再跟踪。"
             default: return "按实际金额结清，剩余占用将一并释放。"
             }
@@ -219,7 +247,7 @@ struct FundActionEditor: View {
 
     var body: some View {
         let beforeStart = !linking && BusinessDay.local(date) < item.businessDay
-        let valid = !beforeStart && (action != .settled || (amount > 0 && amount <= item.remainingFen))
+        let valid = !beforeStart && (action != .settled || item.accepts(amount))
         LedgerForm(title: item.actionTitle(action), canSave: valid, saveTitle: linking ? "确认关联" : "确认") {
             Section {
                 LabeledContent("商户或事项", value: item.merchant)

@@ -71,7 +71,7 @@ struct StatementReaderTests {
             2025/4/2 9:33:00,退款,商店,/,收入,45,零钱,退款成功,0333,/,
             2025/4/2 9:42:00,信用卡还款,银行,/,不计收支,80,零钱,支付成功,0444,/,
             2025/4/2 9:43:00,商户消费,商店,/,支出,0.01,零钱,支付失败,0555,/,
-            2025/4/2 9:44:00,商户消费,商店,/,支出,19.8,零钱,处理中,0666,/,
+            2025/4/2 9:44:00,商户消费,商店,/,支出,19.8,零钱,状态不明,0666,/,
             """)
         #expect(document.source == .wechat)
         #expect(document.lines.map(\.kind) == [.payment, .transfer, .payment, .refund, .repayment, .payment])
@@ -80,6 +80,27 @@ struct StatementReaderTests {
         #expect(document.lines[3].id != document.lines[2].id)
         #expect(document.lines.last?.reason == .unclearStatus)
         #expect(document.skipped.map(\.row) == [8])
+    }
+
+    @Test func unsettledRowsLeaveTheOrderAvailableForTheFinalStatement() throws {
+        let document = try parse(
+            """
+            交易时间,交易类型,商户,商品名称,收支,金额,交易状态,流水号
+            2025-04-01 09:00:00,预授权,酒店,,支出,100,成功,A01
+            2025-04-01 09:01:00,押金冻结,酒店,,支出,100,,A01
+            2025-04-01 09:02:00,消费,酒店,,支出,100,处理中,A01
+            2025-04-01 09:03:00,消费,酒店,,支出,100,待入账,A01
+            2025-04-01 09:04:00,消费撤销,酒店,,收入,100,交易成功,A01
+            2025-04-01 09:05:00,消费,酒店,免押金客房,支出,100,已入账,A01
+            2025-04-01 09:06:00,退款,酒店,,收入,20,退款申请中,R01
+            2025-04-01 09:07:00,退款,酒店,,收入,20,退款失败,R01
+            2025-04-01 09:08:00,退款,酒店,,收入,20,退款成功,R01
+            """)
+        #expect(document.skipped.map(\.row) == [2, 3, 4, 5, 6, 8, 9])
+        #expect(document.requiresManualReview)
+        #expect(document.lines.map(\.kind) == [.debit, .refund])
+        #expect(document.lines.first?.reason == nil && document.lines.last?.reason == .refund)
+        #expect(document.lines.compactMap(\.externalID).count == 2)
     }
 
     @Test func bankAndUnionPayUseSignedOrSeparateAmounts() throws {

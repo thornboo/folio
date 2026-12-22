@@ -6,6 +6,7 @@ extension LedgerStore {
     func trackFunds(
         kind: FundKind, accountID: String, merchant: String, amountFen: Int64, expenseID: String? = nil,
         expectedOn: String? = nil, provider: StatementSource? = nil, order: String? = nil,
+        bill: PlannedBill? = nil,
         requestID: UUID = UUID(), date: Date? = nil
     ) async throws -> String {
         let command = try LedgerCommand(requestID, date: date ?? Date())
@@ -24,7 +25,7 @@ extension LedgerStore {
                 guard let item = try FundQueries.items(db, id: command.id).first,
                     item.kind == kind, item.accountID == accountID, item.merchant == name, item.amountFen == amountFen,
                     item.expenseID == expenseID, item.expectedOn == expectedOn, item.provider == provider,
-                    item.orderHash == hash,
+                    item.orderHash == hash, item.billID == bill?.id,
                     date == nil || Int64(item.startedAt.timeIntervalSince1970) == command.seconds
                 else { throw LedgerError.mismatchedRetry }
                 return command.id
@@ -35,6 +36,7 @@ extension LedgerStore {
                 guard let expense = try ManualJournal.entries(db, id: expenseID).first,
                     expense.kind == .expense, !expense.isReversed, !expense.historical,
                     expense.draft.accountID == accountID, command.day >= expense.businessDay,
+                    command.seconds >= Int64(expense.occurredAt.timeIntervalSince1970),
                     amountFen <= expense.amountFen - expense.refundedFen
                 else { throw CreditError.invalidRefund }
                 guard try FundQueries.refundID(db, expense: expenseID) == nil else { throw FundError.pendingRefund }
@@ -52,16 +54,22 @@ extension LedgerStore {
             if let provider, let hash {
                 try FundQueries.checkReference(db, provider: provider, hash: hash, kind: kind)
             }
+            if let bill {
+                guard kind == .expense, bill.amountFen == amountFen,
+                    bill.accountID == nil || bill.accountID == accountID
+                else { throw PlanningError.unmatchedExpense }
+                try command.prepareBill(db, bill: bill)
+            }
             try command.start(db, action: "reconcile")
             try db.execute(
                 sql: """
                     INSERT INTO fund_items(id,account_id,kind,amount_minor,merchant,started_at,business_day,
-                                           expected_on,expense_id,provider,order_hash)
-                    VALUES (?,?,?,?,?,?,?,?,?,?,?)
+                                           expected_on,expense_id,provider,order_hash,bill_id)
+                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
                     """,
                 arguments: [
                     command.id, accountID, kind.rawValue, amountFen, name, command.seconds, command.day,
-                    expectedOn, expenseID, provider?.rawValue, hash,
+                    expectedOn, expenseID, provider?.rawValue, hash, bill?.id,
                 ])
             if kind.reservesFunds {
                 try db.execute(
@@ -119,24 +127,18 @@ extension LedgerStore {
                 let prior = try command.checkFundRetry(
                     db, id: id, action: .settled, explicitDate: date != nil, amount: amountFen)
                 guard let transaction = prior["transaction_id"] as String?,
-                    (prior["kind"] as String) == FundKind.deposit.rawValue
-                        ? existingEntryID == nil : transaction == (existingEntryID ?? command.id)
+                    (prior["linked_existing"] as Bool) == (existingEntryID != nil),
+                    existingEntryID == nil || transaction == existingEntryID
                 else { throw LedgerError.mismatchedRetry }
                 return transaction
             }
             let item = try FundQueries.open(db, id: id, on: command.day)
-            guard amountFen > 0, amountFen <= item.remainingFen else { throw FundError.invalidSettlement }
+            guard item.accepts(amountFen) else { throw FundError.invalidSettlement }
             if let existingEntryID {
-                guard item.kind.reservesFunds || item.kind == .income,
-                    let entry = try ManualJournal.entries(db, id: existingEntryID).first,
-                    !entry.isReversed, !entry.historical, !entry.fundLinked, entry.draft.accountID == item.accountID,
-                    entry.kind == item.kind.entryKind, entry.amountFen == amountFen,
-                    entry.businessDay >= item.businessDay, entry.businessDay <= command.day
-                else { throw FundError.invalidSettlement }
-                try command.start(db, action: "reconcile")
-                try FundQueries.release(db, item: item, at: command.seconds)
-                try FundQueries.append(
-                    db, item: item, command: command, action: .settled, amount: amountFen, transaction: existingEntryID)
+                guard let entry = try ManualJournal.entries(db, id: existingEntryID).first else {
+                    throw FundError.invalidSettlement
+                }
+                try command.attachFund(db, item: item, entry: entry, amount: amountFen)
                 return existingEntryID
             }
             if let expense = item.expenseID {
@@ -168,7 +170,24 @@ extension LedgerStore {
 }
 
 extension LedgerCommand {
-    fileprivate func moveDeposit(_ db: Database, account: String, cashDelta: Int64) throws {
+    func attachFund(_ db: Database, item: FundItem, entry: LedgerEntry, amount: Int64) throws {
+        guard item.kind != .refund, item.accepts(amount),
+            item.billID == nil || (entry.linkedBill == nil && entry.linkedWish == nil),
+            !entry.isReversed, !entry.historical, !entry.settlesFund, entry.draft.accountID == item.accountID,
+            entry.kind == item.kind.entryKind, entry.amountFen == amount,
+            entry.businessDay >= item.businessDay, entry.businessDay <= day
+        else { throw FundError.invalidSettlement }
+        try start(db, action: "reconcile")
+        try FundQueries.release(db, item: item, at: seconds)
+        if item.kind == .deposit {
+            try moveDeposit(db, account: item.accountID, cashDelta: item.amountFen)
+        }
+        try FundQueries.append(
+            db, item: item, command: self, action: .settled, amount: amount, transaction: entry.id, linkedExisting: true
+        )
+    }
+
+    func moveDeposit(_ db: Database, account: String, cashDelta: Int64) throws {
         try checkAccount(account, in: db)
         try beginJournal(db, kind: "transfer", memo: cashDelta < 0 ? "支付押金" : "结清押金")
         try insertLine(db, account: account, amount: cashDelta)
@@ -184,7 +203,7 @@ extension LedgerCommand {
             let row = try Row.fetchOne(
                 db,
                 sql: """
-                    SELECT e.*,f.kind FROM fund_events e JOIN fund_items f ON f.id=e.item_id
+                    SELECT e.* FROM fund_events e
                     WHERE e.id=? AND e.item_id=? AND e.action=? AND e.amount_minor=?
                     """, arguments: [id, itemID, action.rawValue, amount]),
             !explicitDate || (row["occurred_at"] as Int64) == seconds

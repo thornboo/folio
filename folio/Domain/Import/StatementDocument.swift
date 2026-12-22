@@ -90,6 +90,8 @@ struct StatementLine: Identifiable, Equatable, Sendable {
     var identifiedMerchant = false
     // Preview only. A trade or product hint can stand on its own without the merchant name.
     var transactionCategory: String?
+    // Only an explicitly successful return from the statement reader can settle a request.
+    var confirmedRefund = false
 
     var day: String { BusinessDay.local(date) }
     var seconds: Int64 { Int64(date.timeIntervalSince1970) }

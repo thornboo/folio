@@ -63,6 +63,7 @@ private enum InvalidLine: String, Error {
     case amount = "金额或收支方向无效"
     case currency = "仅支持人民币，请核对币种"
     case failed = "交易未成功"
+    case unsettled = "资金冻结、交易未结算或已撤销，请核对正式入账记录"
     case layout = "列数与表头不符"
 }
 
@@ -155,9 +156,22 @@ private struct StatementRow {
 
     func parse(number: Int, scope: String, file: String, excel: Bool) throws -> StatementLine {
         guard !cells.dropFirst(header.width).contains(where: { !$0.isEmpty }) else { throw InvalidLine.layout }
-        let status = value(["交易状态", "当前状态", "状态", "交易结果"])
+        let statuses = ["交易状态", "当前状态", "状态", "交易结果"]
+        let status = value(statuses)
         guard !["支付失败", "交易失败", "付款失败", "已取消", "已作废", "失败", "未支付"].contains(status)
         else { throw InvalidLine.failed }
+        let trade = (["交易分类", "交易类型", "业务类型", "交易摘要", "摘要"] + directions)
+            .map { value([$0]) }.joined(separator: " ")
+        // A provisional row can share its order number with the final payment or return.
+        // Keep it out of source_events. Merchant and product names are not status fields.
+        let progress = (statuses + ["入账状态", "结算状态", "退款状态"]).map { value([$0]) }.joined(separator: " ")
+        let state = progress + " " + trade
+        if state.contains(/预授权(?!完成|转消费)|冻结|解冻|押金|撤销|冲正|取消|作废|失败|拒绝|已关闭|交易关闭/)
+            || state.contains(/[待未](?:入账|结算|到账|支付|付款|收款|确认|处理|完成|成功)|(?:处理|支付|申请|审核|受理|退款|退回|入账|结算)中/)
+            || state.contains(/退款已?(?:申请|受理|审核)|申请退款|待退款/)
+        {
+            throw InvalidLine.unsettled
+        }
         var label = value(StatementHeader.dates)
         let day = value(["交易日期", "日期"])
         if !day.isEmpty, label.contains(":"), label.count <= 8 {
@@ -168,8 +182,6 @@ private struct StatementRow {
         }
         guard let stamp = StatementValues.date(label, excel: excel) else { throw InvalidLine.date }
         let (fen, direction) = try money()
-        let trade = (["交易分类", "交易类型", "业务类型", "交易摘要", "摘要"] + directions)
-            .map { value([$0]) }.joined(separator: " ")
         let party = value(StatementHeader.merchants)
         let item = value(["商品说明", "商品", "商品名称", "交易描述", "附言"])
         let merchant = StatementValues.display(party.isEmpty ? item : party)
@@ -189,7 +201,11 @@ private struct StatementRow {
             date: stamp.time, dateOnly: stamp.dayOnly, merchant: merchant.isEmpty ? header.source.name : merchant,
             method: method.isEmpty ? "未注明方式" : method, category: category, externalID: external, reason: reason,
             identifiedMerchant: !party.isEmpty && merchant.utf8.elementsEqual(value(StatementHeader.parties).utf8),
-            transactionCategory: StatementValues.suggestedCategory(for: kind, text: trade + " " + item))
+            transactionCategory: StatementValues.suggestedCategory(for: kind, text: trade + " " + item),
+            confirmedRefund: kind == .refund
+                && [
+                    "退款成功", "退款完成", "已退款", "退款到账", "已退回", "已到账", "已入账", "交易成功", "退货成功", "成功",
+                ].contains(status))
     }
 
     private func money() throws -> (Int64, StatementLine.Direction?) {

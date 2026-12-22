@@ -6,7 +6,8 @@ import GRDB
 private struct ReconciliationProjection {
     var entries = [LedgerEntry]()
     var evidence = [ImportEvidence]()
-    var spent = [String: Int64]()
+    var remainingCredit = [String: Int64]()
+    var settledFunds = Set<String>()
     var postingIDs = [Int: UUID]()
     var targets = [String: ReconciliationTarget]()
 
@@ -14,12 +15,13 @@ private struct ReconciliationProjection {
         let accounts = base.accounts.map { account in
             ImportAccount(
                 id: account.id, name: account.name, kind: account.kind, openingDay: account.openingDay,
-                availableCredit: account.availableCredit.map { $0 - spent[account.id, default: 0] },
+                availableCredit: remainingCredit[account.id] ?? account.availableCredit,
                 openingThrough: account.openingThrough)
         }
         return ImportPlanner(
             document: base.document, accounts: accounts, entries: base.entries + entries, bills: base.bills,
-            evidence: base.evidence + evidence, ruleSources: base.ruleSources, imageBatches: base.imageBatches)
+            evidence: base.evidence + evidence, ruleSources: base.ruleSources, imageBatches: base.imageBatches,
+            funds: base.funds.filter { !settledFunds.contains($0.id) })
     }
 
     mutating func append(_ group: ImportPreview, planner: ImportPlanner) throws {
@@ -33,6 +35,10 @@ private struct ReconciliationProjection {
         for item in group.items {
             try Task.checkCancellation()
             let line = item.line
+            if let settlement = item.settlement { settledFunds.insert(settlement.itemID) }
+            if let id = item.accountID, let left = remainingCredit[id] ?? accounts[id]?.availableCredit {
+                remainingCredit[id] = try item.applyingCreditChange(to: left)
+            }
             let transaction: String?
             let reason: ImportReason?
             switch item.decision {
@@ -50,7 +56,9 @@ private struct ReconciliationProjection {
                         date: entry.occurredAt, projected: false)
                 }
             case .post:
-                guard let account = accounts[item.accountID ?? ""], let kind = line.kind.ordinary else {
+                guard let account = accounts[item.accountID ?? ""],
+                    let kind = line.kind.ordinary ?? item.settlement?.kind.entryKind
+                else {
                     throw ImportError.invalidChoice
                 }
                 let request = UUID()
@@ -58,9 +66,6 @@ private struct ReconciliationProjection {
                 let id = request.uuidString
                 transaction = id
                 reason = nil
-                if account.kind.isCredit {
-                    spent[account.id] = try sumFen(spent[account.id, default: 0], line.amountFen)
-                }
                 let draft = EntryDraft(
                     kind: kind, amountFen: line.amountFen, accountID: account.id, channel: source.name,
                     memo: line.merchant, category: item.category)
@@ -68,8 +73,8 @@ private struct ReconciliationProjection {
                     LedgerEntry(
                         id: id, draft: draft, accountName: account.name, destinationName: nil, occurredAt: line.date,
                         businessDay: line.day, reversedAt: nil, statementID: nil, linkedBill: nil,
-                        originalExpenseID: nil,
-                        refundedFen: 0, historical: item.historical))
+                        originalExpenseID: item.settlement?.expenseID,
+                        refundedFen: 0, historical: item.historical, settlesFund: item.settlement != nil))
                 targets[id] = ReconciliationTarget(
                     source: source, merchant: line.merchant, date: line.date, projected: true)
             }

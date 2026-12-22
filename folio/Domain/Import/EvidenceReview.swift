@@ -95,9 +95,10 @@ extension ImportResolution {
     var fields: [String] {
         switch self {
         case .ignore: ["ignore"]
-        case .match(let id): ["match", id]
-        case .record(let kind, let account, let category, let bill, let historical):
+        case .match(let id, let fund): ["match", id] + (fund.map { ["fund", $0] } ?? [])
+        case .record(let kind, let account, let category, let bill, let historical, let fund):
             ["record", kind.rawValue, account, category ?? "", bill?.id ?? "", String(historical)]
+                + (fund.map { ["fund", $0] } ?? [])
         case .transfer(let from, let to): ["transfer", from, to]
         case .repay(let from, let statement): ["repay", from, statement]
         case .refund(let expense): ["refund", expense]

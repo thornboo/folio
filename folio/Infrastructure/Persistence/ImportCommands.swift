@@ -59,6 +59,14 @@ extension LedgerStore {
                 guard seen.insert(line.id).inserted else { continue }
                 let disposition: String
                 var posted: String?
+                let fund = try item.settlement.map { settlement in
+                    let active = try FundQueries.open(db, id: settlement.itemID, on: line.day)
+                    guard FundSettlement(active) == settlement, active.accountID == item.accountID,
+                        item.decision == .post || item.isMatch
+                    else { throw ImportError.stale }
+                    try FundQueries.release(db, item: active, at: line.seconds, batch: postings)
+                    return active
+                }
                 switch item.decision {
                 case .excluded: continue
                 case .duplicate: disposition = "duplicate"
@@ -66,6 +74,13 @@ extension LedgerStore {
                     try batch.storeEvidence(db, item: item, document: current.document, reason: reason)
                     disposition = reason == .conflict ? "conflict" : "added"
                 case .match(let id):
+                    if let fund {
+                        let association = try LedgerCommand(UUID(), date: line.date)
+                        try association.start(db, action: "reconcile")
+                        try FundQueries.append(
+                            db, item: fund, command: association, action: .settled, amount: line.amountFen,
+                            transaction: id, automatic: true, linkedExisting: true)
+                    }
                     try batch.storeEvidence(db, item: item, document: current.document, reason: nil)
                     try batch.linkSource(db, eventID: line.id, transactionID: id, batch: batch.id, created: false)
                     if item.settlesNotice {
@@ -73,26 +88,11 @@ extension LedgerStore {
                     }
                     disposition = "matched"
                 case .post:
-                    guard let kind = line.kind.ordinary, let account = item.accountID else {
-                        throw ImportError.invalidChoice
-                    }
                     // Reconciliation previews reserve IDs so a later bank receipt
                     // can point to the exact payment the user reviewed.
                     let command = try LedgerCommand(postingIDs[item.id] ?? UUID(), date: line.date)
-                    let draft = EntryDraft(
-                        kind: kind, amountFen: line.amountFen, accountID: account,
-                        channel: current.document.source.name, memo: line.merchant, category: item.category)
-                    let explicit = current.options.categories[line.row] != nil
-                    try Self.postEntry(
-                        db, command: command, input: draft, batch: postings, historical: item.historical,
-                        categoryInput: explicit ? .explicitChoice : .importHint)
-                    if explicit || item.category != line.category {
-                        // Keep the file's original label even when the preview selected a different one.
-                        try command.log(
-                            db, entity: "source_events", key: line.id,
-                            field: explicit ? "chosen_category" : "suggested_category",
-                            old: line.category, new: item.category)
-                    }
+                    try postStatementLine(
+                        db, command: command, item: item, preview: current, batch: postings, fund: fund)
                     try batch.storeEvidence(db, item: item, document: current.document, reason: nil)
                     try command.linkSource(
                         db, eventID: line.id, transactionID: command.id, batch: batch.id, created: true)
@@ -106,6 +106,42 @@ extension LedgerStore {
             }
         }
         return rules
+    }
+
+    private static func postStatementLine(
+        _ db: Database, command: LedgerCommand, item: ImportProposal, preview: ImportPreview,
+        batch: ImportPostings, fund: FundItem?
+    ) throws {
+        let line = item.line
+        if let fund, let expense = fund.expenseID {
+            guard let original = try ManualJournal.entries(db, id: expense).first,
+                let evidence = item.refundEvidence(document: preview.document)
+            else { throw ImportError.stale }
+            try postRefund(
+                db, command: command, original: original, amountFen: line.amountFen,
+                evidence: evidence, trackingID: fund.id, automatic: true)
+            batch.resetCredit()
+            return
+        }
+        guard let kind = line.kind.ordinary, let account = item.accountID else { throw ImportError.invalidChoice }
+        let draft = EntryDraft(
+            kind: kind, amountFen: line.amountFen, accountID: account,
+            channel: preview.document.source.name, memo: line.merchant, category: item.category)
+        let explicit = preview.options.categories[line.row] != nil
+        try postEntry(
+            db, command: command, input: draft, batch: batch, historical: item.historical,
+            categoryInput: explicit ? .explicitChoice : .importHint)
+        if let fund {
+            try FundQueries.append(
+                db, item: fund, command: command, action: .settled, amount: line.amountFen,
+                transaction: command.id, automatic: true)
+        }
+        if explicit || item.category != line.category {
+            // Keep the file's original label even when the preview selected a different one.
+            try command.log(
+                db, entity: "source_events", key: line.id,
+                field: explicit ? "chosen_category" : "suggested_category", old: line.category, new: item.category)
+        }
     }
 }
 
@@ -166,6 +202,9 @@ extension ImportPreview {
             fields.append(contentsOf: [
                 item.line.id, item.accountID ?? "", item.category ?? "", String(item.historical),
             ])
+            if let fund = item.settlement {
+                fields += ["fund", fund.itemID, fund.kind.rawValue, String(fund.amountFen), fund.expenseID ?? ""]
+            }
             switch item.decision {
             case .post: fields.append("post")
             case .match(let id): fields.append("match:" + id)

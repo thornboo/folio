@@ -9,6 +9,7 @@ struct ImportPlanner {
     let evidence: [ImportEvidence]
     var ruleSources: Set<String> = []
     var imageBatches: Set<String> = []
+    var funds: [FundItem] = []
 
     func preview(options: ImportOptions, now: Date = Date()) throws -> ImportPreview {
         let known = evidence.filter { $0.source == document.source && $0.scope == document.scope }
@@ -38,6 +39,7 @@ struct ImportPlanner {
         var matcher = Matcher(
             entries: entries, evidence: evidence, source: document.source, lines: selected, imageBatches: imageBatches)
         let notices = NoticeReconciliation(self)
+        var tracking = FundReconciliation(document: document, funds: funds)
         func selection(_ line: StatementLine) -> ImportAccount? {
             // An explicit empty value means "keep for review" even when a
             // matching notification could supply an account for this order.
@@ -119,12 +121,27 @@ struct ImportPlanner {
             if let account, !account.kind.isCredit && account.includesInOpening(day: line.day, seconds: line.seconds) {
                 proposal.historical = true
             }
+            if !options.reviewAll, !options.deferred.contains(line.row),
+                options.reviewReasons[line.row] == nil
+            {
+                tracking.reconcile(
+                    &proposal, account: account, planner: self,
+                    creditLeft: account.flatMap { creditLeft[$0.id] }, now: now)
+                if proposal.decision == .post, line.kind.ordinary == .expense, let account,
+                    matcher.mirrorsSettlement(line, account: account.id, since: proposal.settlement?.businessDay)
+                {
+                    proposal.decision = .review(.candidate)
+                    proposal.settlement = nil
+                }
+            }
+            if let id = account?.id, let left = creditLeft[id] {
+                creditLeft[id] = try proposal.applyingCreditChange(to: left)
+            }
             if proposal.decision == .post {
                 if line.kind == .credit {
                     income = try sumFen(income, line.amountFen)
-                } else {
+                } else if line.kind != .refund {
                     expenses = try sumFen(expenses, line.amountFen)
-                    if let id = account?.id, let left = creditLeft[id] { creditLeft[id] = left - line.amountFen }
                 }
             }
             items.append(proposal)
@@ -221,6 +238,7 @@ private struct Matcher {
     }
     let source: StatementSource
     let byAmount: [Key: [LedgerEntry]]
+    let charges: [Int64: [LedgerEntry]]
     let links: [String: [ImportEvidence]]
     let counts: [Key: Int]
     let pending: [Key: [ImportEvidence]]
@@ -232,6 +250,7 @@ private struct Matcher {
         imageBatches: Set<String>
     ) {
         self.source = source
+        charges = Dictionary(grouping: entries.filter { !$0.isReversed && $0.kind == .expense }, by: \.amountFen)
         let images = evidence.filter {
             !$0.undone && $0.state != "ignored" && imageBatches.contains($0.batchID)
         }
@@ -335,6 +354,25 @@ private struct Matcher {
             abs(other.line.date.timeIntervalSince(line.date)) <= 120, bankProof(line, other: other) == .merchant
         else { return .review(.candidate) }
         return .match(entry.id)
+    }
+
+    /// A bank may post the final capture several days after the wallet. The actual
+    /// charge can be smaller than the authorization. Leave delayed pairs for review.
+    func mirrorsSettlement(_ line: StatementLine, account: String, since: String?) -> Bool {
+        charges[line.amountFen, default: []].contains { entry in
+            guard entry.draft.accountID == account, !entry.historical else { return false }
+            if let since {
+                guard entry.businessDay >= since else { return false }
+            } else {
+                guard entry.settlesFund, abs(entry.occurredAt.timeIntervalSince(line.date)) <= 7 * 86400 else {
+                    return false
+                }
+            }
+            return links[entry.id]?.contains { other in
+                other.state == "accepted" && other.line.direction == .outgoing
+                    && bankProof(line, other: other) == .merchant
+            } == true
+        }
     }
 
     private enum BankProof { case channel, merchant }
