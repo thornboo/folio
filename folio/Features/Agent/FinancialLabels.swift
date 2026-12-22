@@ -4,6 +4,7 @@ extension FinancialSignal {
     var page: FinancialPage {
         switch self {
         case .cashGap, .payerGap, .reserveGap, .livingGap, .outlookGap, .repaymentPressure: .cash
+        case .budgetPace, .budgetAdjustment: .cash
         case .spendingRise, .repeatedSmall: .spending
         case .wishGap: .wishes
         }
@@ -17,6 +18,8 @@ extension FinancialSignal {
         case .livingGap: "生活费预计不足"
         case .outlookGap: "未来 90 天有资金缺口"
         case .repaymentPressure: "未来 90 天还款压力较大"
+        case .budgetPace: "消费偏快或已达预算"
+        case .budgetAdjustment: "本期有预算调整建议"
         case .spendingRise: "小额消费增加"
         case .repeatedSmall: "多次小额消费"
         case .wishGap: "购买心愿会增加缺口"
@@ -31,6 +34,8 @@ extension FinancialSignal {
         case .livingGap: "对照日均可支配金额和生活费设置，检查本期还有哪些开销。"
         case .outlookGap: "查看首次短缺日期，核对预计收入和到期款项。"
         case .repaymentPressure: "查看还款最集中的时段和扣款账户，核对还款日之前能到账的收入。"
+        case .budgetPace: "打开预算详情，核对支出进度和其中的小额消费。"
+        case .budgetAdjustment: "在预算管理中核对已到账收入、还款和建议额度，确认后仅本期生效。"
         case .spendingRise: "对比两期入账范围，再查看本期占比最高的分类。"
         case .repeatedSmall: "打开同名消费明细，核实每笔付款及相应退款。"
         case .wishGap: "先用实际价格和付款方式试算，再决定是否调整购买时间。"
@@ -90,6 +95,12 @@ extension FinancialAnalysis {
             guard let outlook else { return nil }
             let ratio = outlook.repaymentRatio.map { "占同期预计固定收入的 \($0)%" } ?? "需核对还款日的可用现金"
             return "未来 90 天还款压力较大，应还 \(Yuan.format(outlook.repaymentsFen))，\(ratio)。"
+        case .budgetPace:
+            guard let item = budgetReview?.alerts.first, let warning = item.warningText else { return nil }
+            return "\(item.title) · \(warning)"
+        case .budgetAdjustment:
+            guard let change = budgetReview?.adjustments.first else { return nil }
+            return "\(change.title) · 本期建议从 \(Yuan.format(change.currentFen)) 调至 \(Yuan.format(change.proposedFen))"
         case .spendingRise:
             guard let spending else { return nil }
             return "近 30 天 \(spending.current.entries.count) 笔，比前 30 天多 \(Yuan.format(spending.deltaFen))"

@@ -147,11 +147,11 @@ struct FinancialAnalysisView: View {
                             FolioCard {
                                 VStack(alignment: .leading, spacing: FolioLayout.rowGap) {
                                     CashOutlookLink(snapshot: snapshot, hidden: hidden)
-                                    ForEach(report.outlookSignals, id: \.self) { signal in
-                                        if let text = report.evidence(for: signal) {
-                                            Text(text).font(FolioFont.detail).foregroundStyle(FolioTheme.warning)
-                                                .accessibilityIdentifier("finance.\(signal.rawValue)")
-                                        }
+                                    evidence(report.outlookSignals, in: report)
+                                    if !report.budgetSignals.isEmpty {
+                                        FolioDivider(inset: 0)
+                                        BudgetLink(snapshot: snapshot, hidden: hidden)
+                                        evidence(report.budgetSignals, in: report)
                                     }
                                 }
                             }
@@ -207,6 +207,15 @@ struct FinancialAnalysisView: View {
         }
         .privacySensitive()
         .accessibilityHidden(phase != .active)
+    }
+
+    private func evidence(_ signals: [FinancialSignal], in report: FinancialAnalysis) -> some View {
+        ForEach(signals, id: \.self) { signal in
+            if let text = report.evidence(for: signal) {
+                Text(text).font(FolioFont.detail).foregroundStyle(FolioTheme.warning)
+                    .accessibilityIdentifier("finance.\(signal.rawValue)")
+            }
+        }
     }
 }
 

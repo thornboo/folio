@@ -108,7 +108,8 @@ struct BudgetEditor: View {
                 }
             } save: { store in
                 guard valid else { throw BudgetError.invalidScope }
-                try await store.addBudget(.init(cycle: schedule, scope: scope, limitFen: limit), requestID: request)
+                try await store.addBudget(
+                    .init(cycle: schedule, scope: scope, limitFen: limit), expectedPeriod: period, requestID: request)
             }
             .sheet(isPresented: $creating) {
                 LedgerForm(title: "新建项目", canSave: !LedgerProject.normalizedName(projectName).isEmpty) {

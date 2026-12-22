@@ -34,7 +34,8 @@ struct ModelPromptTests {
         let first = try ModelPrompt(signals: signals)
         let second = try ModelPrompt(signals: signals.reversed())
         let expected = [
-            "cashGap", "livingGap", "outlookGap", "payerGap", "repaymentPressure", "repeatedSmall", "reserveGap",
+            "budgetAdjustment", "budgetPace", "cashGap", "livingGap", "outlookGap", "payerGap",
+            "repaymentPressure", "repeatedSmall", "reserveGap",
             "spendingRise", "wishGap",
         ]
         #expect(first.goal == .analysis && first.fields.isEmpty)

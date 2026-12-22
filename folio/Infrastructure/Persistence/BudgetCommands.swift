@@ -3,10 +3,13 @@ import GRDB
 
 extension LedgerStore {
     @discardableResult
-    func addBudget(_ draft: BudgetDraft, requestID: UUID = UUID(), date: Date = Date()) async throws -> String {
+    func addBudget(
+        _ draft: BudgetDraft, expectedPeriod: BudgetPeriod? = nil, requestID: UUID = UUID(), date: Date = Date()
+    ) async throws -> String {
         guard draft.limitFen > 0 else { throw BudgetError.invalidAmount }
         let command = try LedgerCommand(requestID, date: date)
         let span = try draft.cycle.period(on: command.day)
+        if let expectedPeriod, span != expectedPeriod { throw BudgetError.stale }
         return try await queue.write { db in
             let values: [String?] = [
                 draft.cycle.unit, draft.cycle.payday.map(String.init), span.start, span.end,

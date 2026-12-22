@@ -91,6 +91,10 @@ struct BudgetTests {
             let report = try await AgentCoordinator.analyze(snapshot)
             #expect(report.outlook?.firstBudgetGapDay == "2025-02-05")
             #expect(report.budgetReview?.adjustments.first?.proposedFen == 2000)
+            #expect(report.budgetSignals == [.budgetAdjustment])
+            #expect(!report.previewSelection(retaining: nil).contains(.budgetAdjustment))
+            #expect(report.previewSelection(retaining: [.budgetAdjustment]) == [.budgetAdjustment])
+            #expect(report.evidence(for: .budgetAdjustment)?.contains(Yuan.format(2000)) == true)
             #expect(snapshot.plan.projection?.discretionaryFen == 498_000)
         }
     }

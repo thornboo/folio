@@ -59,7 +59,7 @@ struct BudgetProgress: Identifiable, Sendable {
     var scope: BudgetScope { budget.scope }
     var limitFen: Int64 { budget.limitFen }
     var remainingFen: Int64 { limitFen - spentFen }
-    var fraction: Double { limitFen > 0 ? Double(spentFen) / Double(limitFen) : 1 }
+    var fraction: Double { limitFen > 0 ? Double(spentFen) / Double(limitFen) : (spentFen > 0 ? 1 : 0) }
     var timeFraction: Double { Double(elapsed) / Double(period.days) }
     var isActive: Bool { status != .upcoming && status != .ended }
     var dailyFen: Int64 {

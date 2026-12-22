@@ -4,7 +4,7 @@ import Observation
 /// Only these topic codes are eligible for a separately authorized ranking request.
 enum FinancialSignal: String, CaseIterable, Sendable, Encodable, Hashable {
     case cashGap, payerGap, reserveGap, livingGap, spendingRise, repeatedSmall, wishGap
-    case outlookGap, repaymentPressure
+    case outlookGap, repaymentPressure, budgetPace, budgetAdjustment
 }
 
 /// This report lives in memory for one visible ledger. Individual sections can be
@@ -28,7 +28,7 @@ struct FinancialAnalysis: Sendable {
     let spending: SmallSpendingAnalysis?
     let purchase: Purchase?
     var outlook: CashOutlook? = nil
-    /// These findings stay local even when the user asks a provider to rank other topics.
+    /// Budget amounts, scopes, supporting details and renewal data stay local.
     var budgetReview: BudgetReview? = nil
     var renewalsDue = 0
 
@@ -67,7 +67,17 @@ struct FinancialAnalysis: Sendable {
         return result
     }
 
-    var rankingSignals: [FinancialSignal] { signals + outlookSignals }
+    /// Only the presence of a warning or a proposal can be opted into ranking.
+    /// A model cannot supply prices, choose a budget or authorize changes.
+    var budgetSignals: [FinancialSignal] {
+        guard let budgetReview else { return [] }
+        var result: [FinancialSignal] = []
+        if !budgetReview.alerts.isEmpty { result.append(.budgetPace) }
+        if !budgetReview.adjustments.isEmpty { result.append(.budgetAdjustment) }
+        return result
+    }
+
+    var rankingSignals: [FinancialSignal] { signals + outlookSignals + budgetSignals }
 
     /// The payer and small-purchase rows already have their own space on
     /// Home. Present dated risks before an optional purchase or spending trend.
@@ -77,7 +87,7 @@ struct FinancialAnalysis: Sendable {
         return outlookSignals.first ?? current
     }
 
-    /// New outlook topics require a separate selection for this request.
+    /// Outlook and budget topics require a separate selection for this request.
     /// Refreshing a preview never opts back into a topic that was turned off.
     func previewSelection(retaining previous: Set<FinancialSignal>?) -> Set<FinancialSignal> {
         previous?.intersection(rankingSignals) ?? Set(signals)

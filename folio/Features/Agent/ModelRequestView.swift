@@ -273,6 +273,9 @@ struct ModelRequestView: View {
             if !report.outlookSignals.isEmpty {
                 Text("未来 90 天的提醒默认不勾选。预计收入、还款比例和规划建议保留在本机。")
             }
+            if !report.budgetSignals.isEmpty {
+                Text("预算提醒默认不勾选。额度、项目、分类和调整理由保留在本机，模型只能排列提醒顺序。")
+            }
             if report.signals.contains(.wishGap) {
                 Text("心愿提醒按优先心愿的目标价和现金合计计算，临时试算不会更改本次提醒。")
             }

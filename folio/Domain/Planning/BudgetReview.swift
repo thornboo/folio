@@ -27,7 +27,7 @@ struct BudgetReview: Sendable {
         items = progress
         let live = progress.filter(\.isActive)
         active = live
-        alerts = live.filter { $0.warningText != nil }.sorted { $0.fraction > $1.fraction }
+        alerts = live.filter { $0.spentFen > 0 && $0.warningText != nil }.sorted { $0.fraction > $1.fraction }
         let history = try? BudgetHistory(snapshot: snapshot)
         self.history = history
         suggestions = history?.monthlySuggestions(snapshot) ?? []
@@ -98,6 +98,7 @@ struct BudgetReview: Sendable {
         guard limit < adjustable else { return nil }
         let proposed = item.limitFen - (adjustable - limit)
         if essential > 0 { reasons.append("本次保留计划内支出 \(Yuan.format(essential))") }
+        if days < left { reasons.append("只调整含今天的 \(days) 天，后续 \(left - days) 天的额度不变") }
         if plan.livingCostFen == nil { reasons.append("尚未设置生活费") }
         return BudgetChange(
             id: item.id, title: item.title, today: plan.window.today, revision: item.budget.revision,
