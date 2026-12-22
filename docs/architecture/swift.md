@@ -81,6 +81,11 @@ folio/
 │   │   │   ├── EvidenceReview.swift
 │   │   │   ├── ImportModels.swift
 │   │   │   ├── ImportPlanner.swift
+│   │   │   ├── LegacyCategory.swift
+│   │   │   ├── LegacyExport.swift
+│   │   │   ├── LegacyMatches.swift
+│   │   │   ├── LegacyMigration.swift
+│   │   │   ├── LegacyPlanner.swift
 │   │   │   └── StatementDocument.swift
 │   │   ├── Ledger/
 │   │   │   ├── AccountKind.swift
@@ -135,6 +140,7 @@ folio/
 │   │   │   └── LedgerLocation.swift
 │   │   ├── Import/
 │   │   │   ├── DelimitedReader.swift
+│   │   │   ├── LegacyReader.swift
 │   │   │   ├── StatementReader.swift
 │   │   │   ├── StatementValues.swift
 │   │   │   ├── XLSXArchive.swift
@@ -167,6 +173,9 @@ folio/
 │   │       ├── LedgerStore.swift
 │   │       ├── LedgerCommands.swift
 │   │       ├── LedgerQueries.swift
+│   │       ├── LegacyClassification.swift
+│   │       ├── LegacyCommands.swift
+│   │       ├── LegacyQueries.swift
 │   │       ├── PlanningQueries.swift
 │   │       ├── PlanningSettingsStore.swift
 │   │       ├── ProjectCommands.swift
@@ -198,7 +207,8 @@ folio/
 │   │           ├── 016_subscriptions.sql
 │   │           ├── 017_expense_shares.sql
 │   │           ├── 018_batch_corrections.sql
-│   │           └── 019_expense_refunds.sql
+│   │           ├── 019_expense_refunds.sql
+│   │           └── 020_legacy_migration.sql
 │   ├── Features/
 │   │   ├── Agent/
 │   │   │   ├── AgentActionSheet.swift
@@ -233,12 +243,16 @@ folio/
 │   │   │   ├── BalanceCard.swift
 │   │   │   ├── ContentView.swift
 │   │   │   ├── HomeTabView.swift
+│   │   │   ├── OpeningGuide.swift
 │   │   │   ├── LedgerBanner.swift
 │   │   │   └── SmallSpendingView.swift
 │   │   ├── Import/
 │   │   │   ├── ImportCenter.swift
 │   │   │   ├── ImportLabels.swift
 │   │   │   ├── ImportPreviewView.swift
+│   │   │   ├── LegacyMappingView.swift
+│   │   │   ├── LegacyMigrationView.swift
+│   │   │   ├── LegacyPreviewView.swift
 │   │   │   └── ImportReviewView.swift
 │   │   ├── Ledger/
 │   │   │   ├── AccountEditor.swift
@@ -339,6 +353,9 @@ folio/
 │   │   ├── DelimitedReaderTests.swift
 │   │   ├── ExampleStatementTests.swift
 │   │   ├── ImportPlannerTests.swift
+│   │   ├── LegacyCategoryTests.swift
+│   │   ├── LegacyMigrationTests.swift
+│   │   ├── LegacyReaderTests.swift
 │   │   ├── ImportRegressionTests.swift
 │   │   ├── ReconciliationTests.swift
 │   │   ├── SavingsImportTests.swift
@@ -468,6 +485,12 @@ folio/
 2. 收到钱后点对应的[待收项](../../folio/Features/Ledger/ExpenseClaimView.swift)。已有到账记录就关联已有流水，未记过才登记到账。可以多次部分收回。一笔到账对应一个份额。对方少付或公司只报销一部分时，可以继续跟踪余额，或确认转为自己承担，也可恢复待收。
 3. 在「资产」核对待收和净资金。回款前后可用现金按实际银行流水变化，详见[金额示例](database.md#消费归属与回款)。folio 记录报销进度，不向公司提交申请。
 
+## 开账与迁移
+
+新账本从首页进入[开账向导](../../folio/Features/Home/OpeningGuide.swift)。依次添加现金类账户、核对信用欠款、选择收入与支出计划、查看当前金额。只需先建立一个收付款账户，其他步骤可以稍后补齐。每次保存沿用现有编辑器的写入流程，离开向导后账户和计划仍会保留。
+
+「账单 → … → 迁移历史账单」进入[历史账本迁移](../../folio/Features/Import/LegacyMigrationView.swift)。[预览](../../folio/Features/Import/LegacyPreviewView.swift)按范围选择流水，[映射](../../folio/Features/Import/LegacyMappingView.swift)允许统一调整或单独指定付款账户。[本机规划器](../../folio/Domain/Import/LegacyPlanner.swift)给出历史归属、核对候选、汇总与余额变化。新账本快照到达时，需重新确认关联或独立记账的选择。详见[格式限制和核对样例](imports.md#迁移历史账单)。
+
 ## 整理历史账单
 
 从「账单」右上角「…」进入以下工具。
@@ -553,7 +576,7 @@ folio/
 
 ## 在工程根目录验证
 
-执行以下命令检查空库。预期版本为 `19`，完整性检查为 `ok`，外键检查不返回行。
+执行以下命令检查空库。预期版本为 `20`，完整性检查为 `ok`，外键检查不返回行。
 
 ```sh
 (
@@ -587,6 +610,7 @@ xcodebuild -project folio.xcodeproj -scheme folio -destination 'platform=iOS Sim
 | 原卡预留、关联转账、取出和重复导入 | [储蓄核对步骤](savings.md) · [银行流水](../../folioTests/Import/SavingsImportTests.swift) · [界面测试](../../folioUITests/SavingsUITests.swift) |
 | 心愿分配、购买关联、信用还款和撤销 | [心愿核对步骤](wishlist.md) · [界面测试](../../folioUITests/WishlistUITests.swift) |
 | 样例文件、入账、重放、部分退款和整批撤销 | [ExampleStatementTests.swift](../../folioTests/Import/ExampleStatementTests.swift) |
+| iCost 和鲨鱼记账迁移 | [文件解析](../../folioTests/Import/LegacyReaderTests.swift) · [分类](../../folioTests/Import/LegacyCategoryTests.swift) · [开账、跨来源关联、余额与撤销](../../folioTests/Import/LegacyMigrationTests.swift) |
 | 编码、Excel 工作簿、金额、币种和表头 | [文本](../../folioTests/Import/DelimitedReaderTests.swift) · [工作簿](../../folioTests/Import/XLSXReaderTests.swift) · [流水标准化](../../folioTests/Import/StatementReaderTests.swift) |
 | 重复、冲突、跨来源关联、异常确认和失败回滚 | [预览](../../folioTests/Import/ImportPlannerTests.swift) · [核对](../../folioTests/Import/ReconciliationTests.swift) · [回归](../../folioTests/Import/ImportRegressionTests.swift) |
 | 小额消费、历史补录、上限与导入界面 | [小额统计](../../folioTests/SmallSpendingTests.swift) · [导入交互](../../folioUITests/ImportUITests.swift) |

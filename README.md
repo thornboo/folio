@@ -12,6 +12,8 @@ A minimalist personal finance app for budgeting, expense tracking, and investing
 
 [Split purchases and track reimbursements](docs/architecture/swift.md#拆分与回款) · [Correct past expenses, group merchants and check the ledger](docs/architecture/swift.md#整理历史账单)
 
+[Move your iCost or Shark ledger to folio](docs/architecture/imports.md#迁移历史账单) · [Try two overlapping sample exports](docs/architecture/imports.md#用两份样例核对迁移结果)
+
 Import [payment app exports and password-protected ZIPs](docs/architecture/imports.md#批量对账与补漏) on device. [Check coverage](docs/architecture/imports.md#可支配金额与核对进度) before relying on the spending forecast. See [iOS payment capture limits](docs/architecture/payment-capture.md).
 
 [Share bills and automate expense tracking](docs/architecture/share-inbox.md) · [Reconcile statements](docs/architecture/imports.md#批量对账与补漏) · [Sync selected email statements](docs/architecture/imports.md#邮箱自动同步) · [Find bills in your inbox](docs/architecture/imports.md#从邮箱查找) · [Read local email files](docs/architecture/imports.md#邮件账单) · [Use Siri and Shortcuts](docs/architecture/shortcuts.md) · [Plan spending and savings](docs/architecture/agent-planning.md) · [Read receipts from photos](docs/architecture/agent-receipts.md) · [Ask folio about your ledger](docs/architecture/agent-questions.md) · [Architecture and testing](docs/architecture/README.md)

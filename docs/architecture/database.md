@@ -4,7 +4,7 @@
 
 核心原则是**相同的钱只算一次**。一笔花呗消费可以有多条支付提醒、一个账单归属和多次还款。用户看到一笔消费，账本保留完整过程，计划只计算还没有结清的部分。
 
-本文描述现有 v19 账本。[Agent 存储设计](agent-storage.md)介绍操作回执、分类规则、设备任务库及后续草案。设备库有独立的迁移版本。
+本文描述现有 v20 账本。[Agent 存储设计](agent-storage.md)介绍操作回执、分类规则、设备任务库及后续草案。设备库有独立的迁移版本。
 
 ## 六类资产与负债
 
@@ -53,7 +53,7 @@ erDiagram
 | --- | --- | --- |
 | 账本核心 · 11 | `accounts`、`transactions`、`postings`、`parties`、`party_aliases`、`expense_splits`、`expense_parts`、`expense_recoveries`、`expense_groups`、`expense_group_items`、`expense_refund_parts` | 谁通过什么渠道，从哪个账户向谁付了多少钱、个人承担多少及代付和报销的回款进度 |
 | 借贷与分期 · 10 | `debt_plans`、`installments`、`installment_adjustments`、`credit_profiles`、`credit_statements`、`financing_contracts`、`financing_sources`、`financing_payments`、`financing_returns`、`financing_waivers` | 还款计划、转分期来源、收付款、退款抵扣和息费减免 |
-| 来源与核对 · 9 | `source_events`、`source_links`、`import_batches`、`batch_events`、`balance_checks`、`balance_adjustments`、`holds`、`fund_items`、`fund_events` | 原始证据、匹配历史、批次结果、余额校准、资金占用和结算进度 |
+| 来源与核对 · 12 | `source_events`、`source_links`、`import_batches`、`batch_events`、`legacy_batches`、`legacy_rows`、`legacy_balances`、`balance_checks`、`balance_adjustments`、`holds`、`fund_items`、`fund_events` | 原始证据、匹配历史、批次结果、原账本行与账户变动、余额校准、资金占用和结算进度 |
 | 分类与预算 · 7 | `posting_details`、`categories`、`projects`、`posting_tags`、`tags`、`budgets`、`budget_period_limits` | 两级同向分类、场景归集、标签和限额。预算本身不占现金 |
 | 资金规划 · 10 | `goals`、`goal_purchases`、`reserve_events`、`savings_goals`、`savings_events`、`cash_commitments`、`planning_preferences`、`income_plans`、`income_occurrences`、`subscriptions` | 心愿、购买关联、专项预留、储蓄目标及存取和转存、非借贷收支、计划到账和订阅提醒和发薪日或生活费偏好 |
 | 授权与历史 · 8 | `operations`、`grants`、`change_log`、`agent_receipts`、`agent_rule_versions`、`agent_rule_receipts`、`batch_corrections`、`batch_correction_items` | 操作身份、授权、可撤销字段的前后值及用户确认的改动 |
@@ -301,5 +301,9 @@ erDiagram
 [预算周期迁移](../../folio/Infrastructure/Persistence/Migrations/015_budgets.sql)从 14 升到 15。[订阅迁移](../../folio/Infrastructure/Persistence/Migrations/016_subscriptions.sql)从 15 升到 16。迁移不为旧账本自动新建预算、订阅或待付。
 
 [消费归属迁移](../../folio/Infrastructure/Persistence/Migrations/017_expense_shares.sql)从 16 升到 17，[批量修正迁移](../../folio/Infrastructure/Persistence/Migrations/018_batch_corrections.sql)从 17 升到 18。[退款分配迁移](../../folio/Infrastructure/Persistence/Migrations/019_expense_refunds.sql)从 18 升到 19，为已有拆分补齐未撤销退款的归属。升级保留既有凭证和余额，原消费默认仍由本人承担。
+
+[历史账本迁移](../../folio/Infrastructure/Persistence/Migrations/020_legacy_migration.sql)从 19 升到 20。升级本身不补记任何交易。确认迁移后，每批保存新增和关联笔数、历史笔数、三类金额以及账户变化。每条来源保留行号、原始标签、身份摘要和出现次序。旧账本的本地编号不参与支付平台订单核销，迁移批次不增加正式账单的覆盖范围。
+
+[写入时](../../folio/Infrastructure/Persistence/LegacyCommands.swift)在同一事务内重新计算预览、记账、保存来源、核对分录与账户。开账前的信用消费不新建待还期次。转账两端必须同时属于历史或同时属于开账后的流水。[撤销](../../folio/Infrastructure/Persistence/ImportUndo.swift)仅冲销本批独立新增且没有后续依赖的流水。批次结果和原始凭证保留备查。
 
 升级前核对已执行脚本和关键账本保护规则。迁移进度由 `grdb_migrations` 记录，`user_version` 作为文件格式兼容检查。遇到更高版本、无法识别或损坏的库，保留原文件并停止打开。首个发布版本以后，结构变化通过新迁移升级，已发布脚本冻结。若失败则整笔回滚，保留原库和可诊断的错误。发布前用旧库副本复核金额、来源关系、外键和余额，避免自动覆盖用户数据。
