@@ -106,7 +106,7 @@ struct XLSXReaderTests {
     }
 
     /// Make a tiny workbook in memory. Its physical sheet order differs from its visible order.
-    private func workbook(
+    func workbook(
         _ content: String, deflated: Bool = false, prefix: String = "", calendar: String = "0"
     ) throws -> Data {
         let rel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"

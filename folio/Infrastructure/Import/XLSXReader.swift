@@ -19,6 +19,17 @@ enum XLSXReader {
     }
 
     static func rows(_ data: Data) throws -> [[String]] {
+        var first: [[String]] = []
+        try visitSheets(data) { rows in
+            first = rows
+            return false
+        }
+        return first
+    }
+
+    /// Continue only while the caller needs another nonempty, visible worksheet.
+    /// A personal ledger may have a cover sheet before the actual transactions.
+    static func visitSheets(_ data: Data, _ visit: ([[String]]) throws -> Bool) throws {
         let zip = try XLSXArchive(data)
         let book = try SpreadsheetPart(zip.read("xl/workbook.xml"), root: "workbook")
         let links = try SpreadsheetPart(zip.read("xl/_rels/workbook.xml.rels"), root: "Relationships")
@@ -27,13 +38,17 @@ enum XLSXReader {
             strings = try SpreadsheetPart(zip.read(path), root: "sst").shared
         }
         var seen: Set<String> = []
+        var found = false
         for id in book.sheets {
+            try Task.checkCancellation()
             guard let path = links.worksheets[id] else { continue }
             guard seen.insert(path).inserted else { throw Failure.invalid }
             let sheet = try SpreadsheetPart(zip.read(path), root: "worksheet", strings: strings)
-            if sheet.hasContent { return sheet.rows }
+            guard sheet.hasContent else { continue }
+            found = true
+            if try !visit(sheet.rows) { return }
         }
-        throw Failure.empty
+        if !found { throw Failure.empty }
     }
 }
 
