@@ -306,4 +306,6 @@ erDiagram
 
 [写入时](../../folio/Infrastructure/Persistence/LegacyCommands.swift)在同一事务内重新计算预览、记账、保存来源、核对分录与账户。开账前的信用消费不新建待还期次。转账两端必须同时属于历史或同时属于开账后的流水。[撤销](../../folio/Infrastructure/Persistence/ImportUndo.swift)仅冲销本批独立新增且没有后续依赖的流水。批次结果和原始凭证保留备查。
 
-升级前核对已执行脚本和关键账本保护规则。迁移进度由 `grdb_migrations` 记录，`user_version` 作为文件格式兼容检查。遇到更高版本、无法识别或损坏的库，保留原文件并停止打开。首个发布版本以后，结构变化通过新迁移升级，已发布脚本冻结。若失败则整笔回滚，保留原库和可诊断的错误。发布前用旧库副本复核金额、来源关系、外键和余额，避免自动覆盖用户数据。
+[账本升级](../../folio/Infrastructure/Persistence/LedgerStore.swift)先核对已执行的脚本和关键保护规则。新库由 GRDB 建表。旧库在同一写事务里按顺序执行所有缺失的脚本，逐版核对 `user_version` 并登记 `grdb_migrations`。升级前后都与同版本参考库比较表、索引、视图、触发器和迁移历史，检查 SQLite 完整性和外键。失败或取消时回滚本轮的所有升级，保留原库。来自更高版本、无法识别或损坏的库不自动覆盖。首个发布版本以后，已发布脚本冻结，结构变化追加新迁移。
+
+批量升级沿用工程锁定的 GRDB 7.12.1 迁移表格式。更换 GRDB 版本时先复跑[升级测试](../../folioTests/Persistence/LedgerMigrationTests.swift)，核对跨版本中断回滚、早期 v2 索引和旧账余额。

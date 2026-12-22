@@ -2,6 +2,8 @@
 
 ## 后台接收和本机存储
 
+启用[应用锁](swift.md#应用锁与中断恢复)后，进入后台会锁定账本。锁定期间不接收新通知，先前已获授权并暂存的记录在解锁后继续核对。
+
 8G.2B 增加了「提交支付通知到 folio」。按[设置步骤](shortcuts.md#接收支付通知)分别选择来源和传入通知变量。iOS 27 提供触发条件。folio 的[接收动作](../../folio/App/Shortcuts/PaymentNoticeIntent.swift)使用现有 App Intents 的[后台运行模式](https://developer.apple.com/documentation/appintents/appintent/supportedmodes)，不要求切到前台，不增加语音短语，不返回金额或接收结果。它只在被调用时处理一条通知。
 
 1. **先核对授权。** [来源列表](../../folio/Domain/Import/PaymentNoticeOrigin.swift)将支付宝、微信支付、云闪付和 14 家银行分开。指定来源与传入的 App 名称须一致。银行提醒提到支付宝只代表渠道。授权绑定本机当前账本，默认全部关闭。早于授权、晚于当前时间或已超过 24 小时的通知会被丢弃。关闭来源同时移除它的通知，重开也不会恢复。

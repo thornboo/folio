@@ -52,6 +52,8 @@ folio/
 │   │   │   ├── ModelSession.swift
 │   │   │   ├── QuestionSession.swift
 │   │   │   └── RuleSession.swift
+│   │   ├── AppLock.swift
+│   │   ├── ScenePrivacy.swift
 │   │   ├── LedgerSession.swift
 │   │   └── FolioApp.swift
 │   ├── Domain/
@@ -170,6 +172,7 @@ folio/
 │   │       ├── ImportUndo.swift
 │   │       ├── IncomeCommands.swift
 │   │       ├── IncomeSchedule.swift
+│   │       ├── ManualEntryDraft.swift
 │   │       ├── LedgerStore.swift
 │   │       ├── LedgerCommands.swift
 │   │       ├── LedgerQueries.swift
@@ -293,6 +296,7 @@ folio/
 │   │   │   └── SavingsTransferSection.swift
 │   │   ├── Settings/
 │   │   │   ├── ModelEditor.swift
+│   │   │   ├── AppLockView.swift
 │   │   │   ├── ModelProfileView.swift
 │   │   │   ├── ModelSettingsView.swift
 │   │   │   └── SettingsView.swift
@@ -385,7 +389,9 @@ folio/
 │   │   └── WishPurchaseTests.swift
 │   └── Persistence/
 │       ├── TestDatabase.swift
+│       ├── AppLockTests.swift
 │       ├── LedgerMigrationTests.swift
+│       ├── ManualEntryDraftTests.swift
 │       ├── LedgerScaleTests.swift
 │       ├── LocalLedgerTests.swift
 │       ├── PlanningFlowTests.swift
@@ -435,7 +441,7 @@ folio/
 
 **账户内搜索**　从「资产」打开具体账户，在流水顶部下拉即可展开系统搜索框。输入「云闪付」可以按渠道查找与这张卡有关的转入和转出记录。
 
-1. [LedgerSession](../../folio/App/LedgerSession.swift) 在启动时打开文件，回到前台或日期变化时刷新。同一账本的读写交给 [LedgerStore](../../folio/Infrastructure/Persistence/LedgerStore.swift) 管理。
+1. [LedgerSession](../../folio/App/LedgerSession.swift) 在启动时检查应用锁和设备保护状态，取得访问权限后打开文件，回到前台或日期变化时刷新。同一账本的读写交给 [LedgerStore](../../folio/Infrastructure/Persistence/LedgerStore.swift) 管理。
 2. [快速记账](../../folio/Features/Ledger/QuickEntrySheet.swift) 的键盘支持算式，用 [Yuan](../../folio/Domain/Ledger/Yuan.swift) 将输入精确转换为分，区分实际扣款账户和支付渠道。开账可填零，收支与转账必须为正数。转账须选择两个不同的现金类账户。
 3. [写入命令](../../folio/Infrastructure/Persistence/LedgerCommands.swift) 在一次写事务内核对请求、账户和开账日，写入操作、凭证、分录和分类，再过账。失败时回滚，撤销时追加反向凭证。
 4. [快照查询](../../folio/Infrastructure/Persistence/LedgerQueries.swift) 在一次读取中返回账户、现金、今日支出和账单。保存成功后重新查询，读取失败时只能重读，避免重新记账。「总览」显示今天最近四笔有效流水。「账单」按月浏览，输入关键词可跨月搜索。筛选「支出」时包含退款，「转账」时包含还款。
@@ -575,6 +581,18 @@ folio/
 - **撤销**　从最近一笔开始，按原分录和费用调整恢复。撤销所有有效收付款和减免后才能撤销合同。信用分期恢复原消费或账单的还款安排，独立借贷同时冲回放款或转出本金。
 
 [分期与借贷写入](../../folio/Infrastructure/Persistence/FinancingContracts.swift)和[结算](../../folio/Infrastructure/Persistence/FinancingPayments.swift)在同一账本事务内核对来源、余额和未还金额。导入明确标注借贷的账单时先核对，可以关联已有同账户、同日、同向、同额的资金流水。仅凭通知或账单不会自动创建合同。
+
+## 应用锁与中断恢复
+
+**解锁条件**　在「资产 → 设置 → 应用锁」开启或关闭都需要通过[系统身份验证](https://developer.apple.com/documentation/localauthentication/lapolicy/deviceownerauthentication)。[应用锁](../../folio/App/AppLock.swift)默认关闭，只保存开关。冷启动、进入后台、锁屏或手动锁定后，点「解锁账本」重新验证。取消、验证失败或者回调到达前再次进入后台，都不会放行。应用锁控制本机访问，导出的备份仍有独立密码。
+
+**后台行为**　即使应用锁关闭，[窗口遮罩](../../folio/App/ScenePrivacy.swift)也会在窗口失去焦点时盖住记账页、弹窗及详情，保护[任务切换器预览](https://developer.apple.com/library/archive/qa/qa1838/_index.html)。短暂离开焦点保留会话，进入后台才按设置上锁。上锁后会清除账本快照、AI 预览、操作授权和收件箱预览，暂停邮箱、支付通知、快捷指令及自动入账。分享扩展仍可接收受保护的文件，解锁后再处理。错过的系统通知无法回读，可用正式账单补漏。
+
+**本机草稿**　每本账保留一份[手动记账草稿](../../folio/Infrastructure/Persistence/ManualEntryDraft.swift)。新建支出、收入或转账时填写金额、分类或备注即可暂存。下拉关闭或意外退出后，再点记账可以继续、丢弃或稍后处理。明确取消、保存成功或更换账本绑定后会清理。编辑旧账、语音预填、隐藏金额及练习账本不使用草稿。文件受设备数据保护，写入采用原子替换，存放在排除备份的本机工作区。
+
+**重复与中断**　恢复时沿用原请求编号。已提交的请求自动清理，已结清或变更的待付不能直接另记一笔。并发保存遇到占用会提示先核对，重新打开前等待旧连接关闭。账单导入在写入时重查预览，AI 操作按已入账回执恢复。没有确认的 AI 建议不会因重启自动执行。
+
+[应用锁测试](../../folioTests/Persistence/AppLockTests.swift)使用模拟验证结果。[草稿测试](../../folioTests/Persistence/ManualEntryDraftTests.swift)核对重复提交、失效绑定与待付变化。[界面测试](../../folioUITests/FolioUITests.swift)模拟未保存就终止 App、重新启动并继续填写。面容 ID、锁屏、切换器预览和真实账单留给[真机验收](device-checklist.md)。
 
 ## 大账本与月末验证
 
