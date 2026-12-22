@@ -107,6 +107,35 @@ struct NoticePostingTests {
         #expect(try f.data.imports.linked[transaction]?.count == 2)
     }
 
+    @Test func retryAfterCommitFinishesTheQueueWithoutChargingTwice() async throws {
+        let f = try await RulesFixture()
+        defer { f.finish() }
+        let sample = try await Sample(f)
+        let initial = try f.data
+        try sample.send()
+        let interrupted = try sample.queue
+        try #require(interrupted.items.count == 2 && interrupted.items.allSatisfy { $0.policy != nil })
+        try await f.ledger.processPaymentNotices()
+
+        // Restore only the device queue as if the app exited between SQLite
+        // commit and the atomic replacement of its local notice file.
+        try interrupted.persist(in: sample.workspace)
+        try await f.ledger.processPaymentNotices()
+        try await f.ledger.processPaymentNotices()
+        let result = try f.data
+        let journal = try sample.queue
+        #expect(journal.items.map(\.id) == interrupted.items.map(\.id))
+        #expect(journal.items.allSatisfy { $0.policy == nil && $0.review == .manual })
+        #expect(!f.ledger.paymentInbox.hasPostingPair)
+        #expect(result.cashFen == initial.cashFen.map { $0 - 1680 })
+        #expect(result.entries.count == initial.entries.count + 1)
+        let rules = try await f.ledger.postingBook()
+        let active = try #require(rules.rules.first)
+        #expect(rules.usage(for: active).todayFen == 1680)
+        #expect(try await sample.statement(f, bank: true).matchedCount == 1)
+        #expect(try await sample.statement(f, bank: false).matchedCount == 1)
+    }
+
     @Test func undoDoesNotReturnAllowanceOrReviveEitherOrder() async throws {
         let f = try await RulesFixture()
         defer { f.finish() }

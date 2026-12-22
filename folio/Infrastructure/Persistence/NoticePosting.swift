@@ -152,6 +152,14 @@ private struct NoticePosting: Sendable {
         var posted = false
         for candidate in plan.candidates {
             try Task.checkCancellation()
+            // SQLite may have committed before the device queue was saved.
+            // Retire only the pending local IDs confirmed by this snapshot.
+            if case .recorded = candidate.decision {
+                for item in journal.items where item.policy != nil && candidate.notices.contains(item.notice) {
+                    outcomes[item.id] = .manual
+                }
+                continue
+            }
             guard let pair = NoticePair(candidate, in: journal, accounts: accounts),
                 pair.wallet.policy != nil || pair.bank.policy != nil
             else { continue }

@@ -1,9 +1,52 @@
 import Foundation
+import GRDB
 import Testing
 
 @testable import folio
 
 struct BackupLedgerRoundTripTests {
+    @Test func interruptedMigrationRollsBackAndRestoredEvidenceStillDeduplicates() async throws {
+        try await AgentTestLedger.withLedger { store, file in
+            let csv = """
+                日期,类型,金额,一级分类,账户1,备注,账单ID
+                2024-12-20,收入,6000,工资,工资卡,月薪,TEST-001
+                2025-01-03,支出,25,餐饮,工资卡,午餐,TEST-002
+                """
+            let export = try LegacyReader.decode(Data(csv.utf8), format: "csv", provider: .iCost)
+            let plan = try LegacyPlanner.preview(export, snapshot: await store.snapshot())
+            // Abort the second row after a complete first posting. This trigger
+            // belongs only to this isolated test connection.
+            try await store.queue.write { db in
+                try db.execute(
+                    sql: """
+                        CREATE TEMP TRIGGER stop_test_import BEFORE INSERT ON legacy_rows
+                        WHEN NEW.source_row=3 BEGIN SELECT RAISE(ABORT, 'simulated interruption'); END;
+                        """)
+            }
+            await #expect(throws: DatabaseError.self) { try await store.commitLegacy(plan) }
+            let unchanged = try await store.snapshot()
+            #expect(unchanged.cashFen == 500_000 && unchanged.entries.isEmpty && unchanged.legacyBatches.isEmpty)
+            try await store.queue.write { db in try db.execute(sql: "DROP TRIGGER temp.stop_test_import") }
+            let id = try await store.commitLegacy(plan)
+            let password = UUID().uuidString
+            let backup = try await LedgerBackup.export(store, password: password)
+            try await store.undoImport(id)
+            let vault = RecoveryVault(ledgerFile: file)
+            try await LedgerBackup.restore(backup, password: password, to: store, recovery: vault)
+
+            let restored = try await store.snapshot()
+            #expect(restored.cashFen == 497_500 && restored.entries.count == 2)
+            #expect(restored.legacyBatches.first?.id == id && restored.legacyBatches.first?.undone == false)
+            let replay = try LegacyPlanner.preview(export, snapshot: restored)
+            #expect(replay.totals.duplicates == 2 && !replay.canSave)
+            let safetyCopy = try #require(vault.copies().first)
+            let safety = try await LedgerBackup.preview(BackupFiles.read(safetyCopy), password: password)
+            #expect(safety.cashFen == 500_000)
+            try await store.undoImport(id, expectedRetained: [])
+            #expect(try await store.snapshot().cashFen == 500_000)
+        }
+    }
+
     @Test func restoringMixedSavingsKeepsOneReserveAndAnUndoableTransferLink() async throws {
         let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
