@@ -118,33 +118,33 @@ extension LedgerCommand {
         let sourceCategory = cleaned(LegacyCategoryKey(row: row).path)
         let occurred = Int64(item.date.timeIntervalSince1970.rounded(.down))
         let direction = row.kind == .income ? "in" : "out"
-        try db.execute(
+        try db.cachedStatement(
             sql: """
                 INSERT INTO source_events(id,provider,source_scope,event_type,received_at,occurred_at,amount_minor,direction,
                                           account_id,merchant_hint,state,import_id,method_hint,category_hint,date_only)
                 VALUES (?,?,?,?,?,?,?,?,?,?,'accepted',?,?,?,?)
-                """,
-            arguments: [
-                event, provider, scope, eventType, seconds, occurred, row.amountFen, direction, item.accountID,
-                row.merchant, id, row.channel, sourceCategory, row.dateOnly,
-            ])
+                """
+        ).execute(arguments: [
+            event, provider, scope, eventType, seconds, occurred, row.amountFen, direction, item.accountID,
+            row.merchant, id, row.channel, sourceCategory, row.dateOnly,
+        ])
         try (posting ?? self).linkSource(
             db, eventID: event, transactionID: transactionID, batch: id, created: posting != nil)
-        try db.execute(
-            sql: "INSERT INTO batch_events(batch_id,event_id,disposition) VALUES (?,?,?)",
-            arguments: [id, event, posting == nil ? "matched" : "added"])
+        try db.cachedStatement(
+            sql: "INSERT INTO batch_events(batch_id,event_id,disposition) VALUES (?,?,?)"
+        ).execute(arguments: [id, event, posting == nil ? "matched" : "added"])
         let tags = String(decoding: try JSONEncoder().encode(row.tags), as: UTF8.self)
         let memo = plan.options.includeNotes ? row.memo : nil
-        try db.execute(
+        try db.cachedStatement(
             sql: """
                 INSERT INTO legacy_rows(event_id,batch_id,source_row,fingerprint,occurrence,source_key,book,source_account,
                                         source_category,source_project,memo,tags,historical)
                 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
-                """,
-            arguments: [
-                event, id, item.id, item.fingerprint, item.occurrence, item.sourceKey, row.book, row.account,
-                sourceCategory, row.project, memo, tags, item.historical,
-            ])
+                """
+        ).execute(arguments: [
+            event, id, item.id, item.fingerprint, item.occurrence, item.sourceKey, row.book, row.account,
+            sourceCategory, row.project, memo, tags, item.historical,
+        ])
     }
 }
 

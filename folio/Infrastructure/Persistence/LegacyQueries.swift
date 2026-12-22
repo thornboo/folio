@@ -3,6 +3,7 @@ import GRDB
 
 enum LegacyQueries {
     static func attachOrigins(_ db: Database, to entries: inout [LedgerEntry]) throws {
+        let decoder = JSONDecoder()
         let positions = Dictionary(uniqueKeysWithValues: entries.indices.map { (entries[$0].id, $0) })
         let rows = try Row.fetchCursor(
             db,
@@ -25,7 +26,7 @@ enum LegacyQueries {
                 sourceKey: r["source_key"], occurrence: r["occurrence"], book: r["book"], account: r["source_account"],
                 category: r["source_category"], merchant: r["merchant_hint"], memo: r["memo"],
                 project: r["source_project"],
-                tags: try JSONDecoder().decode([String].self, from: Data(tags.utf8)),
+                tags: tags == "[]" ? [] : try decoder.decode([String].self, from: Data(tags.utf8)),
                 dateOnly: r["date_only"], seconds: seconds, created: r["created_entry"])
             entries[i].legacyOrigins.append(origin)
         }

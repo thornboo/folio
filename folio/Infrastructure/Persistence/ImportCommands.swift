@@ -99,9 +99,9 @@ extension LedgerStore {
                     posted = command.id
                     disposition = "added"
                 }
-                try db.execute(
-                    sql: "INSERT INTO batch_events(batch_id,event_id,disposition) VALUES (?,?,?)",
-                    arguments: [batch.id, line.id, disposition])
+                try db.cachedStatement(
+                    sql: "INSERT INTO batch_events(batch_id,event_id,disposition) VALUES (?,?,?)"
+                ).execute(arguments: [batch.id, line.id, disposition])
                 if let posted { try rules.classify(db, item: item, transaction: posted) }
             }
         }
@@ -153,7 +153,7 @@ extension LedgerCommand {
         let state = reason == nil ? "accepted" : "pending"
         // An explicitly undone observation may be adopted by a later batch. Prior links and
         // batch dispositions remain in the audit trail. Never replace the original observation.
-        try db.execute(
+        try db.cachedStatement(
             sql: """
                 INSERT INTO source_events(id,provider,source_scope,event_type,external_id,received_at,occurred_at,
                     amount_minor,direction,account_id,merchant_hint,state,revision_of,import_id,method_hint,category_hint,
@@ -163,22 +163,23 @@ extension LedgerCommand {
                     import_id=excluded.import_id, account_id=excluded.account_id, category_hint=excluded.category_hint,
                     review_reason=excluded.review_reason, state=excluded.state
                 WHERE EXISTS (SELECT 1 FROM import_batches b WHERE b.id=source_events.import_id AND b.undone_by IS NOT NULL)
-                """,
-            arguments: [
-                line.id, document.source.rawValue, document.scope, line.kind.rawValue, line.externalID,
-                seconds, line.seconds, line.amountFen, line.direction?.rawValue, item.accountID, line.merchant, state,
-                item.conflictsWith, id, line.method, item.category, reason?.rawValue, line.dateOnly,
-                line.identifiedMerchant,
-            ])
+                """
+        ).execute(arguments: [
+            line.id, document.source.rawValue, document.scope, line.kind.rawValue, line.externalID,
+            seconds, line.seconds, line.amountFen, line.direction?.rawValue, item.accountID, line.merchant, state,
+            item.conflictsWith, id, line.method, item.category, reason?.rawValue, line.dateOnly,
+            line.identifiedMerchant,
+        ])
         guard db.changesCount == 1 else { throw ImportError.stale }
     }
 
     func linkSource(_ db: Database, eventID: String, transactionID: String, batch: String, created: Bool) throws {
-        try db.execute(
+        try db.cachedStatement(
             sql: """
                 INSERT INTO source_links(id,event_id,transaction_id,operation_id,import_id,created_entry)
                 VALUES (?,?,?,?,?,?)
-                """, arguments: [UUID().uuidString, eventID, transactionID, id, batch, created])
+                """
+        ).execute(arguments: [UUID().uuidString, eventID, transactionID, id, batch, created])
     }
 }
 

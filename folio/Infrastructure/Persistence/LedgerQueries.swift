@@ -178,7 +178,9 @@ enum ManualJournal {
             arguments += [day]
         }
         sql += " ORDER BY t.occurred_at DESC, t.rowid DESC"
-        var result = try Row.fetchAll(db, sql: sql, arguments: arguments).map { row in
+        // Decode before advancing the cursor. Avoid retaining a second copy
+        // of every column while a multi-year ledger is materialized.
+        let rows = try Row.fetchCursor(db, sql: sql, arguments: arguments).map { row -> LedgerEntry in
             guard let kind = EntryKind(rawValue: row["kind"]) else { throw LedgerError.inconsistentData }
             let draft = EntryDraft(
                 kind: kind, amountFen: row["amount"], accountID: row["account_id"],
@@ -224,6 +226,7 @@ enum ManualJournal {
                 recoveryKind: (row["recovery_kind"] as String?).flatMap(ExpensePartKind.init(rawValue:)),
                 createdFromStatement: row["created_from_statement"], hasSourceHistory: row["has_sources"])
         }
+        var result = try Array(rows)
         try ExpenseQueries.hydrate(db, entries: &result, id: id, day: day)
         return result
     }

@@ -45,6 +45,8 @@ struct LegacyMigrationTests {
             #expect(meal.category == "餐饮 / 午餐" && meal.classification?.projectID != nil)
             #expect(meal.memo == nil && meal.legacyOrigins.first?.memo == nil)
             #expect(meal.legacyOrigins.first?.tags == ["聚餐", "同事"])
+            #expect(meal.matchesLedgerSearch("ICOST") && meal.matchesLedgerSearch("家庭"))
+            #expect(meal.matchesLedgerSearch("同事") && !meal.matchesLedgerSearch("午餐备注"))
             #expect(result.imports.pending.isEmpty && result.imports.linked.isEmpty)
             let again = try LegacyPlanner.preview(document, snapshot: result)
             #expect(again.totals.duplicates == 6 && !again.canSave)

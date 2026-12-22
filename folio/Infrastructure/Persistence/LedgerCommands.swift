@@ -328,10 +328,11 @@ func cleaned(_ value: String?) -> String? {
 /// Internal accounts are created lazily, never displayed in the user's account picker.
 func counterpart(_ db: Database, kind: AccountKind) throws -> String {
     let id = "system.\(kind.rawValue)"
-    try db.execute(
+    try db.cachedStatement(
         sql: """
             INSERT INTO accounts(id,name,kind) VALUES (?,?,?) ON CONFLICT(id) DO NOTHING
-            """, arguments: [id, kind.rawValue, kind.rawValue])
+            """
+    ).execute(arguments: [id, kind.rawValue, kind.rawValue])
     return id
 }
 
@@ -354,10 +355,11 @@ struct LedgerCommand: Sendable {
     }
 
     func start(_ db: Database, action: String, undoOf: String? = nil) throws {
-        try db.execute(
+        try db.cachedStatement(
             sql: """
                 INSERT INTO operations(id,actor,action,created_at,undo_of) VALUES (?,'user',?,?,?)
-                """, arguments: [id, action, Int64(Date().timeIntervalSince1970), undoOf])
+                """
+        ).execute(arguments: [id, action, Int64(Date().timeIntervalSince1970), undoOf])
     }
 
     func createAccount(_ db: Database, name: String, kind: AccountKind, basis: OpeningBasis) throws {
@@ -412,21 +414,23 @@ struct LedgerCommand: Sendable {
     )
         throws
     {
-        try db.execute(
+        try db.cachedStatement(
             sql: """
                 INSERT INTO transactions(id,operation_id,kind,business_day,occurred_at,channel,memo,related_id)
                 VALUES (?,?,?,?,?,?,?,?)
-                """, arguments: [id, id, kind, businessDay ?? day, seconds, channel, memo, related])
+                """
+        ).execute(arguments: [id, id, kind, businessDay ?? day, seconds, channel, memo, related])
     }
 
     func reverseLines(_ db: Database, transactionID: String, businessDay: String) throws {
         try beginJournal(db, kind: "reversal", related: transactionID, businessDay: businessDay)
-        try db.execute(
+        try db.cachedStatement(
             sql: """
                 INSERT INTO postings(id,transaction_id,account_id,amount_minor,installment_id,component,reverses_id)
                 SELECT ? || ':' || id, ?, account_id, -amount_minor, installment_id, component, id
                 FROM postings WHERE transaction_id = ?
-                """, arguments: [id, id, transactionID])
+                """
+        ).execute(arguments: [id, id, transactionID])
     }
 
     @discardableResult
@@ -437,10 +441,11 @@ struct LedgerCommand: Sendable {
         -> String
     {
         let lineID = UUID().uuidString
-        try db.execute(
+        try db.cachedStatement(
             sql: """
                 INSERT INTO postings(id,transaction_id,account_id,amount_minor,installment_id,component) VALUES (?,?,?,?,?,?)
-                """, arguments: [lineID, id, account, amount, installment, installment == nil ? nil : component])
+                """
+        ).execute(arguments: [lineID, id, account, amount, installment, installment == nil ? nil : component])
         return lineID
     }
 
@@ -464,18 +469,20 @@ struct LedgerCommand: Sendable {
             }
             categoryID = resolved
         }
-        try db.execute(
+        try db.cachedStatement(
             sql: """
                 INSERT INTO posting_details(posting_id,category_id,manually_locked,operation_id) VALUES (?,?,?,?)
                 ON CONFLICT(posting_id) DO UPDATE SET
                     category_id = excluded.category_id,
                     manually_locked = excluded.manually_locked,
                     operation_id = excluded.operation_id
-                """, arguments: [line, categoryID, source != .importHint, id])
+                """
+        ).execute(arguments: [line, categoryID, source != .importHint, id])
     }
 
     func post(_ db: Database, batch: ImportPostings? = nil, on affectedDay: String? = nil) throws {
-        try db.execute(sql: "UPDATE transactions SET status='posted' WHERE id=? AND status='draft'", arguments: [id])
+        try db.cachedStatement(sql: "UPDATE transactions SET status='posted' WHERE id=? AND status='draft'").execute(
+            arguments: [id])
         guard db.changesCount == 1 else { throw LedgerError.inconsistentData }
         if let batch {
             batch.include(day: affectedDay ?? day)

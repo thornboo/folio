@@ -75,23 +75,29 @@ extension LedgerEntry {
     }
 
     func matchesLedgerSearch(_ query: String) -> Bool {
-        query.isEmpty
-            || [
-                title, subtitle, reportingCategory ?? "", kind.title, channel ?? "", financing?.kind.title ?? "",
-                memo ?? "", mergeName ?? "",
-            ]
-            .contains { $0.localizedCaseInsensitiveContains(query) }
-            || legacyOrigins.contains { source in
-                ([
-                    source.provider.title, source.book, source.category, source.account, source.project,
-                    source.merchant, source.memo,
-                ].compactMap { $0 } + source.tags)
-                .contains { $0.localizedCaseInsensitiveContains(query) }
+        guard !query.isEmpty else { return true }
+        func matches(_ text: String?) -> Bool { text?.localizedCaseInsensitiveContains(query) == true }
+
+        // Avoid building arrays and searching the same imported text on every keystroke.
+        let name = title
+        if matches(name) || matches(subtitle) { return true }
+        let group = reportingCategory
+        if matches(group) || matches(kind.title) || matches(channel) || matches(financing?.kind.title)
+            || (memo != name && matches(memo)) || matches(mergeName)
+        {
+            return true
+        }
+        for source in legacyOrigins {
+            if matches(source.provider.title) || matches(source.book) || matches(source.account)
+                || matches(source.project) || (source.category != group && matches(source.category))
+                || (source.merchant != name && matches(source.merchant))
+                || (source.memo != memo && matches(source.memo))
+                || source.tags.contains(where: { matches($0) })
+            {
+                return true
             }
-            || expenseParts.contains { part in
-                [part.name, part.category?.path, part.project?.name].compactMap { $0 }
-                    .contains { $0.localizedCaseInsensitiveContains(query) }
-            }
+        }
+        return expenseParts.contains { matches($0.name) || matches($0.category?.path) || matches($0.project?.name) }
     }
 
     var localTimeLabel: String {
@@ -121,7 +127,8 @@ extension LedgerEntry {
             if kind == .loanDraw || kind == .collection { return "\(destinationName) → \(accountName)" }
             return "\(accountName) → \(destinationName)"
         }
-        return [channel, accountName].compactMap { $0 }.joined(separator: " · ")
+        guard let channel else { return accountName }
+        return "\(channel) · \(accountName)"
     }
 
     var accountingNote: String? {
