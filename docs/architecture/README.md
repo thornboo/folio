@@ -1,6 +1,6 @@
 # folio · 账本与工程设计
 
-从这些场景开始读。
+**[Core.11 · 首版发布范围与上线检查](release.md)** 区分离线功能、外部服务和调试演示。查看[隐私政策内测稿](../../folio/Resources/PrivacyPolicy.txt)、[数据使用说明](privacy.md)及[真机验收清单](device-checklist.md)。
 
 **[Core.10 · 应用锁与中断恢复](swift.md#应用锁与中断恢复)** 在「资产 → 设置 → 应用锁」按需启用身份验证。查看草稿恢复、并发保存与跨版本升级的保护范围，按[真机验收清单](device-checklist.md)检查设备相关行为。
 
@@ -26,9 +26,9 @@
 
 **[第八阶段 8F.3 · 邮箱自动同步](imports.md#邮箱自动同步)** 支付 App 导出的文件和截图可直接分享给 folio。选用邮箱补充银行月结单、信用卡账单和主动申请的导出文件时，可按邮箱开启增量检查，按平台单独授权附件入账。
 
-**[第八阶段 8F.2 · 从邮箱查找](imports.md#从邮箱查找)** 支持 QQ 邮箱、163 邮箱和自定义 IMAP。凭据只保存在本机钥匙串。按需筛选、点开单封邮件后读取正文和附件，也可以用模拟邮箱试用。
+**[第八阶段 8F.2 · 从邮箱查找](imports.md#从邮箱查找)** 支持 QQ 邮箱、163 邮箱和自定义 IMAP。凭据只保存在本机钥匙串。按需筛选、点开单封邮件后读取正文和附件。Debug 可试用模拟邮箱。
 
-**[第八阶段 8F.1 · 邮件账单](imports.md#邮件账单)** 在本机打开一封邮件，分开核对还款摘要和流水，再对明细查重。内置虚构示例可直接预览，无需连接邮箱。
+**[第八阶段 8F.1 · 邮件账单](imports.md#邮件账单)** 在本机打开一封邮件，分开核对还款摘要和流水，再对明细查重。Debug 内置的虚构示例可直接预览，无需连接邮箱。
 
 **[第八阶段 8E · Siri、快捷指令与操作按钮](shortcuts.md)** 说一笔支出、查看可支配金额，或把截图和账单文件交给收件箱。朗读金额和沿用自动入账规则需要分别开启。
 
@@ -44,7 +44,7 @@
 
 **[财务 Agent 第六阶段](agent-finance.md)** 在「总览 → 财务分析」比较两期小额消费、预测发薪前的现金和预算缺口，试算心愿对后续付款的影响。预警在本机计算，外部排序需要单独授权。
 
-**[财务 Agent 第五阶段](agent-habits.md)** 可以从建议打开原账单、核对和撤销。可选的本机习惯学习会根据明确的分类选择推荐规则。用户确认后，[自动分类](agent-rules.md)才会对新导入的支出生效。可用[四份虚构账单](agent.md)和[练习账本](agent-actions.md)试用核对与撤销。联网和修改账本分别授权。
+**[财务 Agent 第五阶段](agent-habits.md)** 可以从建议打开原账单、核对和撤销。可选的本机习惯学习会根据明确的分类选择推荐规则。用户确认后，[自动分类](agent-rules.md)才会对新导入的支出生效。Debug 可用[四份虚构账单](agent.md)和[练习账本](agent-actions.md)试用核对与撤销。联网和修改账本分别授权。
 
 | 想了解什么 | 对应设计 | 可运行的依据 |
 | --- | --- | --- |
@@ -58,7 +58,7 @@
 | 如何限定商户、付款账户和月额度，撤销一次自动分类 | [自动分类](agent-rules.md) | [导入和撤销测试](../../folioTests/Agent/RuleSessionTests.swift) |
 | 怎样试用外部模型、限制账单分享和撤销许可 | [模型与隐私](agent-providers.md) | [四协议验证](../../folioTests/Agent/ModelIntegrationTests.swift) · [授权与恢复](../../folioTests/Agent/ModelSessionTests.swift) |
 | 如何先看改动、确认记账、重启后再撤销 | [练习账本](agent-actions.md) | [受控操作](../../folioTests/Agent/AgentDecisionTests.swift) · [失败恢复](../../folioTests/Agent/AgentReplayTests.swift) · [界面测试](../../folioUITests/AgentActionUITests.swift) |
-| 模拟模型如何解释重复记录、查找退款和恢复进度 | [在手机上试一次](agent.md#在手机上试一次) | [只读工具](../../folioTests/Agent/AgentReadToolsTests.swift) · [中断恢复](../../folioTests/Agent/AgentCoordinatorTests.swift) · [界面测试](../../folioUITests/AgentUITests.swift) |
+| 本机规则如何解释重复记录、查找退款和恢复进度 | [用 Debug 试一次](agent.md#在手机上试一次) | [只读工具](../../folioTests/Agent/AgentReadToolsTests.swift) · [中断恢复](../../folioTests/Agent/AgentCoordinatorTests.swift) · [界面测试](../../folioUITests/AgentUITests.swift) |
 | 原卡留钱和真实转账怎么只算一次 | [储蓄](savings.md) | [存取和部分关联](../../folioTests/Savings/SavingsTests.swift) · [跨月与防止重复占用](../../folioTests/Savings/SavingsPlanTests.swift) · [界面测试](../../folioUITests/SavingsUITests.swift) |
 | 怎样备份、换机和撤回一次恢复 | [备份与恢复](backup.md) | [跨账本恢复](../../folioTests/Backup/BackupLedgerRoundTripTests.swift) · [异常文件与中断](../../folioTests/Backup/BackupSafetyTests.swift) |
 | 同一笔钱能留给哪些心愿，购买和撤销后会怎样 | [心愿单](wishlist.md) | [预留与分配](../../folioTests/Wishlist/WishAllocationTests.swift) · [信用购买](../../folioTests/Wishlist/WishCreditTests.swift) · [界面测试](../../folioUITests/WishlistUITests.swift) |
@@ -79,7 +79,7 @@
 - **消费与余额**从已过账分录汇总。收款人、支付渠道、资金账户各自独立。
 - **债务与现金流**从未结清的本金、利息和费用推导。账单总额用于对账。现金预测不把未到账工资当作已有现金。
 - **储蓄、心愿与还款预留**只影响可安排金额。每次增加和释放都留记录。当前逐次确认，未来自动攒钱和自动释放需分别授权。
-- **操作权限**由本地应用核对。模型只能提出有明确参数的操作请求。商户名、账单内容和模型输出都不具备执行权限。
+- **操作权限**由本地应用核对。本机工具只处理已允许的操作，外部模型不能自行写账。商户名、账单内容和模型输出都不具备执行权限。
 
 [储蓄示例](savings.md#跟着一笔钱核对)用工资卡和储蓄卡核对两种存法。存放账户变化时，现金总额和已存金额保持不变。
 

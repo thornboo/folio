@@ -11,3 +11,7 @@
 `project.yml` 为 Debug 和 Release 指定了同一个 `Signing.xcconfig`。它启用自动签名，并在存在时读取本机文件。重新运行 `xcodegen generate` 会保留这个配置入口。
 
 Git 忽略本机文件。更换 Mac 或使用另一个工作目录时，按上述步骤配置即可。只在 Xcode 的 Team 下拉框中选择团队会修改生成的工程文件，下次生成会覆盖这项改动。
+
+## 发布时的政策链接
+
+主应用在 [Folio-Info.plist](Folio-Info.plist) 读取构建设置 `FOLIO_PRIVACY_POLICY_URL`。内测未设置时显示包内[隐私政策](../folio/Resources/PrivacyPolicy.txt)，不会自动请求网络。公开网页就绪后，在分发构建时向 xcodebuild 传入 `FOLIO_PRIVACY_POLICY_URL="$FOLIO_PRIVACY_POLICY_URL"`，其中环境变量须预先设为已核准的 HTTPS 网址。核对包内链接、网页和 App Store Connect 后，再按[发布清单](../docs/architecture/release.md)验收。

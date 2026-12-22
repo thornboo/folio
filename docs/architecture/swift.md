@@ -495,7 +495,7 @@ folio/
 
 ## 开账与迁移
 
-新账本从首页进入[开账向导](../../folio/Features/Home/OpeningGuide.swift)。依次添加现金类账户、核对信用欠款、选择收入与支出计划、查看当前金额。只需先建立一个收付款账户，其他步骤可以稍后补齐。每次保存沿用现有编辑器的写入流程，离开向导后账户和计划仍会保留。
+新账本从首页进入[开账向导](../../folio/Features/Home/OpeningGuide.swift)。依次添加现金类账户、核对信用欠款、选择收入与支出计划、查看当前金额。只需先建立一个收付款账户，其他步骤可以稍后补齐。每次保存沿用现有编辑器的写入流程，离开向导后账户和计划仍会保留。已有账本可在「资产 → 设置」重新打开向导或直接迁移。向导从第一步开始，已保存的账户无需再添加。
 
 「账单 → … → 迁移历史账单」进入[历史账本迁移](../../folio/Features/Import/LegacyMigrationView.swift)。[预览](../../folio/Features/Import/LegacyPreviewView.swift)按范围选择流水，[映射](../../folio/Features/Import/LegacyMappingView.swift)允许统一调整或单独指定付款账户。[本机规划器](../../folio/Domain/Import/LegacyPlanner.swift)给出历史归属、核对候选、汇总与余额变化。新账本快照到达时，需重新确认关联或独立记账的选择。详见[格式限制和核对样例](imports.md#迁移历史账单)。
 
@@ -645,7 +645,7 @@ xcodebuild -project folio.xcodeproj -scheme folio -destination 'platform=iOS Sim
 | 商户范围、跨版本额度、退后台、撤销与重导 | [规则约束](../../folioTests/Agent/RuleSchemaTests.swift) · [会话测试](../../folioTests/Agent/RuleSessionTests.swift) · [界面测试](../../folioUITests/RuleUITests.swift) |
 | 建议和原单对应、手选证据、忽略和撤权 | [分组定位](../../folioTests/Agent/AgentFocusTests.swift) · [分类习惯](../../folioTests/Agent/RuleSuggestionTests.swift) · [模型建议](../../folioUITests/ModelUITests.swift) |
 | 模型接入、账单摘要、撤权和异常 | [协议](../../folioTests/Agent/ModelCodecTests.swift) · [传输](../../folioTests/Agent/ModelTransportTests.swift) · [端到端](../../folioTests/Agent/ModelIntegrationTests.swift) · [会话](../../folioTests/Agent/ModelSessionTests.swift) · [界面](../../folioUITests/ModelUITests.swift) |
-| 模拟模型、证据冲突、任务恢复和金额隐藏 | [引擎测试](../../folioTests/Agent/AgentCoordinatorTests.swift) · [会话测试](../../folioTests/Agent/AgentSessionTests.swift) · [界面测试](../../folioUITests/AgentUITests.swift) |
+| 本机工具选择、证据冲突、任务恢复和金额隐藏 | [引擎测试](../../folioTests/Agent/AgentCoordinatorTests.swift) · [会话测试](../../folioTests/Agent/AgentSessionTests.swift) · [界面测试](../../folioUITests/AgentUITests.swift) |
 | 备份、替换保护、跨版本和恢复失败 | [备份验证清单](backup.md) · [系统文件交互](../../folioUITests/BackupUITests.swift) |
 | 原卡预留、关联转账、取出和重复导入 | [储蓄核对步骤](savings.md) · [银行流水](../../folioTests/Import/SavingsImportTests.swift) · [界面测试](../../folioUITests/SavingsUITests.swift) |
 | 心愿分配、购买关联、信用还款和撤销 | [心愿核对步骤](wishlist.md) · [界面测试](../../folioUITests/WishlistUITests.swift) |

@@ -2,9 +2,15 @@
 
 [设计入口](README.md) · [数据库](agent-storage.md) · [工具协议](agent-tools.md) · [Swift 模块及验收](agent-swift.md)
 
-**已实现到第八阶段 8E。** [Siri 与快捷指令](shortcuts.md)可以打开记账页、预填支出、接收账单或查看可支配金额。 [批量对账](imports.md#批量对账与补漏)可以一次比对四类平台账单与已有记录，补录漏记收支，并按周或按月提醒。 [系统分享与收件箱](share-inbox.md)支持按批授权或为今后的共享支出设置持续授权。符合规则的支出由本机入账，异常流水留待确认。本机模型可以调用十个只读工具和两个提议工具。可用[练习账本](agent-actions.md)试用确认与撤销。[外部模型](agent-providers.md)默认关闭，按次确认要分享的内容。[主动整理与分类习惯](agent-habits.md)可打开本机原单、解释手选依据并预填草稿。[本机自动分类](agent-rules.md)在独立授权后随导入执行。[财务分析与预警](agent-finance.md)会随账本更新，单独授权后可请模型对提醒排序。[问 folio](agent-questions.md)支持用中文查账、在同一页追问和查看依据。问答只读。[图片记账](agent-receipts.md)按批授权，在本机核对后导入。[个性化资金方案](agent-planning.md)可按日常消费试算储蓄与心愿，预留时逐项确认。
+**日常整理在本机完成。** [本机规则](../../folio/Domain/Agent/AgentModel.swift)根据已开放的工具和上一步结果选择下一项操作。匹配、金额计算、分类规则和账本写入使用实际账本。外部模型按次接收授权内容，不能直接执行账本工具。参见[首版范围](release.md)和[数据使用说明](privacy.md)。
+
+- [文件对账](imports.md#批量对账与补漏)、[收件箱](share-inbox.md)、[邮件补漏](imports.md#邮箱自动同步)和[支付通知](payment-capture.md)分别接收账单线索，按来源授权，在本机查重。系统触发条件和真实平台格式待真机验收。
+- [主动整理](agent-habits.md)提供核对依据，[分类规则](agent-rules.md)和自动入账有各自的授权范围。[Siri 与快捷指令](shortcuts.md)可提交文件或预填支出。
+- [财务分析](agent-finance.md)、[问 folio](agent-questions.md)和[资金试算](agent-planning.md)可以离线使用。[外部服务](agent-providers.md)默认关闭，[图片识别](agent-receipts.md)需单独授权并确认发送。
 
 ## 在手机上试一次
+
+**前四步仅适用于 Debug。** Release 不提供练习入口，可从第 5 步开始。
 
 1. 空账本从首页底部点「体验账单整理」。已有账户从「账单 → 账单整理」进入，在页面底部点「体验账单整理」。演示不需要导入个人数据或配置密钥。
 2. 查看 2025 年 1 月 2 日的示例。程序把[四个文件](../../folioTests/Import/Samples)读进独立临时账本，沿用正式的 CSV、XLSX 解析、去重和关联。展开摘要可查每份文件。应有 5 笔入账、1 笔关联、1 行重复、1 行跳过和 3 笔待核对。

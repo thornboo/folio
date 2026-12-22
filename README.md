@@ -1,6 +1,8 @@
 # folio
 
-A minimalist personal finance app for budgeting, expense tracking, and investing.
+A local-first iOS app for tracking everyday spending, reconciling bills, and planning how much you can spend before payday.
+
+[First release scope and submission checks](docs/architecture/release.md) · [Privacy policy draft](folio/Resources/PrivacyPolicy.txt) · [Data use and disclosure notes](docs/architecture/privacy.md)
 
 [iOS visual guidelines](docs/design/README.md) · [Design tokens](docs/design/tokens.json)
 

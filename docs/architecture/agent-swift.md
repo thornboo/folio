@@ -2,18 +2,18 @@
 
 [范围](agent.md) · [两套表](agent-storage.md) · [工具协议](agent-tools.md) · [现有工程](swift.md)
 
-沿用现有 SwiftUI 应用、Swift 6 和三个 target，不新增依赖或独立服务。
+沿用 SwiftUI 和 Swift 6。工程包括主应用、分享扩展、单元测试和界面测试四个目标。
 
 ## 已落地的第一阶段
 
-- [AgentSession](../../folio/App/Agent/AgentSession.swift) 接收当前快照和设备工作区，串行切换前台任务。导入后只补查新批次，用户主动打开页面时纳入历史。[AgentDemo](../../folio/Infrastructure/Agent/AgentDemo.swift) 读取包内的虚构样例，使用临时账本和独立内存任务库。
-- [AgentCoordinator](../../folio/App/Agent/AgentCoordinator.swift) 按页交给[模拟模型](../../folio/Domain/Agent/AgentModel.swift)选择已注册的只读调用，检查编号，使用[当前快照](../../folio/Domain/Agent/AgentReadTools.swift)核算结果。[证据摘要](../../folio/Infrastructure/Agent/AgentReviewKey.swift)和[设备任务库](../../folio/Infrastructure/Agent/AgentTaskStore.swift)负责进度复用与恢复。
+- [AgentSession](../../folio/App/Agent/AgentSession.swift) 接收当前快照和设备工作区，串行切换前台任务。导入后只补查新批次，用户主动打开页面时纳入历史。Debug 专用的 [AgentDemo](../../folio/Infrastructure/Agent/AgentDemo.swift) 读取包内的虚构样例，使用临时账本和独立内存任务库。
+- [AgentCoordinator](../../folio/App/Agent/AgentCoordinator.swift) 按页交给[本机工具选择器](../../folio/Domain/Agent/AgentModel.swift)选择已注册的只读调用，检查编号，使用[当前快照](../../folio/Domain/Agent/AgentReadTools.swift)核算结果。[证据摘要](../../folio/Infrastructure/Agent/AgentReviewKey.swift)和[设备任务库](../../folio/Infrastructure/Agent/AgentTaskStore.swift)负责进度复用与恢复。
 - [整理页](../../folio/Features/Agent/AgentReviewView.swift)展示[核对依据](../../folio/Features/Agent/AgentFindingRow.swift)和[收支试算](../../folio/Features/Agent/AgentSpendingCard.swift)。只有用户在个人账本选择待办才进入原生核对页。示例没有任何保存到个人账本的路径。
 
 ## 已落地的第二阶段
 
 - [候选和差异](../../folio/Domain/Agent/AgentActionBook.swift)从当前快照计算分类、关联、退款及撤销资格。[预览](../../folio/Domain/Agent/AgentDecision.swift)按[确定性摘要](../../folio/Domain/Agent/AgentDigest.swift)约束改动、顺序和有效期。
-- [提议](../../folio/App/Agent/AgentProposals.swift)使用模拟模型的一次性调用。[本机确认](../../folio/App/Agent/AgentDecisionSession.swift)持有临时权限。确认页与选择页共用[同一导航栈](../../folio/Features/Agent/AgentActionSheet.swift)。进入后台时撤销挂起的确认。
+- [提议](../../folio/App/Agent/AgentProposals.swift)使用本机规则选出的一次性调用。[本机确认](../../folio/App/Agent/AgentDecisionSession.swift)持有临时权限。确认页与选择页共用[同一导航栈](../../folio/Features/Agent/AgentActionSheet.swift)。进入后台时撤销挂起的确认。
 - [写入](../../folio/Infrastructure/Persistence/AgentWrites.swift)在同一 GRDB 事务复核事实、调用[分类命令](../../folio/Infrastructure/Persistence/AgentClassification.swift)或原生导入与冲销命令，保存[回执](../../folio/Infrastructure/Persistence/AgentReceipts.swift)。[界面测试](../../folioUITests/AgentActionUITests.swift)覆盖[练习步骤](agent-actions.md)和独立账本。
 
 下方完整接口草图保留长期设计。当前实现以现有代码、[迁移](agent-storage.md)与各阶段验收为准。
