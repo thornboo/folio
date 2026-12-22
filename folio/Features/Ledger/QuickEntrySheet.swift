@@ -222,13 +222,9 @@ struct QuickEntrySheet: View {
         return kind != .transfer || (accountID != destinationID && accounts.contains(where: { $0.id == destinationID }))
     }
 
-    private var accentColor: Color {
-        switch kind {
-        case .income: FolioTheme.positive
-        case .transfer: Color(red: 0.24, green: 0.48, blue: 0.96)
-        default: FolioTheme.accent
-        }
-    }
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.verticalSizeClass) private var heightClass
+    @ScaledMetric(relativeTo: .largeTitle) private var amountSize: CGFloat = 38
 
     var body: some View {
         NavigationStack {
@@ -265,6 +261,9 @@ struct QuickEntrySheet: View {
                             if kind != .expense, selectedCard != nil {
                                 accountID = accounts.first?.id ?? ""
                             }
+                            if kind == .transfer && accountID == destinationID {
+                                destinationID = accounts.first(where: { $0.id != accountID })?.id ?? ""
+                            }
                         }
                     } else {
                         Text(editing == nil ? "信用消费" : "编辑账单").font(.headline)
@@ -297,7 +296,7 @@ struct QuickEntrySheet: View {
                             submit()
                         }
                         .fontWeight(.semibold)
-                        .foregroundStyle(canSave ? accentColor : .secondary)
+                        .foregroundStyle(canSave ? FolioTheme.accent : FolioTheme.secondaryText)
                         .disabled(!canSave || session.saving)
                         .accessibilityIdentifier("entry.keyboardSave")
                     }
@@ -351,116 +350,141 @@ struct QuickEntrySheet: View {
         .interactiveDismissDisabled(session.saving)
     }
 
-    // MARK: - Category Only Mode (for billed/imported/linked entries)
+    // MARK: - Category-only edits keep the posted amount and account read-only.
 
     private var categoryOnlyBody: some View {
         ScrollView {
-            VStack(spacing: 18) {
+            VStack(alignment: .leading, spacing: 16) {
                 if let editing {
-                    FolioCard {
-                        HStack(spacing: 12) {
-                            let name = category == editing.category ? editing.primaryCategory : category
-                            let style = FolioCategoryStyle.forCategory(name, kind: kind, title: memo)
-                            FolioIconBadge(symbol: style.symbol, color: style.color, size: 46)
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(editing.title).font(.headline)
-                                Text(editing.subtitle).font(.caption).foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            Text(editing.amount(hidden: hidden))
-                                .font(.system(.title3, design: .rounded, weight: .bold))
-                                .monospacedDigit()
+                    FolioCard(padding: 0) {
+                        let name = category == editing.category ? editing.primaryCategory : category
+                        let style = FolioCategoryStyle.forCategory(name, kind: kind, title: memo)
+                        FolioLedgerLine(symbol: style.symbol, tint: editing.amountColor) {
+                            Text(editing.title).font(FolioFont.headline)
+                            Text(editing.subtitle).font(FolioFont.caption).foregroundStyle(FolioTheme.secondaryText)
+                        } value: {
+                            FolioLedgerAmount(editing.amount(hidden: hidden))
+                                .font(FolioFont.amount).foregroundStyle(editing.amountColor).privacySensitive()
                         }
+                        .padding(.horizontal, FolioLayout.cardInset)
                     }
                 }
-                FolioCard {
-                    VStack(alignment: .leading, spacing: 14) {
-                        Text("选择分类").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
-                        categoryGrid
-                    }
-                }
-                Text("此账单已关联账单周期、心愿或导入记录，当前仅支持调整分类。")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 6)
+                FolioSectionHeader("选择分类", subtitle: category.isEmpty ? "未分类" : category)
+                categoryCard
+                Text("这笔账单只能调整分类，金额和账户保持不变。")
+                    .font(FolioFont.detail)
+                    .foregroundStyle(FolioTheme.secondaryText)
             }
-            .padding(16)
+            .frame(maxWidth: FolioLayout.maxContentWidth)
+            .padding(FolioLayout.pageInset)
+            .frame(maxWidth: .infinity)
         }
     }
 
-    // MARK: - Full Quick Entry Mode
+    // MARK: - Entry
 
-    private var fullEditorBody: some View {
-        VStack(spacing: 0) {
-            ScrollView {
-                VStack(spacing: 14) {
-                    amountAndMemoCard
-                    if kind == .transfer {
-                        transferCard
-                    } else {
-                        categoryCard
-                    }
-                    accountStrip
-                    if !matchingBills.isEmpty {
-                        billMatchCard
-                    }
-                }
-                .padding(.horizontal, 16)
-                .padding(.top, 10)
-                .padding(.bottom, 12)
+    @ViewBuilder private var fullEditorBody: some View {
+        if heightClass == .compact {
+            HStack(spacing: 0) {
+                fields
+                if !editingMemo { keypadPanel }
             }
-            .scrollDismissesKeyboard(.interactively)
-
-            if !editingMemo {
-                keypadPanel
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+        } else {
+            VStack(spacing: 0) {
+                fields
+                if !editingMemo { keypadPanel }
             }
         }
-        .animation(.snappy(duration: 0.2), value: editingMemo)
     }
 
-    private var amountAndMemoCard: some View {
-        FolioCard(padding: 16) {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text("¥")
-                        .font(.system(size: 24, weight: .bold, design: .rounded))
-                        .foregroundStyle(accentColor.opacity(0.8))
-                    Text(keypad.expression.isEmpty ? "0.00" : keypad.expression)
-                        .font(.system(size: 38, weight: .bold, design: .rounded))
-                        .monospacedDigit()
-                        .foregroundStyle(keypad.expression.isEmpty ? Color.secondary.opacity(0.45) : accentColor)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.45)
-                        .accessibilityIdentifier("entry.amount")
-                    Spacer()
-                    if keypad.hasOperator, let fen = amountFen {
+    private var fields: some View {
+        ScrollView {
+            VStack(spacing: FolioLayout.rowGap) {
+                FolioCard(padding: 0) {
+                    VStack(spacing: 0) {
+                        amountField
+                        FolioDivider(inset: 0)
+                        if kind == .transfer {
+                            transferFields
+                        } else {
+                            accountField
+                        }
+                        FolioDivider(inset: 0)
+                        channelMenu
+                        FolioDivider(inset: 0)
+                        memoField
+                    }
+                    .padding(.horizontal, FolioLayout.cardInset)
+                    .padding(.vertical, 6)
+                }
+                if !matchingBills.isEmpty { billMatchCard }
+                if kind != .transfer { categoryCard }
+            }
+            .frame(maxWidth: FolioLayout.maxContentWidth)
+            .padding(.horizontal, FolioLayout.pageInset)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity)
+        }
+        .scrollDismissesKeyboard(.interactively)
+    }
+
+    private var amountField: some View {
+        let expression = keypad.expression
+        let value = expression.isEmpty ? "0.00" : expression
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text("\(kind.title)金额")
+                    .font(FolioFont.caption.weight(.medium))
+                    .foregroundStyle(FolioTheme.secondaryText)
+                Spacer(minLength: 4)
+                if keypad.hasOperator {
+                    if let fen = amountFen {
                         Text("= \(Yuan.format(fen))")
-                            .font(.subheadline.weight(.semibold))
+                            .font(FolioFont.detail.weight(.semibold))
                             .monospacedDigit()
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(FolioTheme.accent)
+                    } else {
+                        Text("结果需大于 0").font(FolioFont.caption).foregroundStyle(FolioTheme.warning)
                     }
                 }
-                .contentShape(Rectangle())
-                .onTapGesture { editingMemo = false }
-
-                Rectangle().fill(FolioTheme.border).frame(height: 1)
-
-                HStack(spacing: 10) {
-                    Image(systemName: "pencil.line")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                    TextField("写点备注（如：瑞幸咖啡、打车）", text: $memo)
-                        .font(.subheadline)
-                        .focused($editingMemo)
-                        .submitLabel(.done)
-                        .onSubmit { editingMemo = false }
-                        .accessibilityIdentifier("entry.memo")
-                    channelMenu
-                }
             }
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text("¥").font(.system(.title, design: .rounded, weight: .bold))
+                    .accessibilityHidden(true)
+                Text(value)
+                    .font(.system(size: amountSize, weight: .bold, design: .rounded))
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.34)
+                    .accessibilityIdentifier("entry.amount")
+            }
+            .foregroundStyle(expression.isEmpty ? FolioTheme.secondaryText : FolioTheme.text)
         }
+        .privacySensitive()
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, 10)
+        .contentShape(Rectangle())
+        .onTapGesture { editingMemo = false }
+    }
+
+    private var memoField: some View {
+        HStack(spacing: 12) {
+            Text("备注")
+                .frame(minWidth: 64, alignment: .leading)
+                .font(FolioFont.detail)
+                .foregroundStyle(FolioTheme.secondaryText)
+            TextField("商户或用途（选填）", text: $memo)
+                .font(.body)
+                .multilineTextAlignment(.trailing)
+                .focused($editingMemo)
+                .submitLabel(.done)
+                .onSubmit { editingMemo = false }
+                .accessibilityLabel("备注")
+                .accessibilityIdentifier("entry.memo")
+        }
+        .frame(minHeight: FolioLayout.minHit)
+        .contentShape(Rectangle())
+        .onTapGesture { editingMemo = true }
     }
 
     private var channelMenu: some View {
@@ -468,9 +492,7 @@ struct QuickEntrySheet: View {
             Button("不指定渠道") { channel = "" }
             Divider()
             ForEach(["支付宝", "微信支付", "云闪付", "银行", "现金", "其他"], id: \.self) { option in
-                Button {
-                    channel = option
-                } label: {
+                Button { channel = option } label: {
                     if channel == option {
                         Label(option, systemImage: "checkmark")
                     } else {
@@ -479,167 +501,180 @@ struct QuickEntrySheet: View {
                 }
             }
         } label: {
-            HStack(spacing: 4) {
-                Text(channel.isEmpty ? "渠道" : channel)
-                    .font(.caption.weight(.medium))
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 9, weight: .bold))
+            HStack(spacing: 8) {
+                Text(kind == .income ? "收款渠道" : "支付渠道")
+                    .font(FolioFont.detail)
+                    .foregroundStyle(FolioTheme.secondaryText)
+                Spacer(minLength: 4)
+                Text(channel.isEmpty ? "未指定" : channel)
+                    .font(.body.weight(.medium))
+                    .foregroundStyle(channel.isEmpty ? FolioTheme.secondaryText : FolioTheme.text)
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(FolioTheme.secondaryText)
             }
-            .foregroundStyle(channel.isEmpty ? Color.secondary : accentColor)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .background(
-                Capsule().fill(channel.isEmpty ? FolioTheme.cardSecondary : accentColor.opacity(0.12))
-            )
+            .frame(minHeight: FolioLayout.minHit)
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
         .accessibilityIdentifier("entry.channel")
     }
 
     private var categoryCard: some View {
-        FolioCard(padding: 14) {
-            categoryGrid
-        }
-    }
-
-    private var categoryGrid: some View {
-        let items = kind.categories
-        let columns = Array(repeating: GridItem(.flexible(), spacing: 8), count: 4)
-        return LazyVGrid(columns: columns, spacing: 12) {
-            ForEach(items, id: \.self) { name in
-                let isSelected = category == name
-                let style = FolioCategoryStyle.forCategory(name, kind: kind)
-                Button {
-                    editingMemo = false
-                    UISelectionFeedbackGenerator().selectionChanged()
-                    withAnimation(.snappy(duration: 0.18)) {
-                        category = isSelected ? "" : name
-                    }
-                } label: {
-                    VStack(spacing: 6) {
-                        ZStack {
-                            Circle()
-                                .fill(isSelected ? style.color : style.color.opacity(0.13))
-                                .frame(width: 44, height: 44)
-                            Image(systemName: style.symbol)
-                                .font(.system(size: 18, weight: .semibold))
-                                .foregroundStyle(isSelected ? .white : style.color)
-                        }
-                        .scaleEffect(isSelected ? 1.06 : 1.0)
-                        Text(name)
-                            .font(.caption.weight(isSelected ? .bold : .medium))
-                            .foregroundStyle(isSelected ? style.color : .primary)
-                            .lineLimit(1)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 4)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("entry.category.\(name)")
-                .accessibilityAddTraits(isSelected ? .isSelected : [])
-            }
-        }
-    }
-
-    private var transferCard: some View {
-        FolioCard(padding: 16) {
-            if accounts.count < 2 {
-                Label("至少需要两个现金账户才能转账，请先在「资产」中添加账户。", systemImage: "info.circle")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            } else {
-                HStack(spacing: 12) {
-                    transferPicker(title: "转出", selection: $accountID, excluding: nil, id: "entry.account")
+        let columns = Array(repeating: GridItem(.flexible(), spacing: 6), count: typeSize.isAccessibilitySize ? 2 : 4)
+        return FolioCard(padding: 10) {
+            LazyVGrid(columns: columns, spacing: 6) {
+                ForEach(kind.categories, id: \.self) { name in
+                    let selected = category == name
+                    let style = FolioCategoryStyle.forCategory(name, kind: kind)
                     Button {
                         editingMemo = false
-                        let prev = accountID
-                        accountID = destinationID
-                        destinationID = prev
+                        UISelectionFeedbackGenerator().selectionChanged()
+                        category = selected ? "" : name
                     } label: {
-                        Image(systemName: "arrow.left.arrow.right")
-                            .font(.subheadline.weight(.bold))
-                            .foregroundStyle(accentColor)
-                            .frame(width: 36, height: 36)
-                            .background(accentColor.opacity(0.12), in: Circle())
+                        VStack(spacing: 4) {
+                            Image(systemName: style.symbol)
+                                .font(.body.weight(.medium))
+                                .foregroundStyle(selected ? FolioTheme.onAction : FolioTheme.text)
+                                .frame(minWidth: 34, minHeight: 34)
+                                .background(selected ? FolioTheme.actionFill : FolioTheme.cardSecondary, in: Circle())
+                                .overlay(alignment: .topTrailing) {
+                                    if selected {
+                                        Image(systemName: "checkmark.circle.fill")
+                                            .font(.caption.weight(.bold))
+                                            .foregroundStyle(FolioTheme.accent)
+                                            .background(FolioTheme.card, in: Circle())
+                                            .offset(x: 4, y: -2)
+                                    }
+                                }
+                            Text(name)
+                                .font(FolioFont.caption.weight(selected ? .bold : .medium))
+                                .foregroundStyle(selected ? FolioTheme.accent : FolioTheme.text)
+                        }
+                        .frame(maxWidth: .infinity, minHeight: FolioLayout.minHit)
+                        .padding(.vertical, 4)
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("互换转出和转入账户")
-                    transferPicker(
-                        title: "转入", selection: $destinationID, excluding: accountID, id: "entry.destination")
+                    .accessibilityIdentifier("entry.category.\(name)")
+                    .accessibilityAddTraits(selected ? .isSelected : [])
                 }
             }
         }
     }
 
-    private func transferPicker(title: String, selection: Binding<String>, excluding: String?, id: String) -> some View
-    {
+    @ViewBuilder private var transferFields: some View {
+        if accounts.count < 2 {
+            Label("转账需要两个现金账户，可到「资产」中添加。", systemImage: "info.circle")
+                .font(FolioFont.detail)
+                .foregroundStyle(FolioTheme.secondaryText)
+                .padding(.vertical, 12)
+        } else {
+            HStack(spacing: 12) {
+                VStack(spacing: 0) {
+                    transferPicker(title: "转出账户", selection: $accountID, excluding: nil, id: "entry.account")
+                    FolioDivider(inset: 0)
+                    transferPicker(title: "转入账户", selection: $destinationID, excluding: accountID, id: "entry.destination")
+                }
+                Button {
+                    editingMemo = false
+                    let source = accountID
+                    accountID = destinationID
+                    destinationID = source
+                } label: {
+                    Image(systemName: "arrow.up.arrow.down")
+                        .font(.body.weight(.medium))
+                        .foregroundStyle(FolioTheme.onAccentSoft)
+                        .frame(width: FolioLayout.minHit, height: FolioLayout.minHit)
+                        .background(FolioTheme.accentSoft, in: Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("互换转出和转入账户")
+                .accessibilityIdentifier("entry.swap")
+            }
+        }
+    }
+
+    private func transferPicker(title: String, selection: Binding<String>, excluding: String?, id: String) -> some View {
         let options = accounts.filter { $0.id != excluding }
-        let selectedName = accounts.first(where: { $0.id == selection.wrappedValue })?.name ?? "请选择"
+        let selectedName = options.first(where: { $0.id == selection.wrappedValue })?.name ?? "请选择"
         return Menu {
             ForEach(options) { item in
-                Button {
+                Button(item.name) {
                     selection.wrappedValue = item.id
                     if excluding == nil && destinationID == item.id {
                         destinationID = accounts.first(where: { $0.id != item.id })?.id ?? ""
                     }
-                } label: {
-                    Text(item.name)
                 }
             }
         } label: {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(title).font(.caption).foregroundStyle(.secondary)
-                HStack {
-                    Text(selectedName).font(.subheadline.weight(.semibold)).lineLimit(1)
-                    Spacer(minLength: 4)
-                    Image(systemName: "chevron.up.chevron.down").font(.caption2).foregroundStyle(.secondary)
-                }
+            HStack(spacing: 6) {
+                Text(title).font(FolioFont.detail).foregroundStyle(FolioTheme.secondaryText)
+                Spacer(minLength: 4)
+                Text(selectedName).font(.body.weight(.medium))
+                    .foregroundStyle(FolioTheme.text)
+                    .multilineTextAlignment(.trailing)
+                Image(systemName: "chevron.up.chevron.down").font(.footnote)
+                    .foregroundStyle(FolioTheme.secondaryText)
             }
-            .padding(12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(FolioTheme.cardSecondary, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .frame(minHeight: FolioLayout.minHit)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(id)
     }
 
-    @ViewBuilder
-    private var accountStrip: some View {
-        if kind != .transfer {
-            VStack(alignment: .leading, spacing: 8) {
-                if accountID.isEmpty {
-                    Text(kind == .expense ? "请选择实际扣款账户" : "请选择收款账户")
-                        .font(.subheadline).foregroundStyle(.secondary)
-                }
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach(accounts) { account in
-                            let style = FolioCategoryStyle.forAccount(account.kind)
-                            FolioChip(
-                                title: account.name, symbol: style.symbol, tint: style.color,
-                                selected: accountID == account.id
-                            ) {
-                                selectAccount(account.id)
-                            }
-                            .accessibilityIdentifier("entry.account.\(account.name)")
-                        }
-                        if kind == .expense {
-                            ForEach(credits) { card in
-                                let style = FolioCategoryStyle.forAccount(card.kind)
-                                FolioChip(
-                                    title: card.name, symbol: style.symbol, tint: style.color,
-                                    selected: accountID == card.id
-                                ) {
-                                    selectAccount(card.id)
-                                }
-                                .accessibilityIdentifier("entry.account.\(card.name)")
-                            }
-                        }
-                    }
-                    .padding(.vertical, 2)
+    private var accountField: some View {
+        let title = Text(kind == .expense ? "扣款账户" : "收款账户")
+            .font(FolioFont.detail)
+            .foregroundStyle(FolioTheme.secondaryText)
+        return VStack(alignment: .leading, spacing: 4) {
+            if typeSize.isAccessibilitySize {
+                title
+                accountChoices
+            } else {
+                HStack(spacing: 12) {
+                    title.fixedSize()
+                    accountChoices
                 }
             }
+            if accountID.isEmpty {
+                Text(kind == .expense ? "请选择实际扣款账户" : "请选择收款账户")
+                    .font(FolioFont.caption).foregroundStyle(FolioTheme.warning)
+            }
         }
+        .padding(.vertical, 4)
+    }
+
+    private var accountChoices: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(accounts) { account in
+                        accountChoice(account.id, account.name, account.kind)
+                    }
+                    if kind == .expense {
+                        ForEach(credits) { card in
+                            accountChoice(card.id, card.name, card.kind)
+                        }
+                    }
+                }
+            }
+            .onAppear {
+                if !accountID.isEmpty { proxy.scrollTo(accountID, anchor: .center) }
+            }
+            .onChange(of: accountID) { proxy.scrollTo(accountID, anchor: .center) }
+        }
+    }
+
+    private func accountChoice(_ id: String, _ name: String, _ type: AccountKind) -> some View {
+        let selected = accountID == id
+        return FolioChip(
+            title: name, symbol: selected ? "checkmark" : FolioCategoryStyle.forAccount(type).symbol,
+            tint: FolioTheme.secondaryText, selected: selected
+        ) { selectAccount(id) }
+        .accessibilityIdentifier("entry.account.\(name)")
+        .id(id)
     }
 
     private func selectAccount(_ newID: String) {
@@ -662,9 +697,9 @@ struct QuickEntrySheet: View {
     private var billMatchCard: some View {
         FolioCard(padding: 12) {
             VStack(alignment: .leading, spacing: 8) {
-                Text("检测到同额待付，是否顺便结清？")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
+                Text("金额相同，是否一并结清待付？")
+                    .font(FolioFont.detail.weight(.semibold))
+                    .foregroundStyle(FolioTheme.text)
                 ForEach(matchingBills) { bill in
                     let active = selectedBill?.id == bill.id
                     Button {
@@ -681,7 +716,7 @@ struct QuickEntrySheet: View {
                                     [bill.dueOn, accounts.first { $0.id == bill.accountID }?.name]
                                         .compactMap { $0 }.joined(separator: " · ")
                                 )
-                                .font(.caption).foregroundStyle(.secondary)
+                                .font(.caption).foregroundStyle(FolioTheme.secondaryText)
                             }
                             Spacer()
                         }
@@ -734,7 +769,10 @@ struct QuickEntrySheet: View {
                 primaryKey
             }
         }
-        .padding(.horizontal, 14)
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+        .frame(maxWidth: FolioLayout.maxContentWidth)
+        .padding(.horizontal, FolioLayout.pageInset)
+        .frame(maxWidth: .infinity)
         .padding(.top, 10)
         .padding(.bottom, 12)
         .background(
@@ -756,10 +794,10 @@ struct QuickEntrySheet: View {
         } label: {
             Text(title)
                 .font(.system(size: 22, weight: .semibold, design: .rounded))
-                .foregroundStyle(.primary)
+                .foregroundStyle(FolioTheme.text)
                 .frame(maxWidth: .infinity)
-                .frame(height: 50)
-                .background(FolioTheme.cardSecondary, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .frame(minHeight: heightClass == .compact ? FolioLayout.minHit : 50)
+                .background(FolioTheme.cardSecondary, in: RoundedRectangle(cornerRadius: FolioRadius.control, style: .continuous))
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(id ?? "key.\(title)")
@@ -773,10 +811,10 @@ struct QuickEntrySheet: View {
         } label: {
             Text(display ?? String(op))
                 .font(.system(size: 22, weight: .semibold, design: .rounded))
-                .foregroundStyle(accentColor)
+                .foregroundStyle(FolioTheme.onAccentSoft)
                 .frame(maxWidth: .infinity)
-                .frame(height: 50)
-                .background(accentColor.opacity(0.10), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .frame(minHeight: heightClass == .compact ? FolioLayout.minHit : 50)
+                .background(FolioTheme.accentSoft, in: RoundedRectangle(cornerRadius: FolioRadius.control, style: .continuous))
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(id)
@@ -796,10 +834,10 @@ struct QuickEntrySheet: View {
                     Text(text).font(.subheadline.weight(.semibold))
                 }
             }
-            .foregroundStyle(.secondary)
+            .foregroundStyle(FolioTheme.secondaryText)
             .frame(maxWidth: .infinity)
-            .frame(height: 50)
-            .background(FolioTheme.cardSecondary, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .frame(minHeight: heightClass == .compact ? FolioLayout.minHit : 50)
+            .background(FolioTheme.cardSecondary, in: RoundedRectangle(cornerRadius: FolioRadius.control, style: .continuous))
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
@@ -808,7 +846,7 @@ struct QuickEntrySheet: View {
 
     private var primaryKey: some View {
         let evaluating = keypad.hasOperator
-        let enabled = evaluating ? (amountFen != nil) : (canSave && !session.saving)
+        let enabled = !session.saving && (evaluating ? amountFen != nil : canSave)
         return Button {
             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
             if evaluating {
@@ -819,18 +857,18 @@ struct QuickEntrySheet: View {
         } label: {
             Group {
                 if session.saving {
-                    ProgressView().tint(.white)
+                    ProgressView().tint(FolioTheme.onAction)
                 } else {
                     Text(evaluating ? "=" : (editing == nil ? "保存" : "更新"))
                         .font(.system(size: evaluating ? 24 : 17, weight: .bold, design: .rounded))
                 }
             }
-            .foregroundStyle(.white)
+            .foregroundStyle(enabled || session.saving ? FolioTheme.onAction : FolioTheme.secondaryText)
             .frame(maxWidth: .infinity)
-            .frame(height: 50)
+            .frame(minHeight: heightClass == .compact ? FolioLayout.minHit : 50)
             .background(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(enabled ? accentColor : accentColor.opacity(0.35))
+                RoundedRectangle(cornerRadius: FolioRadius.control, style: .continuous)
+                    .fill(enabled || session.saving ? FolioTheme.actionFill : FolioTheme.cardSecondary)
             )
         }
         .buttonStyle(.plain)
