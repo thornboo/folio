@@ -41,6 +41,7 @@
 		106D7ABC903DD705B23D2154 /* StatementReaderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 42F6EFF6E7696BBB2314A531 /* StatementReaderTests.swift */; };
 		10C53FFCA8ACA8F0A72CA5DC /* SubscriptionStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4FF2257F414F733EA046861 /* SubscriptionStore.swift */; };
 		121297609F74247227F9EE8B /* FolioApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C6E75962C5A21DBE6FBBBF4 /* FolioApp.swift */; };
+		1249302474BDDE601EED9734 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = C293DF32E34717644E586CA7 /* PrivacyInfo.xcprivacy */; };
 		12BF00C8FFAE89E0248E45C0 /* LedgerHealthView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1909B7CC65905E25863E5F92 /* LedgerHealthView.swift */; };
 		12D3AA26B6EDB3BC51849F2E /* 02-bank.csv in Resources */ = {isa = PBXBuildFile; fileRef = A2625C1786AE952C4B05CB88 /* 02-bank.csv */; };
 		132BB5A519E60F9F2CCA94AB /* AgentFindingRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 178F39F971D11AA74EA1131E /* AgentFindingRow.swift */; };
@@ -139,6 +140,7 @@
 		42D4EF582F329641EB80C5FE /* InboxStatement.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD19BF9586110B3DDDFCF14A /* InboxStatement.swift */; };
 		432B46066E0D94BCF5285D09 /* IMAPStream.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C39E80FC396D95504FFE2F3 /* IMAPStream.swift */; };
 		434510D67097DE1A013B5ED5 /* ImportReviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC42798243EFC8BA2D75AFC7 /* ImportReviewView.swift */; };
+		43B9554EAFE49E71149E6012 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 0CE0187658C418262BF18192 /* PrivacyInfo.xcprivacy */; };
 		43E5D10F6E318A8DC37766EF /* MailBill.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA4BCC1A4DBCE4E2235A3E0B /* MailBill.swift */; };
 		44321F86E52CAF2F6EDB232B /* ModelVault.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE4C14793EF9AADA7BF55D5D /* ModelVault.swift */; };
 		443A50AA473CCD2B691085CB /* BudgetPeriod.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D7CAC6696DF1103015F07C7 /* BudgetPeriod.swift */; };
@@ -574,6 +576,7 @@
 		0C7387270018C7CB02AC6FAF /* ModelPromptTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelPromptTests.swift; sourceTree = "<group>"; };
 		0C83B7C90159854C020BE355 /* AgentActionSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentActionSheet.swift; sourceTree = "<group>"; };
 		0CDA00E92F4F12E46B745632 /* AgentActionBook.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentActionBook.swift; sourceTree = "<group>"; };
+		0CE0187658C418262BF18192 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		0D9F5AFA67062EDFC5D14F9D /* StatementPeriodReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatementPeriodReader.swift; sourceTree = "<group>"; };
 		0DAF4A4556E07875BC23B2BD /* ModelTransport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelTransport.swift; sourceTree = "<group>"; };
 		0DE754DF964DD89C1AB9AAF6 /* PaymentNoticeOrigin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaymentNoticeOrigin.swift; sourceTree = "<group>"; };
@@ -797,6 +800,7 @@
 		797EBA2FDED50A0B4CCF10AD /* AppShortcuts.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = AppShortcuts.xcstrings; sourceTree = "<group>"; };
 		79FD09B21A52D03C6E858CFB /* ModelProfileView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelProfileView.swift; sourceTree = "<group>"; };
 		7B063190C41272A0358B2437 /* SpendingPaceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpendingPaceTests.swift; sourceTree = "<group>"; };
+		7B161C9C470E1DB5853EE72E /* device-checklist.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "device-checklist.md"; sourceTree = "<group>"; };
 		7B1EC5714B88EB30A11B0FBA /* PostingUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PostingUITests.swift; sourceTree = "<group>"; };
 		7BCAF2DDB3DE6ED565083776 /* PostingRulesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PostingRulesView.swift; sourceTree = "<group>"; };
 		7C13B4CCD2F0F169A40AAD81 /* BatchCorrectionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BatchCorrectionTests.swift; sourceTree = "<group>"; };
@@ -952,6 +956,7 @@
 		C13DF348A144C12DAE671D86 /* CreditAccountView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CreditAccountView.swift; sourceTree = "<group>"; };
 		C1C2FC8E64F86EF483D39853 /* SavingsPlanTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SavingsPlanTests.swift; sourceTree = "<group>"; };
 		C213864A90142BEFCA2BAA55 /* DeviceKeychainItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceKeychainItem.swift; sourceTree = "<group>"; };
+		C293DF32E34717644E586CA7 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		C2AEDA9CF0C49AACD8A0DB76 /* BalanceLeads.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BalanceLeads.swift; sourceTree = "<group>"; };
 		C2EDDE8D8E75316E8ACDFF6F /* BalanceCheck.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BalanceCheck.swift; sourceTree = "<group>"; };
 		C2FA6798905B83A49B09DACD /* XLSXArchive.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = XLSXArchive.swift; sourceTree = "<group>"; };
@@ -1361,6 +1366,7 @@
 				C42E62BC693D981B48F19A24 /* agent.md */,
 				1BD775D5A9F7E7C943790DCA /* backup.md */,
 				3B0596D502D3BE4D607FB1C7 /* database.md */,
+				7B161C9C470E1DB5853EE72E /* device-checklist.md */,
 				DE16C4442FA2C3B724D17F47 /* imports.md */,
 				9951FFD00F162E1595189804 /* payment-capture.md */,
 				04598B36C5AD41CFF432FE2B /* README.md */,
@@ -1702,6 +1708,7 @@
 		A9A9C29ADF2B898FF32306E8 /* ShareExtension */ = {
 			isa = PBXGroup;
 			children = (
+				0CE0187658C418262BF18192 /* PrivacyInfo.xcprivacy */,
 				6CE90B7E65CA009626F7FDE5 /* ShareViewController.swift */,
 			);
 			path = ShareExtension;
@@ -1789,6 +1796,14 @@
 			path = Infrastructure;
 			sourceTree = "<group>";
 		};
+		C7BED14E81ACB87DED7A3989 /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				C293DF32E34717644E586CA7 /* PrivacyInfo.xcprivacy */,
+			);
+			path = Resources;
+			sourceTree = "<group>";
+		};
 		C83D7647B0DD82CB7DC86B9A /* Samples */ = {
 			isa = PBXGroup;
 			children = (
@@ -1840,6 +1855,7 @@
 				04B6BD92E4C4CFFA423BEE4B /* Domain */,
 				9C5021F05C1F325D7FDEC863 /* Features */,
 				B9AA35582FFC9DF889EBEAF5 /* Infrastructure */,
+				C7BED14E81ACB87DED7A3989 /* Resources */,
 			);
 			path = folio;
 			sourceTree = "<group>";
@@ -2056,6 +2072,7 @@
 			buildConfigurationList = 86649EDC2AFD31FC026D3A54 /* Build configuration list for PBXNativeTarget "FolioShare" */;
 			buildPhases = (
 				3EE5A82E304979B9A5662124 /* Sources */,
+				2E5756667E77F05FE464B341 /* Resources */,
 			);
 			buildRules = (
 			);
@@ -2150,6 +2167,15 @@
 				62C36908B708D4B29ACB14F0 /* 05-bill.eml in Resources */,
 				BA7A201D384B75A4CBFEE935 /* AppShortcuts.xcstrings in Resources */,
 				744C5431F2C6E7178ADE3E41 /* Assets.xcassets in Resources */,
+				1249302474BDDE601EED9734 /* PrivacyInfo.xcprivacy in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		2E5756667E77F05FE464B341 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				43B9554EAFE49E71149E6012 /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -2917,6 +2943,7 @@
 				CODE_SIGN_ENTITLEMENTS = Config/Folio.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CURRENT_PROJECT_VERSION = 1;
+				EXCLUDED_SOURCE_FILE_NAMES = "$(inherited) AgentDemo.swift ExampleIMAPStream.swift 01-alipay.csv 02-bank.csv 03-wechat.xlsx 04-unionpay.csv 05-bill.eml";
 				INFOPLIST_FILE = "Config/Folio-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = folio;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;

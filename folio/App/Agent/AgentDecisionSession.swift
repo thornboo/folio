@@ -61,7 +61,7 @@ final class AgentDecisionSession {
 
     func prepare(
         _ selection: [AgentChange], in ledger: LedgerSession, focus: AgentFocus? = nil,
-        using model: any AgentModel = SimulatedAgentModel()
+        using model: any AgentModel = LocalAgentRouter()
     ) async throws {
         guard let book, !busy else { throw AgentFailure.stale }
         if let focus {

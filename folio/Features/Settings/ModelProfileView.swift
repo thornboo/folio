@@ -42,7 +42,7 @@ struct ModelProfileView: View {
                 }
                 .accessibilityIdentifier("models.example")
             } footer: {
-                Text("测试和试用都不会发送你的账单。点开可以先预览，再决定是否调用。")
+                Text("测试和试用只用虚构内容。预览后确认发送会联网请求此服务，可能产生费用。")
             }
             .listRowBackground(FolioTheme.card)
             Section {

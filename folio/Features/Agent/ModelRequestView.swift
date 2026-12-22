@@ -185,7 +185,7 @@ struct ModelRequestView: View {
             } header: {
                 Text("仅发往此服务")
             } footer: {
-                Text("服务商可能保留你发送的内容。不会把本次请求转发给其他服务商。")
+                Text("确认后会联网请求上方服务，测试和试用也可能计费。服务商可能保留你发送的内容。")
             }
             .listRowBackground(FolioTheme.card)
             if mode == .personal, let grant = settings.permission {

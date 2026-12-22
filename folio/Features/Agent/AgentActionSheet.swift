@@ -199,12 +199,14 @@ struct AgentActionSheet: View {
     private func load() async {
         guard phase == .active, !decisions.busy else { return }
         do {
-            if demo && practice == nil {
-                let data = try await AgentDemo.practice()
-                try Task.checkCancellation()
-                guard phase == .active else { return }
-                practice = LedgerSession(practice: data, preferences: preferences)
-            }
+            #if DEBUG
+                if demo && practice == nil {
+                    let data = try await AgentDemo.practice()
+                    try Task.checkCancellation()
+                    guard phase == .active else { return }
+                    practice = LedgerSession(practice: data, preferences: preferences)
+                }
+            #endif
             guard let ledger else { return }
             if let focus, completedScope == nil { try ledger.validateFocus(focus) }
             if demo { await ledger.load() }

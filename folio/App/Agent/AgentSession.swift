@@ -7,7 +7,9 @@ import Observation
 final class AgentSession {
     enum Source: Sendable {
         case ledger(LedgerSnapshot, AgentWorkspace, includingHistory: Bool)
-        case demo
+        #if DEBUG
+            case demo
+        #endif
     }
 
     enum State {
@@ -58,11 +60,13 @@ final class AgentSession {
                         return
                     }
                     store = try await AgentTaskStore.open(workspace)
-                case .demo:
-                    snapshot = try await AgentDemo.snapshot()
-                    store = try await AgentTaskStore.open(nil)
-                    excluded = []
-                    publish = true
+                #if DEBUG
+                    case .demo:
+                        snapshot = try await AgentDemo.snapshot()
+                        store = try await AgentTaskStore.open(nil)
+                        excluded = []
+                        publish = true
+                #endif
                 }
                 defer { try? store.close() }
                 let report = try await AgentCoordinator(store: store).review(

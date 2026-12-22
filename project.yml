@@ -29,7 +29,7 @@ targets:
     sources:
       - folio
       - Shared
-      # Synthetic fixtures for the isolated Agent demo and read-only mail preview.
+      # Debug walkthroughs use the same five synthetic files as the tests.
       - path: folioTests/Import/Samples
         includes:
           - 01-alipay.csv
@@ -58,6 +58,11 @@ targets:
           UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+      configs:
+        Release:
+          EXCLUDED_SOURCE_FILE_NAMES: >-
+            $(inherited) AgentDemo.swift ExampleIMAPStream.swift
+            01-alipay.csv 02-bank.csv 03-wechat.xlsx 04-unionpay.csv 05-bill.eml
 
   FolioShare:
     type: app-extension

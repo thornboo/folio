@@ -5,7 +5,7 @@ extension AgentCoordinator {
     /// typed alias and a count or reason, never the proposed edits or approval.
     static func propose(
         _ selection: [AgentChange], in book: AgentActionBook,
-        using model: any AgentModel = SimulatedAgentModel(), now: Date = Date()
+        using model: any AgentModel = LocalAgentRouter(), now: Date = Date()
     ) async throws -> AgentPlan {
         guard (1...20).contains(selection.count) else { throw AgentFailure.invalidRequest }
         let differences = try selection.map { try book.difference(for: $0) }

@@ -269,7 +269,7 @@ struct ModelSessionTests {
 
         func next(_ turn: AgentTurn) async throws -> AgentReply {
             if turn.observations.isEmpty { await action() }
-            return try await SimulatedAgentModel().next(turn)
+            return try await LocalAgentRouter().next(turn)
         }
     }
 

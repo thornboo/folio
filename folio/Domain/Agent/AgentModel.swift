@@ -58,7 +58,7 @@ protocol AgentModel: Sendable {
 }
 
 /// Deterministic and fully offline. No network client, credentials or free-form instructions.
-struct SimulatedAgentModel: AgentModel {
+struct LocalAgentRouter: AgentModel {
     func next(_ turn: AgentTurn) async throws -> AgentReply {
         try Task.checkCancellation()
         guard !turn.offers.isEmpty else { return .finish }

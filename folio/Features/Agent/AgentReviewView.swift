@@ -41,23 +41,26 @@ struct AgentReviewEntry: View {
     }
 }
 
-struct AgentDemoView: View {
-    @Environment(\.scenePhase) private var phase
-    @State private var demo = AgentSession()
-    @State private var attempt = 0
+#if DEBUG
+    struct AgentDemoView: View {
+        @Environment(\.scenePhase) private var phase
+        @State private var demo = AgentSession()
+        @State private var attempt = 0
 
-    var body: some View {
-        AgentReviewView(agent: demo, live: nil, retry: { attempt += 1 })
-            .task(id: phase == .active ? attempt : nil) {
-                guard !Task.isCancelled else { return }
-                guard phase == .active else {
-                    demo.clear()
-                    return
+        var body: some View {
+            AgentReviewView(agent: demo, live: nil, retry: { attempt += 1 })
+                .task(id: phase == .active ? attempt : nil) {
+                    guard !Task.isCancelled else { return }
+                    guard phase == .active else {
+                        demo.clear()
+                        return
+                    }
+                    await demo.run(.demo, limitFen: Int64(SmallSpending.defaultLimit))
                 }
-                await demo.run(.demo, limitFen: Int64(SmallSpending.defaultLimit))
-            }
+        }
     }
-}
+
+#endif
 
 struct AgentReviewView: View {
     @Environment(\.scenePhase) private var phase

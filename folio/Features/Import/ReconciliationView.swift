@@ -245,7 +245,7 @@ struct ReconciliationView: View {
                     Label("邮件账单", systemImage: "envelope")
                 }.accessibilityIdentifier("reconciliation.mail")
             } footer: {
-                Text("用银行月结单或申请导出的邮件补漏。可选择 .eml 文件、设置邮箱同步或试用虚构邮件。")
+                Text("用银行月结单或申请导出的邮件补漏。可选择 .eml 文件或设置邮箱同步。")
             }
         }
         if !incoming.isEmpty && reading == nil {

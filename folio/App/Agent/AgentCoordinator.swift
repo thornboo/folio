@@ -25,7 +25,7 @@ struct AgentReport: Sendable {
 /// only select offered read calls, and cannot supply a value for a result card.
 struct AgentCoordinator: Sendable {
     let store: AgentTaskStore
-    var model: any AgentModel = SimulatedAgentModel()
+    var model: any AgentModel = LocalAgentRouter()
 
     typealias Progress = @Sendable (AgentProgress) async throws -> Void
 
@@ -108,7 +108,7 @@ struct AgentCoordinator: Sendable {
     }
 
     static func simulate(
-        _ scenario: AgentScenario, in snapshot: LedgerSnapshot, using model: any AgentModel = SimulatedAgentModel()
+        _ scenario: AgentScenario, in snapshot: LedgerSnapshot, using model: any AgentModel = LocalAgentRouter()
     ) async throws -> CashPlan.Trial {
         var trial: CashPlan.Trial?
         try await round([AgentCall(.simulate)], using: model) { _ in

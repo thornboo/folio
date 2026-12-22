@@ -110,7 +110,9 @@ struct OnboardingHomeView: View {
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("home.wishes")
 
-                AgentReviewEntry(demo: true) { push(.agentDemo) }
+                #if DEBUG
+                    AgentReviewEntry(demo: true) { push(.agentDemo) }
+                #endif
                 Button {
                     push(.models)
                 } label: {

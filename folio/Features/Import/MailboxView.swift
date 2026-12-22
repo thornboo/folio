@@ -149,15 +149,17 @@ struct MailboxView: View {
         } footer: {
             Text("邮箱适合补充银行月结单或主动申请的账单。支付宝、微信等账单可直接从支付 App 导出后分享给 folio，无需绑定邮箱。")
         }
-        Section {
-            Button {
-                find(.example(), account: nil)
-            } label: {
-                Label("试用模拟邮箱", systemImage: "tray.full")
-            }.accessibilityIdentifier("mailbox.example")
-        } footer: {
-            Text("用虚构邮件体验筛选和解析，不连接邮箱，也不写入账本。")
-        }
+        #if DEBUG
+            Section {
+                Button {
+                    find(.example(), account: nil)
+                } label: {
+                    Label("试用模拟邮箱", systemImage: "tray.full")
+                }.accessibilityIdentifier("mailbox.example")
+            } footer: {
+                Text("用虚构邮件体验筛选和解析，不连接邮箱，也不写入账本。")
+            }
+        #endif
         Section {
             Label("只读访问收件箱", systemImage: "lock.shield")
             Text("手动查找近 30 天的邮件，最多核对最新 20 封的邮件头，点开才下载正文和附件。自动同步需单独开启。folio 不标已读、不删除、不转发。")

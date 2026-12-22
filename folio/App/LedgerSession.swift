@@ -30,10 +30,9 @@ final class LedgerSession {
     @ObservationIgnored weak var postingPermit: RulePermit?
     @ObservationIgnored var ruleClock = RuleClock()
     private let file: URL
-    private let practice: AgentDemo?
     let preferences: UserDefaults
     // The isolated practice ledger is only presented inside the authenticated app.
-    @ObservationIgnored private(set) lazy var appLock = AppLock(preferences: practice == nil ? preferences : nil)
+    @ObservationIgnored private(set) lazy var appLock = AppLock(preferences: isPractice ? nil : preferences)
     var shortcut: ShortcutRequest?
     let inbox = ShareInbox()
     let mailSync = MailSync()
@@ -46,11 +45,17 @@ final class LedgerSession {
     @ObservationIgnored private var mail: MailboxService?
 
     #if DEBUG
+        @ObservationIgnored private var practice: AgentDemo?
         @ObservationIgnored private(set) var isolatedFixture: UUID?
         @ObservationIgnored var simulatedMailbox: MailboxService.Factory?
+        private var isPractice: Bool { practice != nil }
+        private var snapshotDay: Date { practice?.day ?? Date() }
+    #else
+        private var isPractice: Bool { false }
+        private var snapshotDay: Date { Date() }
     #endif
 
-    var acceptsShares: Bool { practice == nil }
+    var acceptsShares: Bool { !isPractice }
 
     // A concurrent import can occupy the writer while a new sheet opens.
     // Drafts only need the existing binding and never authorize a ledger write.
@@ -123,7 +128,6 @@ final class LedgerSession {
     }
 
     init() {
-        practice = nil
         #if DEBUG
             let environment = ProcessInfo.processInfo.environment
             let fixtureID = environment["FOLIO_TEST_LEDGER"].flatMap(UUID.init(uuidString:))
@@ -146,7 +150,6 @@ final class LedgerSession {
             file: URL, modelTransport: (any ModelTransport)? = nil, preferences: UserDefaults? = nil,
             challenge: AppLock.Challenge? = nil
         ) {
-            practice = nil
             self.file = file
             self.preferences = preferences ?? UserDefaults(suiteName: "folio.tests.\(UUID().uuidString)") ?? .standard
             if let challenge { appLock = AppLock(preferences: self.preferences, challenge: challenge) }
@@ -154,13 +157,13 @@ final class LedgerSession {
                 models = ModelSession(vault: ModelVault(ledger: file), transport: modelTransport)
             }
         }
-    #endif
 
-    init(practice: AgentDemo, preferences: UserDefaults) {
-        self.practice = practice
-        file = practice.file
-        self.preferences = preferences
-    }
+        init(practice: AgentDemo, preferences: UserDefaults) {
+            self.practice = practice
+            file = practice.file
+            self.preferences = preferences
+        }
+    #endif
 
     func enterBackground() {
         if appLock.enabled { lock() } else { appLock.relock() }
@@ -211,7 +214,7 @@ final class LedgerSession {
                     return
                 }
             }
-            let data = try await db.snapshot(on: practice?.day ?? Date())
+            let data = try await db.snapshot(on: snapshotDay)
             guard token == generation else { return }
             canRecover = false
             store = db
@@ -381,7 +384,7 @@ final class LedgerSession {
         // The commit succeeded. A read failure must never invite the user to post it again.
         guard generation == token else { return }
         do {
-            let data = try await store.snapshot(on: practice?.day ?? Date())
+            let data = try await store.snapshot(on: snapshotDay)
             guard generation == token else { return }
             publish(data)
         } catch {

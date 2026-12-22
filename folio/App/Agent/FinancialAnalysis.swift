@@ -99,7 +99,7 @@ extension AgentCoordinator {
     /// The local model receives no financial values and cannot change an amount or a date.
     static func analyze(
         _ snapshot: LedgerSnapshot, limitFen: Int64 = Int64(SmallSpending.defaultLimit),
-        using model: any AgentModel = SimulatedAgentModel()
+        using model: any AgentModel = LocalAgentRouter()
     ) async throws -> FinancialAnalysis {
         let plan = snapshot.plan
         let key = FinancialAnalysis.Key(revision: snapshot.revision, day: plan.window.today, limitFen: limitFen)
@@ -149,7 +149,7 @@ final class FinancialAnalysisSession {
     }
 
     func refresh(
-        _ key: FinancialAnalysis.Key, in ledger: LedgerSession, using model: any AgentModel = SimulatedAgentModel()
+        _ key: FinancialAnalysis.Key, in ledger: LedgerSession, using model: any AgentModel = LocalAgentRouter()
     ) async {
         guard !Task.isCancelled, key == ledger.analysisKey, case .ready(let snapshot) = ledger.state,
             report?.key != key

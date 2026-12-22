@@ -15,7 +15,9 @@ actor MailboxService {
     nonisolated var isExample: Bool { binding == nil }
     private let item: DeviceKeychainItem<MailboxError>?
     private let factory: Factory
-    private let exampleID = UUID()
+    #if DEBUG
+        private let exampleID = UUID()
+    #endif
     private var active: (id: UUID, stream: any IMAPStream)?
     private var invalidated = false
 
@@ -25,30 +27,37 @@ actor MailboxService {
         self.factory = factory
     }
 
-    /// Demo sessions have no Keychain item and no route to a live socket.
-    private init() {
-        binding = nil
-        item = nil
-        factory = { _ in try Self.exampleStream() }
-    }
-
-    static func example() -> MailboxService { MailboxService() }
-
-    static func exampleStream() throws -> ExampleIMAPStream {
-        guard let url = Bundle.main.url(forResource: "05-bill", withExtension: "eml") else {
-            throw MailboxError.storage
+    #if DEBUG
+        /// Demo sessions have no Keychain item and no route to a live socket.
+        private init() {
+            binding = nil
+            item = nil
+            factory = { _ in try Self.exampleStream() }
         }
-        return ExampleIMAPStream(message: try Data(contentsOf: url))
-    }
+
+        static func example() -> MailboxService { MailboxService() }
+
+        static func exampleStream() throws -> ExampleIMAPStream {
+            guard let url = Bundle.main.url(forResource: "05-bill", withExtension: "eml") else {
+                throw MailboxError.storage
+            }
+            return ExampleIMAPStream(message: try Data(contentsOf: url))
+        }
+
+    #endif
 
     private func credentials() throws -> [Credential] {
         try Task.checkCancellation()
         guard !invalidated else { throw MailboxError.stale }
         guard let item else {
-            let account = try MailboxAccount(
-                id: exampleID, provider: .custom,
-                login: "demo@example.invalid", host: "imap.example.invalid", sender: "bills@example.invalid")
-            return [Credential(account: account, secret: "offline-demo")]
+            #if DEBUG
+                let account = try MailboxAccount(
+                    id: exampleID, provider: .custom,
+                    login: "demo@example.invalid", host: "imap.example.invalid", sender: "bills@example.invalid")
+                return [Credential(account: account, secret: "offline-demo")]
+            #else
+                throw MailboxError.stale
+            #endif
         }
         guard let data = try item.read() else { return [] }
         guard let records = try? JSONDecoder().decode([Credential].self, from: data),

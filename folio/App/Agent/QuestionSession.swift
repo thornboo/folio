@@ -10,7 +10,7 @@ extension AgentCoordinator {
     /// Trial amounts, account names and the result stay inside the host.
     static func funding(
         in snapshot: LedgerSnapshot, limitFen: Int64 = Int64(SmallSpending.defaultLimit),
-        using model: any AgentModel = SimulatedAgentModel()
+        using model: any AgentModel = LocalAgentRouter()
     ) async throws -> FundingBasis {
         try Task.checkCancellation()
         guard !snapshot.accounts.isEmpty else { throw QuestionClarification("先添加一个现金或银行卡账户，再来做计划。") }
@@ -28,7 +28,7 @@ extension AgentCoordinator {
     static func answer(
         _ text: String, in snapshot: LedgerSnapshot, following previous: LedgerQuestion? = nil,
         limitFen: Int64 = Int64(SmallSpending.defaultLimit), suggested: QuestionIntent? = nil,
-        using model: any AgentModel = SimulatedAgentModel()
+        using model: any AgentModel = LocalAgentRouter()
     ) async throws -> QuestionReply {
         try Task.checkCancellation()
         guard !snapshot.isEmpty else { throw QuestionClarification("先添加一个账户，再来查账。") }
@@ -117,7 +117,7 @@ final class QuestionSession {
 
     func ask(
         _ text: String, in ledger: LedgerSession, owner: UUID? = nil,
-        using model: any AgentModel = SimulatedAgentModel()
+        using model: any AgentModel = LocalAgentRouter()
     ) async {
         if key != ledger.analysisKey { clear() }
         guard !busy, !Task.isCancelled, let current = ledger.analysisKey, case .ready(let snapshot) = ledger.state

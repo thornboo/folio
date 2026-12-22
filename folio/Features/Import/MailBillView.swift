@@ -74,15 +74,17 @@ struct MailBillView: View {
                     Button(action: choose) {
                         Label("选择邮件文件", systemImage: "envelope.open")
                     }.accessibilityIdentifier("mail.choose")
-                    Button {
-                        guard let url = Bundle.main.url(forResource: "05-bill", withExtension: "eml") else {
-                            issue = "没有找到示例邮件。"
-                            return
-                        }
-                        read(url, sample: true)
-                    } label: {
-                        Label("试用虚构邮件", systemImage: "doc.text.magnifyingglass")
-                    }.accessibilityIdentifier("mail.sample")
+                    #if DEBUG
+                        Button {
+                            guard let url = Bundle.main.url(forResource: "05-bill", withExtension: "eml") else {
+                                issue = "没有找到示例邮件。"
+                                return
+                            }
+                            read(url, sample: true)
+                        } label: {
+                            Label("试用虚构邮件", systemImage: "doc.text.magnifyingglass")
+                        }.accessibilityIdentifier("mail.sample")
+                    #endif
                 } footer: {
                     Text("一次选择一封 .eml 邮件，最多 24 MB。支持正文表格、还款摘要、CSV、TSV、XLSX、文字 PDF 和 ZIP。加密附件需手动解锁并核对。")
                 }

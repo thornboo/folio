@@ -20,7 +20,9 @@ enum LedgerDestination: Hashable {
     case health
     case subscriptions
     case wishImpact(String)
-    case agentDemo
+    #if DEBUG
+        case agentDemo
+    #endif
     case models
     case rules
     case backup
@@ -142,9 +144,10 @@ struct ContentView: View {
     }
 
     private var reviewRequest: ReviewRequest? {
-        guard phase == .active, !hidden, !session.saving, !snapshot.isEmpty,
-            activityPath.last != .agentDemo
-        else { return nil }
+        guard phase == .active, !hidden, !session.saving, !snapshot.isEmpty else { return nil }
+        #if DEBUG
+            guard activityPath.last != .agentDemo else { return nil }
+        #endif
         let manual = activityPath.last == .agent
         guard manual || snapshot.imports.batches.contains(where: { !$0.undone }) else { return nil }
         return ReviewRequest(revision: snapshot.revision, limit: smallLimit, manual: manual, retry: retry)
@@ -357,13 +360,19 @@ struct ContentView: View {
             }
         case .agent:
             AmountVisibilityGate {
-                AgentReviewView(
-                    agent: session.agent, live: snapshot, retry: { retry += 1 },
-                    demo: { path.wrappedValue.append(.agentDemo) }
-                )
+                #if DEBUG
+                    AgentReviewView(
+                        agent: session.agent, live: snapshot, retry: { retry += 1 },
+                        demo: { path.wrappedValue.append(.agentDemo) }
+                    )
+                #else
+                    AgentReviewView(agent: session.agent, live: snapshot, retry: { retry += 1 })
+                #endif
             }
-        case .agentDemo:
-            AmountVisibilityGate { AgentDemoView() }
+        #if DEBUG
+            case .agentDemo:
+                AmountVisibilityGate { AgentDemoView() }
+        #endif
         case .models:
             ModelSettingsView()
         case .rules:
