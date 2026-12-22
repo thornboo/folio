@@ -153,10 +153,10 @@ struct RepaymentEditor: View {
                 LabeledContent("还款日", value: bill.dueOn)
                 PlanValueLine("剩余应还", amount: Yuan.format(payable), emphasis: true)
                 if payable != bill.remainingFen {
-                    Text("已按所选还款时间核对，之后到账的退款会另行抵扣。")
+                    Text("已按所选还款时间核对，之后的退款或欠款校准会另行抵扣。")
                         .font(FolioFont.caption).foregroundStyle(FolioTheme.secondaryText)
                 } else if payable == 0 {
-                    Text("请选择实际还款时间，核对退款到账前已还的金额。")
+                    Text("请选择实际还款时间，核对抵扣前已还的金额。")
                         .font(FolioFont.caption).foregroundStyle(FolioTheme.secondaryText)
                 }
                 AmountInput(text: $value, id: "payment.amount").privacySensitive()

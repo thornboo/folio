@@ -108,7 +108,7 @@ struct CreditStatementView: View {
                 StatementStatus(bill: bill)
             }
             if !bill.isPaid || card.allowsEarlierPayment(bill) {
-                Button(snapshot.accounts.isEmpty ? "添加还款账户" : (bill.isPaid ? "补录退款前的还款" : "记一笔还款")) {
+                Button(snapshot.accounts.isEmpty ? "添加还款账户" : (bill.isPaid ? "补录抵扣前的还款" : "记一笔还款")) {
                     present(snapshot.accounts.isEmpty ? .account(.bank) : .repay(card.id, bill.id))
                 }
                 .buttonStyle(FolioPrimaryActionStyle(fullWidth: true))

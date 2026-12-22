@@ -36,6 +36,8 @@ struct CreditAccountView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             CreditVisibilityButton(hidden: $hidden)
+            NavigationLink("对账", value: LedgerDestination.balance(card.id))
+                .accessibilityIdentifier("credit.balance")
             Button("设置") { present(.settings(card.id)) }
                 .accessibilityIdentifier("credit.settings")
         }
@@ -77,7 +79,7 @@ struct CreditAccountView: View {
                 .accessibilityIdentifier("credit.purchase")
 
                 if closingDay != nil {
-                    Button(card.unbilled.isEmpty ? "补录退款前的账单" : "核对出账") { present(.close(card.id)) }
+                    Button(card.unbilled.isEmpty ? "补录抵扣前的账单" : "核对出账") { present(.close(card.id)) }
                         .buttonStyle(FolioPrimaryActionStyle(fullWidth: true))
                         .disabled(alreadyClosed)
                         .accessibilityIdentifier("credit.close")

@@ -14,6 +14,7 @@ struct WalletTabView: View {
                 VStack(alignment: .leading, spacing: FolioLayout.cardInset) {
                     header
                     overview
+                    if !snapshot.isEmpty { reconciliation }
                 }
                 accountSection(
                     "现金与储蓄", accounts: snapshot.accounts, kind: .bank,
@@ -64,6 +65,26 @@ struct WalletTabView: View {
             }
             .buttonStyle(.plain)
         }
+    }
+
+    private var reconciliation: some View {
+        let count = snapshot.balanceChecks.count { $0.needsReview }
+        return Button {
+            push(.balances)
+        } label: {
+            FolioCard {
+                FolioLedgerLine(symbol: "checkmark.circle", tint: FolioTheme.accent, disclosure: true) {
+                    Text("余额核对").font(FolioFont.headline)
+                    Text("查找差额 · 查看调整记录").font(FolioFont.caption).foregroundStyle(FolioTheme.secondaryText)
+                } value: {
+                    if !hidden && count > 0 {
+                        Text("\(count) 个待核对").font(FolioFont.detail).foregroundStyle(FolioTheme.warning)
+                    }
+                }
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("wallet.balance")
     }
 
     private func toolIcon(_ symbol: String) -> some View {

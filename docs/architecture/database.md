@@ -4,7 +4,7 @@
 
 核心原则是**相同的钱只算一次**。一笔花呗消费可以有多条支付提醒、一个账单归属和多次还款。用户看到一笔消费，账本保留完整过程，计划只计算还没有结清的部分。
 
-本文描述现有 v10 账本。[Agent 存储设计](agent-storage.md)介绍操作回执、分类规则、设备任务库及后续草案。设备库有独立的迁移版本。
+本文描述现有 v11 账本。[Agent 存储设计](agent-storage.md)介绍操作回执、分类规则、设备任务库及后续草案。设备库有独立的迁移版本。
 
 ## 六类资产与负债
 
@@ -53,7 +53,7 @@ erDiagram
 | --- | --- | --- |
 | 账本核心 · 5 | `accounts`、`transactions`、`postings`、`parties`、`party_aliases` | 谁通过什么渠道，从哪个账户向谁付了多少钱 |
 | 借贷与分期 · 5 | `debt_plans`、`installments`、`installment_adjustments`、`credit_profiles`、`credit_statements` | 合同、文书变更、应还计划和账单核对 |
-| 来源与核对 · 6 | `source_events`、`source_links`、`import_batches`、`batch_events`、`balance_checks`、`holds` | 原始证据、匹配历史、批次结果、对账差额和冻结 |
+| 来源与核对 · 7 | `source_events`、`source_links`、`import_batches`、`batch_events`、`balance_checks`、`balance_adjustments`、`holds` | 原始证据、匹配历史、批次结果、对账差额、校准记录和冻结 |
 | 分类与预算 · 6 | `posting_details`、`categories`、`projects`、`posting_tags`、`tags`、`budgets` | 两级同向分类、场景归集、标签和限额。预算本身不占现金 |
 | 资金规划 · 7 | `goals`、`goal_purchases`、`reserve_events`、`savings_goals`、`savings_events`、`cash_commitments`、`planning_preferences` | 心愿、购买关联、专项预留、储蓄目标及存取和转存、非借贷收支和发薪日或生活费偏好 |
 | 授权与历史 · 4 | `operations`、`grants`、`change_log`、`agent_receipts` | 操作身份、授权、可撤销字段的前后值及用户确认的改动 |
@@ -151,6 +151,8 @@ erDiagram
 | `v_available_cash` | 已选未归档账户合计、冻结与未知账户数。未选账户时现金为空 |
 | `v_installment_balances` | 每期剩余本金、利息和费用，已含费用修订和还款冲销。`direction` 区分应收和应付 |
 | `v_credit_returns` | 按原消费、实际信用账户和发生时间列出尚未撤销的退款 |
+| `v_credit_offsets` | 对账时确认的信用欠款调减，只抵扣同一账户的剩余本金 |
+| `v_balance_audit` | 校验手工核对、调整和撤销的操作归属、账户、时间和分录金额 |
 | `v_payable_installments` | 在实际还款之外扣除原路退款及同卡溢缴抵扣，为信用账单、预留和资金规划提供实际应还额 |
 | `v_debt_coverage` | 比对账面本金和期次剩余本金。非零或未知差额需要核对，不据此自动补交易 |
 | `v_reserves` | 按应急、心愿或还款计划汇总显式预留余额 |
@@ -211,6 +213,16 @@ erDiagram
 
 撤销未出账消费只移除未确认的还款计划，原始凭证和冲销凭证均保留。已出账的消费不能直接撤销。还款不能超过当期剩余、付款账户的可用余额，也不能早于出账和付款账户的开账日。撤销还款后若欠款超过已设置额度，保留真实欠款，可用额度显示为零并提示差额。
 
+## 余额核对与校准
+
+在「资产 → 余额核对」填写账户当前显示的总额。现金账户包含冻结款与预留款，信用账户按总欠款减溢缴款核对。差额为实际值减账面值，正值对现金表示余额增加，对信用表示欠款增加。
+
+1. [保存核对](../../folio/Infrastructure/Persistence/BalanceCommands.swift)只写操作和 `balance_checks`。每次手工输入有独立的请求编号，重试复用同一编号。即使差额为零也可保留核对记录。
+2. [核对查询](../../folio/Infrastructure/Persistence/BalanceQueries.swift)保留初始差额，并按每个账户最近一次核对的时间复算。事后补录到该时间之前的交易、撤销和该次直接调整都参与复算。此后发生的普通交易不计入旧差额。新核对取代旧记录的操作入口，历史记录和已有调整仍可查看。
+3. 优先按原始凭证补记或纠错。只在用户明确确认后才新增 `adjustment` 和 `balance_adjustments` 关联。若原核对已过期、余额变动、交易补齐或已调整，写入被拒绝。调整只在目标账户和权益账户之间过账，不进普通流水、收支、分类、消费习惯或收入预测。
+4. 信用欠款调增按该卡账单日建立独立未出账本金，调减按同卡消费顺序抵扣，超额留作溢缴款。历史出账金额、实际还款与商家退款各自保留。
+5. 撤销追加逐行相反的分录。撤销前会核对当前余额，保留后续真实收支。若已出账或还款，原账单和付款仍在，取消的本金从待还中扣除。调整后若补入了同一笔漏记，核对页会提示复查，绝不自动再调一次。
+
 ## 迁移约定
 
 [初始脚本](../../folio/Infrastructure/Persistence/Migrations/001_initial.sql) 由 [GRDB 的 DatabaseMigrator](https://github.com/groue/GRDB.swift/blob/v7.12.1/GRDB/Documentation.docc/Migrations.md) 在单个事务中应用到新建空库。连接打开后、事务开始前启用 [SQLite 外键](https://www.sqlite.org/foreignkeys.html) 和递归触发器。后者让 [REPLACE 的隐式删除](https://www.sqlite.org/lang_conflict.html) 同样经过历史保护。禁止用替换写入更新不可改的记录。建表使用 [STRICT 表](https://www.sqlite.org/stricttables.html)，跨行约束采用 [SQLite 触发器](https://www.sqlite.org/lang_createtrigger.html)。
@@ -228,5 +240,7 @@ erDiagram
 [规则迁移](../../folio/Infrastructure/Persistence/Migrations/008_agent_rules.sql)从 7 升到 8，记录商户字段的来源、每次授权及自动分类回执。旧记录不推定为明确商户，已有分类、账户余额和负债保持原值。
 
 [开账时间迁移](../../folio/Infrastructure/Persistence/Migrations/009_opening_time.sql)从 8 升到 9，保留旧账户的日初口径。[信用退款迁移](../../folio/Infrastructure/Persistence/Migrations/010_credit_refunds.sql)从 9 升到 10，增加出账金额、原路退款校验和抵扣视图，历史账单按原本金核对。
+
+[余额核对迁移](../../folio/Infrastructure/Persistence/Migrations/011_balance_checks.sql)从 10 升到 11，保留原始核对数据，增加备注、调整关联和审计校验。历史观察不会自动产生调账分录。
 
 升级前核对已执行脚本和关键账本保护规则。迁移进度由 `grdb_migrations` 记录，`user_version` 作为文件格式兼容检查。遇到更高版本、无法识别或损坏的库，保留原文件并停止打开。首个发布版本以后，结构变化通过新迁移升级，已发布脚本冻结。若失败则整笔回滚，保留原库和可诊断的错误。发布前用旧库副本复核金额、来源关系、外键和余额，避免自动覆盖用户数据。

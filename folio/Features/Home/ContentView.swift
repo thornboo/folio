@@ -18,6 +18,8 @@ enum LedgerDestination: Hashable {
     case settings
     case smallSpending(String?)
     case history(HistoryScope)
+    case balances
+    case balance(String)
     case credit(String)
     case statement(String, String)
 }
@@ -366,8 +368,18 @@ struct ContentView: View {
                 }
                 if case .account(let id) = scope, snapshot.accounts.contains(where: { $0.id == id }) {
                     CreditVisibilityButton(hidden: $hidden)
+                    NavigationLink("对账", value: LedgerDestination.balance(id))
+                        .accessibilityIdentifier("account.balance")
                     Button("设置") { route = .settings(id) }
                         .accessibilityIdentifier("account.settings")
+                }
+            }
+        case .balances:
+            AmountVisibilityGate { BalanceCenter(snapshot: snapshot) }
+        case .balance(let id):
+            if let account = snapshot.balanceAccounts.first(where: { $0.id == id }) {
+                AmountVisibilityGate {
+                    BalanceReviewView(snapshot: snapshot, account: account) { route = $0 }
                 }
             }
         case .credit(let id):

@@ -9,6 +9,38 @@ struct BalanceCheckTests {
         try #require(CreditCycle.date(String(format: "2025-01-%02d", index)))
     }
 
+    @Test func upgradingPreservesOldBalancesAndObservations() async throws {
+        let url = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let old = try DatabaseQueue(path: url.path)
+        try LedgerStore.migrator().migrate(old, upTo: "010_credit_refunds")
+        try await old.write { db in
+            try db.execute(
+                sql: """
+                    INSERT INTO accounts(id,name,kind,is_spendable,known_from) VALUES
+                        ('bank','银行卡','bank',1,'2025-01-01'),('system.equity','equity','equity',0,NULL);
+                    INSERT INTO operations(id,actor,action,created_at) VALUES ('bank','user','record',1735689600);
+                    INSERT INTO transactions(id,operation_id,kind,business_day,occurred_at)
+                        VALUES ('bank','bank','opening','2025-01-01',1735689600);
+                    INSERT INTO postings(id,transaction_id,account_id,amount_minor)
+                        VALUES ('a','bank','bank',3800),('b','bank','system.equity',-3800);
+                    UPDATE transactions SET status='posted' WHERE id='bank';
+                    INSERT INTO balance_checks VALUES ('previous','bank',1735689600,3700,3800,'statement',NULL);
+                    """)
+        }
+        try old.close()
+        #expect(try BackupValidation.inspect(url) == 10)
+        let store = try await LedgerStore.open(at: url)
+        let snapshot = try await store.snapshot()
+        let original = try await store.queue.read {
+            try Int.fetchOne($0, sql: "SELECT observed_minor FROM balance_checks")
+        }
+        #expect(snapshot.cashFen == 3800 && snapshot.entries.isEmpty && original == 3700)
+        #expect(snapshot.balanceChecks.isEmpty)
+        try await store.close()
+        #expect(try BackupValidation.inspect(url) == LedgerStore.migrations.count)
+    }
+
     @Test func cashAdjustmentDoesNotChangeIncomeSpendingOrLaterEntries() async throws {
         try await AgentTestLedger.withLedger { store, url in
             let initial = try await store.snapshot()

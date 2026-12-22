@@ -607,6 +607,36 @@ struct ModelSessionTests {
         #expect(book.history.isEmpty)
     }
 
+    @Test func balanceRankingIsOptionalSingleUseAndCannotPost() async throws {
+        let fixture = try ModelFixture()
+        let recorder = ModelRecorder()
+        let ledger = try await ready(fixture, recorder)
+        defer { fixture.finish(ledger) }
+        guard case .ready(let snapshot) = ledger.state else { throw AgentFailure.stale }
+        let session = ledger.models
+        let signals: Set<BalanceSignal> = [.init(kind: .missing, count: 1), .init(kind: .duplicate, count: 2)]
+        _ = try await authorize(ledger)
+        #expect(throws: RemoteModelError.privacy) {
+            try session.prepareBalance(in: ledger, revision: snapshot.revision, signals: signals)
+        }
+        var grant = try #require(session.settings?.permission)
+        grant.allowsBalanceTopics = true
+        try await session.edit(.permission(grant))
+        try session.prepareBalance(in: ledger, revision: snapshot.revision, signals: signals)
+        let cancelled = try #require(session.preview?.id)
+        session.discard(cancelled)
+        await #expect(throws: RemoteModelError.changed) { try await session.send(cancelled, in: ledger) }
+        #expect(await recorder.bodies.isEmpty)
+        try session.prepareBalance(in: ledger, revision: snapshot.revision, signals: signals)
+        let id = try #require(session.preview?.id)
+        try await session.send(id, in: ledger)
+        #expect(session.result?.choices.first?.balance?.kind == .missing)
+        await #expect(throws: RemoteModelError.changed) { try await session.send(id, in: ledger) }
+        #expect(await recorder.bodies.count == 1)
+        guard case .ready(let current) = ledger.state else { throw AgentFailure.stale }
+        #expect(current.revision == snapshot.revision && current.balanceChecks.isEmpty)
+    }
+
     private func questionPreview(_ ledger: LedgerSession) async throws -> ModelPreview {
         let session = ledger.models
         let sketch = try #require(QuestionSketch("2026年1月张三用薪资卡尾号 7654 在云朵咖啡花了多少？"))
