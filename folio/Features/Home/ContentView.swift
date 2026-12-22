@@ -161,6 +161,12 @@ struct ContentView: View {
                 nativeTabView
             }
         }
+        .accessibilityHidden(phase != .active)
+        .overlay {
+            if phase != .active {
+                FolioTheme.canvas.ignoresSafeArea().transition(.identity)
+            }
+        }
         .onChange(of: shortcutID, initial: true) { openShortcut() }
         .onChange(of: hidden) {
             if hidden {
@@ -223,7 +229,6 @@ struct ContentView: View {
                     HomeTabView(
                         snapshot: snapshot,
                         hidden: $hidden,
-                        smallLimit: $smallLimit,
                         present: { route = $0 },
                         push: { homePath.append($0) },
                         switchTab: { tab, segment in

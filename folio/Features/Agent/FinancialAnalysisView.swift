@@ -11,58 +11,84 @@ struct FinancialAnalysisEntry: View {
     let payer: FundingGap?
     let paymentPlan: () -> Void
     let open: (FinancialPage) -> Void
+    let openMerchant: (String) -> Void
     @Environment(LedgerSession.self) private var ledger
     @Environment(\.scenePhase) private var phase
 
     var body: some View {
         let visible = !hidden && phase == .active
         let report = visible ? ledger.currentAnalysis : nil
+        let spending = report?.spending
         let signal = report?.signals.first { $0 != .payerGap && $0 != .repeatedSmall }
         let note = signal.flatMap { report?.headline(for: $0) }
         let urgent = signal == .cashGap || signal == .reserveGap || signal == .livingGap
-        let tint = urgent ? FolioTheme.warning : FolioTheme.accent
-        return FolioCard(padding: 14, cornerRadius: 18) {
-            VStack(alignment: .leading, spacing: 9) {
-                Button {
-                    open(signal?.page ?? .cash)
-                } label: {
-                    HStack(spacing: 12) {
-                        FolioIconBadge(
+        let gap = visible ? payer : nil
+        let hasSpending = spending?.current.entries.isEmpty == false
+        let alert = signal == .spendingRise ? nil : note
+        let showsPeriod = hasSpending && gap == nil && note == nil
+
+        VStack(alignment: .leading, spacing: 0) {
+            HomeSectionLink(title: "财务分析", context: showsPeriod ? "近 30 天" : "查看详情") {
+                open(signal?.page ?? .cash)
+            }
+            .accessibilityIdentifier("home.analysis")
+            .accessibilityLabel(note.map { "财务分析，\($0)" } ?? "财务分析，资金预测、小额消费和心愿影响")
+
+            HomeRowGroup {
+                if let alert {
+                    Button { open(signal?.page ?? .cash) } label: {
+                        HomeSummaryRow(
                             symbol: urgent ? "calendar.badge.exclamationmark" : "chart.xyaxis.line",
-                            color: tint, size: 38)
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("财务分析").font(.subheadline.weight(.semibold))
-                            Text(note ?? "资金预测 · 小额消费 · 心愿影响")
-                                .font(.footnote).monospacedDigit()
-                                .foregroundStyle(note == nil ? Color.secondary : tint)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        Spacer(minLength: 0)
-                        Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.tertiary)
+                            tint: urgent ? FolioTheme.danger : FolioTheme.accent,
+                            title: signal?.page.rawValue ?? "资金预测", detail: alert)
                     }
-                    .frame(minHeight: 44).contentShape(Rectangle())
                 }
-                .accessibilityIdentifier("home.analysis")
-                if visible, let payer {
-                    FolioDivider(inset: 0)
+                if let payer = gap {
+                    if alert != nil { FolioDivider() }
                     Button(action: paymentPlan) {
-                        HStack(spacing: 12) {
-                            Image(systemName: "creditcard.trianglebadge.exclamationmark").frame(width: 38)
-                            Text("\(payer.name)扣款还差 \(Yuan.format(payer.amountFen))")
-                                .font(.footnote.weight(.semibold)).monospacedDigit()
-                            Spacer(minLength: 0)
-                            Image(systemName: "chevron.right").font(.caption.bold())
-                        }
-                        .foregroundStyle(FolioTheme.warning)
-                        .frame(minHeight: 36).contentShape(Rectangle())
+                        HomeSummaryRow(
+                            symbol: "creditcard.trianglebadge.exclamationmark", tint: FolioTheme.danger,
+                            title: payer.name, detail: "扣款账户余额不足",
+                            value: "还差 \(Yuan.format(payer.amountFen))", valueColor: FolioTheme.danger)
                     }
                     .accessibilityIdentifier("home.gap")
                 }
+                if hasSpending, let spending {
+                    if alert != nil || gap != nil { FolioDivider() }
+                    let count = spending.current.entries.count
+                    let summary = showsPeriod ? "共 \(count) 笔" : "近 30 天 \(count) 笔"
+                    spendingRows(spending, detail: signal == .spendingRise ? (note ?? summary) : summary)
+                } else if alert == nil && gap == nil {
+                    Button { open(.cash) } label: {
+                        HomeSummaryRow(
+                            symbol: "chart.xyaxis.line", title: "资金预测",
+                            detail: "查看待付、小额消费和心愿影响")
+                    }
+                }
             }
-            .buttonStyle(.plain)
-            .multilineTextAlignment(.leading)
         }
         .privacySensitive()
+    }
+
+    @ViewBuilder private func spendingRows(_ spending: SmallSpendingAnalysis, detail: String) -> some View {
+        let current = spending.current
+        Button { open(.spending) } label: {
+            HomeSummaryRow(
+                symbol: "chart.bar", title: "小额消费", detail: detail,
+                value: Yuan.format(current.totalFen))
+        }
+        .accessibilityIdentifier("home.smallSpending")
+        if let group = spending.leadingGroup, current.totalFen > 0 {
+            FolioDivider()
+            let ratio = Double(group.totalFen) / Double(current.totalFen)
+            Button { openMerchant(group.id) } label: {
+                HomeSummaryRow(
+                    symbol: group.entries.first?.categoryStyle.symbol ?? "storefront", tint: FolioTheme.text,
+                    title: group.id, detail: "占小额消费的 \(ratio.formatted(.percent.precision(.fractionLength(0))))",
+                    value: Yuan.format(group.totalFen))
+            }
+            .accessibilityIdentifier("home.leadingMerchant")
+        }
     }
 }
 

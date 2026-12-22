@@ -2,6 +2,7 @@ import SwiftUI
 
 struct OnboardingHomeView: View {
     @Environment(LedgerSession.self) private var ledger
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     let snapshot: LedgerSnapshot
     let present: (LedgerSheet) -> Void
@@ -11,7 +12,7 @@ struct OnboardingHomeView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
+            VStack(alignment: .leading, spacing: FolioLayout.sectionGap) {
                 FolioPageHeader {
                     Button {
                         push(.backup)
@@ -41,7 +42,7 @@ struct OnboardingHomeView: View {
 
                 VStack(alignment: .leading, spacing: 12) {
                     FolioSectionHeader("选择常用账户开始", subtitle: "只需名称和余额，无需卡号或登录")
-                    let columns = [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]
+                    let columns = [GridItem(.adaptive(minimum: typeSize >= .xxLarge ? 264 : 154), spacing: 12)]
                     LazyVGrid(columns: columns, spacing: 12) {
                         ForEach(accountKinds, id: \.self) { kind in
                             let style = FolioCategoryStyle.forAccount(kind)
@@ -55,7 +56,7 @@ struct OnboardingHomeView: View {
                                             Text(kind.title)
                                                 .font(.subheadline.weight(.semibold))
                                                 .foregroundStyle(.primary)
-                                                .lineLimit(1)
+                                                .fixedSize(horizontal: false, vertical: true)
                                             Text(kind.isCredit ? "信用账户" : "现金类")
                                                 .font(.caption)
                                                 .foregroundStyle(.secondary)
@@ -100,7 +101,7 @@ struct OnboardingHomeView: View {
                 }
                 .accessibilityIdentifier("home.models")
             }
-            .frame(maxWidth: 640)
+            .frame(maxWidth: FolioLayout.maxContentWidth)
             .padding(.horizontal, 16)
             .padding(.top, 8)
             .padding(.bottom, 32)
@@ -113,51 +114,41 @@ struct OnboardingHomeView: View {
 
 struct HomeTabView: View {
     @Environment(LedgerSession.self) private var ledger
+    @Environment(\.horizontalSizeClass) private var widthClass
     let snapshot: LedgerSnapshot
     @Binding var hidden: Bool
-    @Binding var smallLimit: Int
     let present: (LedgerSheet) -> Void
     let push: (LedgerDestination) -> Void
     let switchTab: (FolioTab, PlanSegment?) -> Void
 
-    private var todayDay: String { BusinessDay.local(Date()) }
-
-    private var todayActiveEntries: [LedgerEntry] {
-        snapshot.entries.filter { $0.businessDay == todayDay && !$0.isReversed }
-    }
+    private var todayDay: String { snapshot.plan.window.today }
 
     private var nextUpcoming: Upcoming? {
         Upcoming.timeline(snapshot.plan).first { snapshot.plan.window.includes($0.day) }
     }
 
     var body: some View {
+        let entries = snapshot.entries.filter { $0.businessDay == todayDay && !$0.isReversed }
+        let status = !hidden && ledger.acceptsShares ? ledger.reconciliationStatus(for: snapshot) : nil
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                HStack(spacing: 10) {
-                    Text("folio")
-                        .font(.system(size: 22, weight: .bold, design: .rounded))
-                        .tracking(-0.7)
-                        .accessibilityAddTraits(.isHeader)
-                    Text(headerSubtitle)
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(.secondary)
-                    Spacer(minLength: 0)
+            VStack(alignment: .leading, spacing: 12) {
+                FolioPageHeader {
                     Button {
                         push(.questions)
                     } label: {
                         Label("问 folio", systemImage: "text.bubble.fill")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(FolioTheme.accent)
-                            .padding(.horizontal, 13).padding(.vertical, 8)
+                            .font(FolioFont.detail.weight(.semibold))
+                            .foregroundStyle(FolioTheme.onAccentSoft)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 8)
                             .background(FolioTheme.accentSoft, in: Capsule())
-                            .frame(minHeight: 44).contentShape(Rectangle())
+                            .frame(minHeight: FolioLayout.minHit)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("home.questions")
                 }
-                .padding(.horizontal, 4)
 
-                let status = !hidden && ledger.acceptsShares ? ledger.reconciliationStatus(for: snapshot) : nil
                 BalanceCard(
                     snapshot: snapshot,
                     hidden: hidden,
@@ -173,19 +164,49 @@ struct HomeTabView: View {
                             present(.trial)
                         }
                     },
-                    quickRecord: {
-                        present(.record(nil))
-                    }
+                    quickRecord: { present(.record(nil)) }
                 )
 
-                alertsSection(status)
+                if let due = status?.due {
+                    HomeRowGroup {
+                        Button { push(.imports) } label: {
+                            HomeSummaryRow(
+                                symbol: "calendar.badge.clock", tint: FolioTheme.warning,
+                                title: "\(due.names)待核对", detail: due.period.label)
+                        }
+                        .privacySensitive()
+                        .accessibilityIdentifier("home.reconciliation")
+                    }
+                }
+
+                if !hidden, ledger.acceptsShares {
+                    BookkeepingOverview(snapshot: snapshot, home: true, expenseCount: entries.count { $0.kind == .expense }) { destination in
+                        switch destination {
+                        case .inbox: push(.imports)
+                        case .history: push(.importHistory)
+                        }
+                    }
+                } else {
+                    HomeRowGroup {
+                        HomeSummaryRow(
+                            symbol: "calendar", title: "今日支出",
+                            detail: hidden ? "金额已隐藏" : "", value: hidden ? "••••" : Yuan.format(snapshot.todayExpenseFen),
+                            valueID: "home.spent", disclosure: false)
+                    }
+                    .privacySensitive()
+                }
+
                 FinancialAnalysisEntry(
-                    hidden: hidden, payer: snapshot.plan.gaps.first, paymentPlan: { switchTab(.plan, .budget) },
-                    open: { push(.analysis($0)) })
-                todayCard
+                    hidden: hidden, payer: snapshot.plan.gaps.first,
+                    paymentPlan: { switchTab(.plan, .budget) },
+                    open: { push(.analysis($0)) },
+                    openMerchant: { push(.smallSpending($0)) }
+                )
+
+                todayCard(entries: entries)
             }
-            .frame(maxWidth: 640)
-            .padding(.horizontal, 16)
+            .frame(maxWidth: FolioLayout.maxContentWidth)
+            .padding(.horizontal, widthClass == .regular ? FolioLayout.widePageInset : FolioLayout.pageInset)
             .padding(.top, 8)
             .padding(.bottom, 28)
             .frame(maxWidth: .infinity)
@@ -194,135 +215,43 @@ struct HomeTabView: View {
         .toolbar(.hidden, for: .navigationBar)
     }
 
-    private var headerSubtitle: String {
-        if snapshot.plan.window.usesPayday {
-            return "距下次发薪还有 \(snapshot.plan.window.days) 天"
-        }
-        return Date().formatted(.dateTime.month().day().weekday(.wide).locale(Locale(identifier: "zh_CN")))
-    }
-
-    @ViewBuilder
-    private func alertsSection(_ status: ReconciliationStatus?) -> some View {
-        if let due = status?.due {
-            Button {
-                push(.imports)
-            } label: {
-                HStack(spacing: 12) {
-                    FolioIconBadge(symbol: "calendar.badge.clock", color: FolioTheme.accent, size: 36)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("\(due.names)待核对").font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
-                        Text(due.period.label).font(.caption).foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Image(systemName: "chevron.right").font(.footnote).foregroundStyle(.tertiary)
-                }.padding(14).background(FolioTheme.card, in: RoundedRectangle(cornerRadius: 18))
-            }.buttonStyle(.plain).privacySensitive().accessibilityIdentifier("home.reconciliation")
-        }
-        if !hidden, ledger.acceptsShares {
-            BookkeepingOverview(snapshot: snapshot, home: true) { destination in
-                switch destination {
-                case .inbox: push(.imports)
-                case .history: push(.importHistory)
-                }
+    private func todayCard(entries: [LedgerEntry]) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HomeSectionLink(title: "今日动态", context: "全部账单") {
+                switchTab(.activity, nil)
             }
-        }
-    }
+            .accessibilityIdentifier("home.history")
 
-    private var todayCard: some View {
-        FolioCard(padding: 18) {
-            VStack(alignment: .leading, spacing: 14) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text("今日动态")
-                        .font(.headline.weight(.bold))
-                    Spacer()
-                    HStack(spacing: 4) {
-                        Text("支出")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        Text(hidden ? "••••" : Yuan.format(snapshot.todayExpenseFen))
-                            .font(.subheadline.weight(.bold))
-                            .monospacedDigit()
-                            .contentTransition(.numericText())
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.6)
-                            .accessibilityIdentifier("home.spent")
-                            .privacySensitive()
-                    }
-                    Button {
-                        switchTab(.activity, nil)
-                    } label: {
-                        Text("全部")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(FolioTheme.accent)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 5)
-                            .background(FolioTheme.accentSoft, in: Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("home.history")
-                }
-
-                if let next = nextUpcoming {
+            HomeRowGroup {
+                let next = nextUpcoming
+                if let next {
                     upcomingRow(next)
-                    if !todayActiveEntries.isEmpty {
-                        FolioDivider(inset: 0)
-                    }
+                    if !entries.isEmpty { FolioDivider() }
                 }
 
-                if todayActiveEntries.isEmpty {
-                    if nextUpcoming == nil {
-                        Button {
-                            present(.record(nil))
-                        } label: {
-                            HStack(spacing: 12) {
-                                FolioIconBadge(symbol: "plus", color: FolioTheme.accent, size: 38)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text("今天还没记账")
-                                        .font(.subheadline.weight(.semibold))
-                                        .foregroundStyle(.primary)
-                                    Text("需要手动补记时，点这里 3 秒记完")
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                }
-                                Spacer()
-                                Image(systemName: "chevron.right")
-                                    .font(.caption2.bold())
-                                    .foregroundStyle(.tertiary)
-                            }
-                            .padding(.vertical, 4)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
+                if entries.isEmpty, next == nil {
+                    Button { present(.record(nil)) } label: {
+                        HomeSummaryRow(symbol: "plus", title: "今天还没记账", detail: "手动补记一笔")
                     }
-                } else {
-                    VStack(spacing: 0) {
-                        ForEach(Array(todayActiveEntries.prefix(4).enumerated()), id: \.element.id) { index, entry in
-                            let sources = snapshot.imports.linked[entry.id] ?? []
-                            EntryRow(
-                                entry: entry,
-                                hidden: hidden,
-                                onEdit: entry.canFullEdit(sources: sources) || entry.canEditCategory
-                                    ? { present(.editEntry(entry, entry.canFullEdit(sources: sources))) }
-                                    : nil
-                            ) {
-                                present(.detail(entry))
-                            }
-                            if index < min(todayActiveEntries.count, 4) - 1 {
-                                FolioDivider()
-                            }
-                        }
-                        if todayActiveEntries.count > 4 {
-                            Button {
-                                push(.history(.day(todayDay)))
-                            } label: {
-                                Text("查看今天的全部 \(todayActiveEntries.count) 笔账单")
-                                    .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(FolioTheme.accent)
-                                    .frame(maxWidth: .infinity)
-                                    .padding(.top, 12)
-                            }
-                            .buttonStyle(.plain)
-                        }
+                }
+                ForEach(Array(entries.prefix(4).enumerated()), id: \.element.id) { index, entry in
+                    let sources = snapshot.imports.linked[entry.id] ?? []
+                    if index > 0 { FolioDivider() }
+                    EntryRow(
+                        entry: entry, hidden: hidden,
+                        onEdit: entry.canFullEdit(sources: sources) || entry.canEditCategory
+                            ? { present(.editEntry(entry, entry.canFullEdit(sources: sources))) }
+                            : nil
+                    ) {
+                        present(.detail(entry))
+                    }
+                }
+                if entries.count > 4 {
+                    Button { push(.history(.day(todayDay))) } label: {
+                        Text("查看今天的全部 \(entries.count) 笔账单")
+                            .font(FolioFont.detail.weight(.semibold))
+                            .foregroundStyle(FolioTheme.accent)
+                            .frame(maxWidth: .infinity, minHeight: FolioLayout.minHit)
                     }
                 }
             }
@@ -346,38 +275,122 @@ struct HomeTabView: View {
                 }
             }
         } label: {
-            HStack(spacing: 12) {
-                let overdue = item.day < snapshot.plan.window.today
-                FolioIconBadge(
-                    symbol: item.symbol,
-                    color: overdue ? FolioTheme.warning : FolioTheme.accent,
-                    size: 38
-                )
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(item.name)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
-                    Text(item.timing(on: snapshot.plan.window.today))
-                        .font(.caption)
-                        .foregroundStyle(overdue ? FolioTheme.warning : .secondary)
-                }
-                Spacer(minLength: 6)
-                Text(hidden ? "••••" : Yuan.format(item.amount))
-                    .font(.subheadline.weight(.bold))
-                    .monospacedDigit()
-                    .lineLimit(1).minimumScaleFactor(0.65)
-                    .foregroundStyle(.primary)
-                    .privacySensitive()
+            let overdue = item.day < snapshot.plan.window.today
+            HomeSummaryRow(
+                symbol: item.symbol, tint: overdue ? FolioTheme.danger : FolioTheme.accent,
+                title: item.name, detail: item.timing(on: snapshot.plan.window.today),
+                value: hidden ? "••••" : Yuan.format(item.amount),
+                valueColor: overdue && !hidden ? FolioTheme.danger : FolioTheme.text)
+        }
+        .accessibilityIdentifier("home.next")
+        .privacySensitive()
+    }
+}
+
+/// A single heading remains tappable independently of the rows it describes.
+struct HomeSectionLink: View {
+    let title: String
+    let context: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Text(title).font(FolioFont.section)
                 Image(systemName: "chevron.right")
-                    .font(.caption2.bold())
-                    .foregroundStyle(.tertiary)
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(FolioTheme.secondaryText)
+                    .accessibilityHidden(true)
+                Spacer(minLength: 4)
+                Text(context)
+                    .font(FolioFont.detail)
+                    .foregroundStyle(FolioTheme.secondaryText)
             }
-            .padding(12)
-            .background(
-                FolioTheme.cardSecondary, in: RoundedRectangle(cornerRadius: FolioRadius.control, style: .continuous))
+            .padding(.horizontal, 4)
+            .frame(maxWidth: .infinity, minHeight: FolioLayout.minHit, alignment: .leading)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityIdentifier("home.next")
+        .foregroundStyle(FolioTheme.text)
+        .multilineTextAlignment(.leading)
+        .accessibilityAddTraits(.isHeader)
+    }
+}
+
+struct HomeRowGroup<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        FolioCard(padding: 0) {
+            VStack(spacing: 0) { content }
+                .padding(.horizontal, FolioLayout.cardInset)
+                .padding(.vertical, 4)
+        }
+        .buttonStyle(.plain)
+        .multilineTextAlignment(.leading)
+    }
+}
+
+struct HomeSummaryRow: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
+    let symbol: String
+    var tint: Color = FolioTheme.accent
+    let title: String
+    let detail: String
+    var value: String? = nil
+    var valueColor: Color = FolioTheme.text
+    var valueID: String? = nil
+    var disclosure = true
+
+    private var labels: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(FolioFont.headline)
+            if !detail.isEmpty {
+                Text(detail)
+                    .font(FolioFont.caption)
+                    .foregroundStyle(FolioTheme.secondaryText)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    @ViewBuilder private var amount: some View {
+        if let value {
+            let text = Text(value).font(FolioFont.amount).foregroundStyle(valueColor)
+            if let valueID {
+                text.accessibilityIdentifier(valueID)
+            } else {
+                text
+            }
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: FolioLayout.rowGap) {
+            FolioIconBadge(symbol: symbol, color: tint)
+            ViewThatFits(in: .horizontal) {
+                if !typeSize.isAccessibilitySize {
+                    HStack(spacing: 8) {
+                        labels.frame(minWidth: 100, idealWidth: 120, maxWidth: .infinity, alignment: .leading)
+                        amount.fixedSize()
+                    }
+                }
+                VStack(alignment: .leading, spacing: 6) {
+                    labels
+                    amount
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if disclosure {
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(FolioTheme.secondaryText)
+                    .accessibilityHidden(true)
+            }
+        }
+        .foregroundStyle(FolioTheme.text)
+        .padding(.vertical, 10)
+        .frame(minHeight: 66)
+        .contentShape(Rectangle())
     }
 }

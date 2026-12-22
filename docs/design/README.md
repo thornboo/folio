@@ -1,6 +1,6 @@
 # folio iOS 视觉规范 · 1.0
 
-**设计定稿，供后续界面改版使用。** 默认跟随系统，深浅两种外观同等支持。样张采用虚构账本和原生字体，展示目标效果。现有 App 的显示与交互以当前 Swift 代码为准。
+**v1.0 设计定稿，基础组件和总览已接入。** 默认跟随系统，深浅两种外观同等支持。样张采用虚构账本和原生字体，展示目标效果。现有 App 的显示与交互以当前 Swift 代码为准。
 
 [12 页视觉手册](folio-iOS-Visual-Guide.pdf) · [首次欢迎动效](welcome.mp4) · [设计参数](tokens.json) · [页面约定](#页面约定) · [交付检查](#交付检查) · [业务口径](../architecture/README.md)
 
@@ -153,12 +153,13 @@
 
 ## 开发映射
 
-| 位置 | 下一次改版的对照项 |
+| 位置 | 进度与使用约定 |
 | --- | --- |
-| [FolioDesign.swift](../../folio/Features/Design/FolioDesign.swift) | 保留现有 26 / 20 / 14 圆角。将 `canvas / surface / surfaceRaised` 对应到 `canvas / card / cardSecondary`。区分交互前景、按钮填充与财务语义色，统一字体和热区 |
-| [HomeTabView.swift](../../folio/Features/Home/HomeTabView.swift) · [BalanceCard.swift](../../folio/Features/Home/BalanceCard.swift) | 先替换字标与主卡外观，核对眼睛热区、金额分位和大字重排。保持预留、隐藏、缺口、待核对与已有辅助标识符 |
-| [ContentView.swift](../../folio/Features/Home/ContentView.swift) | 保留四栏、表单入口和受保护明细的打开条件。统一流水、规划、资产及设置的共有组件 |
-| [FolioApp.swift](../../folio/App/FolioApp.swift) · [分享扩展](../../ShareExtension/ShareViewController.swift) | 分开处理首次欢迎、锁定、恢复和正常进入。扩展使用同一语义色与状态文案，独立适应紧凑高度 |
+| [FolioDesign.swift](../../folio/Features/Design/FolioDesign.swift) | UI.1 已接入。色彩角色 `surface / surfaceRaised / secondary / hairline` 在 Swift 中依次为 `card / cardSecondary / secondaryText / border`。使用 `FolioFont` 和 `FolioLayout` 定义常用字体和尺寸，白字主操作使用 `FolioPrimaryActionStyle` |
+| [HomeTabView.swift](../../folio/Features/Home/HomeTabView.swift) · [BalanceCard.swift](../../folio/Features/Home/BalanceCard.swift) | UI.2 已接入。总览使用 `FolioWordmark` 和独立的弧线主卡。金额沿用 `Yuan.format`，只在主金额调整小数字号。缺口时「查看计划」打开资金计划，仍可从计划页试算 |
+| [BookkeepingDayView.swift](../../folio/Features/Import/BookkeepingDayView.swift) · [FinancialAnalysisView.swift](../../folio/Features/Agent/FinancialAnalysisView.swift) | 日报和待办是独立入口。小额消费复用当前账本分析结果，只有同名商户重复出现时才呈现单独的商户行。隐藏金额后收起分析数据及待办摘要 |
+| [ContentView.swift](../../folio/Features/Home/ContentView.swift) | 四栏、表单和明细访问条件沿用现有逻辑。账单、规划、资产和设置的逐页改版仍待后续阶段完成 |
+| [FolioApp.swift](../../folio/App/FolioApp.swift) · [分享扩展](../../ShareExtension/ShareViewController.swift) | 首次欢迎动效和扩展外观仍为设计参考，现阶段没有额外的启动等待 |
 
 ### 交付检查
 
@@ -168,4 +169,4 @@
 - [ ] 分别走通记账与试算、储蓄两种方式、还款、分享后待核对、正式核销及撤销，确认金额和状态没有混淆。
 - [ ] 检查 iOS 18 实色回退和支持系统玻璃材质的外观。确认待办、授权和恢复操作可用，现有导航与隐私限制保持不变。
 
-以上为界面落地时的验收项。本次只发布规范、参数和样张。
+以上为全 App 的验收项，需在相应页面落地并完成验证后逐项勾选。

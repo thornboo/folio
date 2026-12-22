@@ -10,19 +10,23 @@ struct BookkeepingOverview: View {
     @State private var next: Destination?
     let snapshot: LedgerSnapshot
     let home: Bool
+    var expenseCount = 0
     let open: (Destination) -> Void
 
     var body: some View {
-        let agenda = ledger.agenda(for: snapshot)
         let report = snapshot.imports.report()
-        Button {
-            showing = true
-        } label: {
-            row(title: "记账日报", detail: summary(report), icon: "calendar", color: FolioTheme.accent)
+        Group {
+            if home {
+                dailyOverview(report)
+            } else {
+                Button { showing = true } label: {
+                    row(title: "记账日报", detail: summary(report), icon: "calendar", color: FolioTheme.accent)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("posting.todayReport")
+            }
         }
-        .buttonStyle(.plain)
         .privacySensitive()
-        .accessibilityIdentifier(home ? "home.dailyReport" : "posting.todayReport")
         .sheet(isPresented: $showing, onDismiss: followSelection) {
             AmountVisibilityGate {
                 NavigationStack {
@@ -33,17 +37,35 @@ struct BookkeepingOverview: View {
                 }
             }
         }
-        if home && agenda.hasAttention {
-            Button {
-                open(.inbox)
-            } label: {
-                row(
-                    title: agenda.count > 0 ? "\(agenda.count) 项待处理" : "检查账单来源",
-                    detail: agenda.summary, icon: "tray.full.fill", color: .orange)
+    }
+
+    private func dailyOverview(_ report: BookkeepingReport) -> some View {
+        let agenda = ledger.agenda(for: snapshot)
+        let detail = report.hasActivity ? summary(report) : (expenseCount == 0 ? "今天暂无消费" : "\(expenseCount) 笔消费")
+        return VStack(alignment: .leading, spacing: 0) {
+            HomeSectionLink(title: "记账日报", context: "今天") { showing = true }
+                .accessibilityIdentifier("home.dailyReport")
+            HomeRowGroup {
+                HomeSummaryRow(
+                    symbol: "calendar", title: "今日支出", detail: detail,
+                    value: Yuan.format(snapshot.todayExpenseFen), valueID: "home.spent"
+                )
+                .onTapGesture { showing = true }
+                .accessibilityElement(children: .contain)
+                .accessibilityAction(named: "查看记账日报") { showing = true }
+                if agenda.hasAttention {
+                    FolioDivider()
+                    Button { open(.inbox) } label: {
+                        HomeSummaryRow(
+                            symbol: "tray", tint: FolioTheme.warning,
+                            title: agenda.count > 0 ? "待核对" : "检查账单来源",
+                            detail: agenda.summary, value: agenda.count > 0 ? "\(agenda.count) 项" : nil,
+                            valueColor: FolioTheme.warning)
+                    }
+                    .accessibilityLabel(agenda.count > 0 ? "\(agenda.count) 项待处理，\(agenda.summary)" : "检查账单来源，\(agenda.summary)")
+                    .accessibilityIdentifier("home.pending")
+                }
             }
-            .buttonStyle(.plain)
-            .privacySensitive()
-            .accessibilityIdentifier("home.pending")
         }
     }
 
