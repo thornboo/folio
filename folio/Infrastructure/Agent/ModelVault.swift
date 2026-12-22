@@ -132,7 +132,7 @@ actor ModelVault {
     }
 
     /// Probe and example requests require no ledger grant, so neither may carry
-    /// real review, analysis or question data. Check this before metering or sending.
+    /// real ledger data. Check this before metering or sending.
     static func permits(
         _ prompt: ModelPrompt, for purpose: ModelPreview.Purpose, profileID: UUID, permission: ModelPermission?
     ) -> Bool {
@@ -141,7 +141,8 @@ actor ModelVault {
             return prompt.goal == nil
         case .example:
             return prompt.isExample
-        case .ledger(_, let binding, _), .analysis(_, let binding, _), .question(_, let binding):
+        case .ledger(_, let binding, _), .analysis(_, let binding, _), .question(_, let binding),
+            .balance(_, let binding):
             guard let permission, permission.binding == binding, permission.profileID == profileID,
                 permission.fields.valid
             else { return false }
@@ -150,6 +151,9 @@ actor ModelVault {
             }
             if case .analysis = purpose {
                 return permission.allowsFinancialTopics == true && prompt.canRankSignals
+            }
+            if case .balance = purpose {
+                return permission.allowsBalanceTopics == true && prompt.canRankBalances
             }
             return !prompt.isExample && (prompt.goal == .reconcile || prompt.goal == .spending)
                 && prompt.fields.valid && prompt.fields.isSubset(of: permission.fields)

@@ -38,6 +38,8 @@ struct ModelPermission: Codable, Equatable, Sendable {
     var allowsQuestionTopics: Bool? = nil
     /// Never infer this from a prior grant. Each selected batch also requires its own confirmation.
     var allowsReceiptImages: Bool? = nil
+    /// Prior review and reminder grants do not cover balance discrepancies.
+    var allowsBalanceTopics: Bool? = nil
 }
 
 struct ModelPreferences: Sendable {

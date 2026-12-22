@@ -36,8 +36,26 @@ enum BackupValidation {
             if version >= 6 { try checkSavings(db) }
             if version >= 7 { try checkAgentReceipts(db, version: version) }
             if version >= 8 { try checkAgentRules(db) }
+            if version >= 11 { try checkReconciliation(db) }
             return version
         }
+    }
+
+    private static func checkReconciliation(_ db: Database) throws {
+        let invalid = try Row.fetchOne(
+            db,
+            sql: """
+                SELECT 1 FROM v_balance_audit WHERE valid IS NOT 1
+                UNION ALL
+                SELECT 1 FROM balance_adjustments m LEFT JOIN v_balance_audit v ON m.id=v.adjustment_id
+                WHERE v.check_id IS NULL
+                UNION ALL
+                SELECT 1 FROM transactions t JOIN operations o ON o.id=t.operation_id
+                WHERE t.kind='adjustment' AND o.action='reconcile'
+                  AND NOT EXISTS (SELECT 1 FROM balance_adjustments m WHERE m.id=t.id)
+                LIMIT 1
+                """)
+        guard invalid == nil else { throw BackupError.invalid }
     }
 
     private static func checkSchema(_ db: Database, version: Int) throws {

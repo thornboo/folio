@@ -120,11 +120,12 @@ struct CreditAccount: Identifiable, Sendable, AccountOpening {
 /// bill or payment. Reconstruct only those cutoffs affected by later activity.
 struct CreditHistory: Sendable {
     struct Movement: Sendable {
-        let purchase: String
+        /// A balance decrease applies to the account, not to a named purchase.
+        let purchase: String?
         let day: String
         let seconds: Int64
         let amount: Int64
-        let isRefund: Bool
+        let isPayment: Bool
     }
     struct Position: Sendable {
         let item: CreditItem
@@ -136,15 +137,22 @@ struct CreditHistory: Sendable {
 
     /// At closing exclude later returns and payments. For a backdated payment
     /// keep every existing payment allocated, so the same principal cannot be
-    /// paid twice. Only returns after the payment time can increase the cap.
+    /// paid twice. Later refunds and balance credits can increase the cap.
     func items(on day: String, through seconds: Int64?, statement: String?) throws -> [CreditItem]? {
         var later = [String: Int64]()
-        for event in movements where seconds == nil || event.isRefund {
-            guard event.day > day || (event.day == day && event.seconds > (seconds ?? .max)) else { continue }
-            later[event.purchase] = try sumFen(later[event.purchase] ?? 0, event.amount)
-        }
-        guard !later.isEmpty else { return nil }
         var surplus: Int64 = 0
+        var excludedCredit = false
+        for event in movements where seconds == nil || !event.isPayment {
+            let after = event.day > day || (event.day == day && event.seconds > (seconds ?? .max))
+            if let purchase = event.purchase {
+                if after { later[purchase] = try sumFen(later[purchase] ?? 0, event.amount) }
+            } else if after {
+                excludedCredit = true
+            } else {
+                surplus = try sumFen(surplus, event.amount)
+            }
+        }
+        guard excludedCredit || !later.isEmpty else { return nil }
         var eligible: [(Position, Int64)] = []
         for position in positions where position.item.businessDay <= day {
             let (net, overflow) = position.net.addingReportingOverflow(later[position.item.id] ?? 0)

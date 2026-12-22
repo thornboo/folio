@@ -83,6 +83,12 @@ extension LedgerCommand {
             try batch?.charge(db, accountID: accountID, amount: amount) ?? CreditQueries.account(accountID, in: db)
         if let available = card.purchaseCapacityFen, amount > available { throw CreditError.overLimit }
         guard !card.outstandingFen.addingReportingOverflow(amount).overflow else { throw LedgerError.invalidAmount }
+        try schedulePrincipal(db, card: card, amount: amount)
+    }
+
+    /// Actual debt may already exceed the configured limit. A calibration uses
+    /// the ordinary due dates but is not a request to authorize new spending.
+    func schedulePrincipal(_ db: Database, card: CreditAccount, amount: Int64) throws {
         guard
             let close = CreditCycle.closingDay(
                 for: day, statementDay: card.statementDay, after: card.statements.first?.closesOn),
@@ -92,7 +98,7 @@ extension LedgerCommand {
             sql: """
                 INSERT INTO debt_plans(id,account_id,name,origin_id,pay_from_id,reserve_mode)
                 VALUES (?,?,?,?,?,'current_period')
-                """, arguments: [id, accountID, card.name, id, card.payFromID])
+                """, arguments: [id, card.id, card.name, id, card.payFromID])
         try db.execute(
             sql: """
                 INSERT INTO installments(id,plan_id,sequence,due_on,principal_minor) VALUES (?,?,1,?,?)

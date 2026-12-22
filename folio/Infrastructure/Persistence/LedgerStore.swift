@@ -21,7 +21,7 @@ struct LedgerStore: Sendable {
 
     static let migrations = [
         "001_initial", "002_planning", "003_imports", "004_order_revisions", "005_wishlist", "006_savings",
-        "007_agent_receipts", "008_agent_rules", "009_opening_time", "010_credit_refunds",
+        "007_agent_receipts", "008_agent_rules", "009_opening_time", "010_credit_refunds", "011_balance_checks",
     ]
 
     static func migrator() throws -> DatabaseMigrator {
@@ -75,6 +75,15 @@ struct LedgerStore: Sendable {
                     "event_active_link", "link_source", "unlink_source", "protect_source", "retain_source_link",
                     "retain_evidence",
                 ]
+                if version >= 11 {
+                    required.formUnion([
+                        "balance_checks", "balance_adjustments", "balance_by_account", "v_credit_offsets",
+                        "balance_check_guard", "balance_adjustment_guard", "balance_post_guard",
+                        "balance_check_no_update", "balance_check_no_delete", "balance_link_no_update",
+                        "balance_link_no_delete", "balance_reversal_guard", "v_balance_audit",
+                    ])
+                    _ = try db.makeStatement(sql: "SELECT check_id FROM v_balance_audit")
+                }
                 if version >= 10 {
                     required.formUnion(["credit_refund_guard", "v_credit_returns", "v_payable_installments"])
                     _ = try db.makeStatement(sql: "SELECT issued_minor FROM installments")

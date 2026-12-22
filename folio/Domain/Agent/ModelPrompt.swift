@@ -1,11 +1,17 @@
 import Foundation
 
 enum ModelGoal: String, CaseIterable, Encodable, Sendable {
-    case reconcile, spending, analysis, question
+    case reconcile, spending, analysis, question, balance
 }
 
 enum ModelTopic: String, Encodable, Sendable {
-    case refund, duplicate, review, incoming, small, repeated, financial, question
+    case refund, duplicate, review, incoming, small, repeated, financial, question, balance
+}
+
+/// Identical hints share a rank. The suggestion IDs and their evidence stay in the view.
+struct BalanceSignal: Hashable, Sendable {
+    let kind: BalanceSuggestion.Kind
+    let count: Int
 }
 
 extension AgentFinding.Kind {
@@ -40,6 +46,7 @@ struct ModelPrompt: Sendable {
         let band: SpendingBand?
         let signal: FinancialSignal?
         let intent: QuestionIntent?
+        let balance: BalanceSignal?
 
         fileprivate init(_ topic: ModelTopic, count: Int, window: Bool, band: SpendingBand?) {
             id = String(UUID().uuidString.prefix(8))
@@ -49,6 +56,7 @@ struct ModelPrompt: Sendable {
             self.band = band
             signal = nil
             intent = nil
+            balance = nil
         }
 
         fileprivate init(signal: FinancialSignal) {
@@ -60,6 +68,7 @@ struct ModelPrompt: Sendable {
             band = nil
             self.signal = signal
             intent = nil
+            balance = nil
         }
 
         fileprivate init(intent: QuestionIntent) {
@@ -71,6 +80,18 @@ struct ModelPrompt: Sendable {
             band = nil
             signal = nil
             self.intent = intent
+            balance = nil
+        }
+
+        fileprivate init(balance: BalanceSignal) {
+            id = UUID().uuidString.replacingOccurrences(of: "-", with: "")
+            topic = .balance
+            count = balance.count
+            window = nil
+            band = nil
+            signal = nil
+            intent = nil
+            self.balance = balance
         }
 
         private enum CodingKeys: String, CodingKey { case id, topic, count, window, band, signal, intent }
@@ -84,6 +105,11 @@ struct ModelPrompt: Sendable {
             }
             if let signal {
                 try row.encode(signal, forKey: .signal)
+                return
+            }
+            if let balance {
+                try row.encode(balance.kind.rawValue, forKey: .signal)
+                try row.encode(balance.count, forKey: .count)
                 return
             }
             try row.encode(topic, forKey: .topic)
@@ -114,6 +140,11 @@ struct ModelPrompt: Sendable {
     var canClassifyQuestion: Bool {
         goal == .question && fields.isEmpty && choices.allSatisfy { $0.topic == .question && $0.intent != nil }
             && choices.compactMap(\.intent) == QuestionIntent.allCases
+    }
+
+    var canRankBalances: Bool {
+        goal == .balance && fields == .counts && choices.count >= 2
+            && choices.allSatisfy { $0.topic == .balance && $0.balance != nil }
     }
 
     /// No data from an account or an actual review is needed to verify credentials.
@@ -158,6 +189,27 @@ struct ModelPrompt: Sendable {
             query: ModelQuery(
                 instruction: instruction, payload: String(decoding: payload, as: UTF8.self), maxOutputTokens: 1024),
             choices: choices, goal: .analysis, fields: [])
+    }
+
+    init(balance signals: Set<BalanceSignal>) throws {
+        guard signals.count >= 2, signals.allSatisfy({ (1...10_000).contains($0.count) }) else {
+            throw RemoteModelError.privacy
+        }
+        let choices = signals.sorted { ($0.kind.rawValue, $0.count) < ($1.kind.rawValue, $1.count) }
+            .map { Choice(balance: $0) }
+        guard Set(choices.map(\.id)).count == choices.count else { throw RemoteModelError.privacy }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        let payload = try encoder.encode(["choices": choices])
+        let instruction = """
+            Rank 1 to 3 distinct leads for checking a balance discrepancy. Count is the number of entries \
+            in a lead. Prioritize direct evidence before combinations. Choose only offered ids in priority \
+            order. Return ONLY {"picks":["ID_FROM_CHOICES"]}. No prose, tools or other fields.
+            """
+        self.init(
+            query: ModelQuery(
+                instruction: instruction, payload: String(decoding: payload, as: UTF8.self), maxOutputTokens: 1024),
+            choices: choices, goal: .balance, fields: .counts)
     }
 
     /// The same public taxonomy is offered even when a ledger has no matching records.

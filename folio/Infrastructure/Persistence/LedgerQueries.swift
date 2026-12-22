@@ -23,7 +23,8 @@ extension LedgerStore {
             wishes: try WishQueries.all(db),
             savings: savings,
             plan: try PlanningQueries.plan(db, today: today, cash: cash, accounts: accounts, entries: entries),
-            expenseCategories: try ManualJournal.expenseCategories(db))
+            expenseCategories: try ManualJournal.expenseCategories(db),
+            balanceChecks: try BalanceQueries.checks(db))
     }
 
     /// The payment form and the write transaction must agree on funds held by this account.

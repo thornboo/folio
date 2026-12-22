@@ -19,12 +19,14 @@ enum CreditQueries {
         for event in try Row.fetchAll(
             db,
             sql: """
-                SELECT *,1 AS is_refund FROM v_credit_returns
+                SELECT *,0 AS is_payment FROM v_credit_returns
                 UNION ALL
-                SELECT p.installment_id,p.account_id,p.amount_minor,p.business_day,p.occurred_at,0
+                SELECT NULL,account_id,amount_minor,business_day,occurred_at,0 FROM v_credit_offsets
+                UNION ALL
+                SELECT p.installment_id,p.account_id,p.amount_minor,p.business_day,p.occurred_at,1
                 FROM v_posted_lines p
                 WHERE p.transaction_kind='repayment' AND p.component='principal'
-                  AND p.account_id IN (SELECT account_id FROM v_credit_returns)
+                  AND p.account_id IN (SELECT account_id FROM v_credit_returns UNION SELECT account_id FROM v_credit_offsets)
                   AND NOT EXISTS (SELECT 1 FROM transactions r
                       WHERE r.related_id=p.transaction_id AND r.kind='reversal' AND r.status='posted')
                 """)
@@ -32,7 +34,7 @@ enum CreditQueries {
             histories[event["account_id"], default: CreditHistory()].movements.append(
                 .init(
                     purchase: event["purchase_id"], day: event["business_day"], seconds: event["occurred_at"],
-                    amount: event["amount_minor"], isRefund: event["is_refund"]))
+                    amount: event["amount_minor"], isPayment: event["is_payment"]))
         }
         let rows = try Row.fetchAll(
             db,
@@ -40,7 +42,7 @@ enum CreditQueries {
                 SELECT i.id, i.statement_id, d.account_id, t.business_day, t.memo, t.kind,
                        i.principal_minor AS amount, i.issued_minor, b.principal_minor AS remaining,
                        i.principal_minor - b.before_refunds_minor AS paid,
-                       b.before_refunds_minor - b.net_minor AS refunded, b.net_minor,
+                       b.refunded_minor AS refunded, b.net_minor,
                        b.interest_minor, b.fee_minor, t.id AS origin_id
                 FROM installments i
                 JOIN debt_plans d ON d.id = i.plan_id
@@ -60,15 +62,15 @@ enum CreditQueries {
             let refunded: Int64 = row["refunded"]
             let statementID: String? = row["statement_id"]
             let issued: Int64? = row["issued_minor"]
-            // This workflow handles ordinary purchases and opening principal, not installment loans.
-            guard let origin: String = row["origin_id"], origin == id, kind == "expense" || kind == "opening",
+            guard let origin: String = row["origin_id"], origin == id,
+                kind == "expense" || kind == "opening" || kind == "adjustment",
                 amount > 0, (0...amount).contains(remaining), (0...amount).contains(refunded),
                 (0...(amount - remaining)).contains(paid),
                 row["interest_minor"] as Int64 == 0, row["fee_minor"] as Int64 == 0
             else { throw LedgerError.inconsistentData }
             let billable = statementID == nil ? remaining : issued ?? amount
             let item = CreditItem(
-                id: id, businessDay: row["business_day"], memo: row["memo"],
+                id: id, businessDay: row["business_day"], memo: kind == "adjustment" ? "欠款校准" : row["memo"],
                 isOpening: kind == "opening", amountFen: billable, remainingFen: remaining,
                 paidFen: paid, refundedFen: refunded)
             histories[row["account_id"]]?.positions.append(

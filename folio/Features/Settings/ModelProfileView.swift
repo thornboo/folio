@@ -76,6 +76,15 @@ struct ModelProfileView: View {
                     )
                     .disabled(hidden)
                     .accessibilityIdentifier("models.question.enable")
+                    Toggle(
+                        "允许分享余额核对线索",
+                        isOn: Binding(
+                            get: { permission.allowsBalanceTopics == true },
+                            set: { grant(permission.fields, balance: $0) }
+                        )
+                    )
+                    .disabled(hidden)
+                    .accessibilityIdentifier("models.balance.enable")
                 }
                 if let error { Text(error).font(.footnote).foregroundStyle(FolioTheme.danger) }
             } header: {
@@ -87,7 +96,7 @@ struct ModelProfileView: View {
                     VStack(alignment: .leading, spacing: 5) {
                         Text("同一时间仅启用一个服务。账本摘要不含商户、备注、账户和精确金额。")
                         if permission != nil {
-                            Text("财务提醒可能透露资金缺口，问句关键词可能透露关注点。两项都要在发送前逐次确认。")
+                            Text("财务提醒可能透露资金缺口，问句关键词可能透露关注点。余额核对只分享线索类型、笔数和随机编号。每次发送都需确认。")
                         }
                     }
                     .fixedSize(horizontal: false, vertical: true)
@@ -141,7 +150,9 @@ struct ModelProfileView: View {
         .accessibilityHidden(phase != .active)
     }
 
-    private func grant(_ fields: ModelFields, financial: Bool? = nil, question: Bool? = nil, images: Bool? = nil) {
+    private func grant(
+        _ fields: ModelFields, financial: Bool? = nil, question: Bool? = nil, images: Bool? = nil, balance: Bool? = nil
+    ) {
         guard case .ready(let snapshot) = ledger.state,
             let scope = try? ledger.reviewWorkspace(for: snapshot.revision)
         else {
@@ -154,7 +165,8 @@ struct ModelProfileView: View {
                     profileID: profile.id, binding: scope.binding, fields: fields,
                     allowsFinancialTopics: financial ?? permission?.allowsFinancialTopics,
                     allowsQuestionTopics: question ?? permission?.allowsQuestionTopics,
-                    allowsReceiptImages: images ?? permission?.allowsReceiptImages)))
+                    allowsReceiptImages: images ?? permission?.allowsReceiptImages,
+                    allowsBalanceTopics: balance ?? permission?.allowsBalanceTopics)))
     }
 
     private func change(_ edit: ModelVault.Edit) {

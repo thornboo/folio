@@ -271,13 +271,7 @@ extension LedgerStore {
         }
         // Correct the original business day even if the user crossed a time zone.
         // The actual undo time remains in occurred_at and the operation history.
-        try command.beginJournal(db, kind: "reversal", related: original.id, businessDay: original.businessDay)
-        try db.execute(
-            sql: """
-                INSERT INTO postings(id,transaction_id,account_id,amount_minor,installment_id,component,reverses_id)
-                SELECT ? || ':' || id, ?, account_id, -amount_minor, installment_id, component, id
-                FROM postings WHERE transaction_id = ?
-                """, arguments: [command.id, command.id, original.id])
+        try command.reverseLines(db, transactionID: original.id, businessDay: original.businessDay)
         var affectedDay = original.businessDay
         if original.kind == .refund, let expense = original.originalExpenseID {
             guard
@@ -391,6 +385,16 @@ struct LedgerCommand: Sendable {
                 INSERT INTO transactions(id,operation_id,kind,business_day,occurred_at,channel,memo,related_id)
                 VALUES (?,?,?,?,?,?,?,?)
                 """, arguments: [id, id, kind, businessDay ?? day, seconds, channel, memo, related])
+    }
+
+    func reverseLines(_ db: Database, transactionID: String, businessDay: String) throws {
+        try beginJournal(db, kind: "reversal", related: transactionID, businessDay: businessDay)
+        try db.execute(
+            sql: """
+                INSERT INTO postings(id,transaction_id,account_id,amount_minor,installment_id,component,reverses_id)
+                SELECT ? || ':' || id, ?, account_id, -amount_minor, installment_id, component, id
+                FROM postings WHERE transaction_id = ?
+                """, arguments: [id, id, transactionID])
     }
 
     @discardableResult

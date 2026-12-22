@@ -150,6 +150,7 @@ struct LedgerSnapshot: Sendable {
     let savings: SavingsBook
     let plan: CashPlan
     var expenseCategories: [LedgerCategory] = []
+    var balanceChecks: [BalanceCheck] = []
 
     var isEmpty: Bool { accounts.isEmpty && creditAccounts.isEmpty }
 

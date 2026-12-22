@@ -9,6 +9,7 @@ struct ModelPreview: Identifiable, Sendable {
         case ledger(revision: UUID, binding: UUID, report: UUID)
         case analysis(revision: UUID, binding: UUID, analysis: UUID)
         case question(key: FinancialAnalysis.Key, binding: UUID)
+        case balance(revision: UUID, binding: UUID)
     }
 
     let id = UUID()
@@ -117,6 +118,7 @@ final class ModelSession {
     private var reportID: UUID?
     private var analysisID: UUID?
     private var question: (key: FinancialAnalysis.Key, binding: UUID, expires: ContinuousClock.Instant)?
+    private var balance: (revision: UUID, binding: UUID, expires: ContinuousClock.Instant)?
     private var receiptScope: (revision: UUID, binding: UUID)?
     @ObservationIgnored private var receiptPreview: ReceiptPreview?
     private var focuses: [String: AgentFocus] = [:]
@@ -135,6 +137,7 @@ final class ModelSession {
         reportID = nil
         analysisID = nil
         question = nil
+        balance = nil
         receiptScope = nil
         receiptPreview = nil
         focuses.removeAll()
@@ -158,6 +161,13 @@ final class ModelSession {
         if let question {
             return question.key == ledger.analysisKey && question.binding == ledger.modelBinding
                 && settings?.permission?.allowsQuestionTopics == true && .now < question.expires
+        }
+        if let balance {
+            guard case .ready(let current) = ledger.state, !ledger.saving,
+                !ledger.preferences.bool(forKey: "maskAmounts")
+            else { return false }
+            return balance.revision == current.revision && balance.binding == ledger.modelBinding
+                && settings?.permission?.allowsBalanceTopics == true && .now < balance.expires
         }
         if let analysisID { return ledger.currentAnalysis?.id == analysisID }
         guard let reportID else { return true }
@@ -280,6 +290,21 @@ final class ModelSession {
         question = (key, scope.binding, item.expires)
     }
 
+    func prepareBalance(in ledger: LedgerSession, revision: UUID, signals: Set<BalanceSignal>) throws {
+        guard !busy else { throw RemoteModelError.busy }
+        clear()
+        guard let settings else { throw RemoteModelError.changed }
+        let scope = try ledger.reviewWorkspace(for: revision)
+        guard let profile = settings.active(in: scope.binding), settings.permission?.allowsBalanceTopics == true
+        else { throw RemoteModelError.privacy }
+        let item = try ModelPreview(
+            profile: profile, version: settings.version, purpose: .balance(revision: revision, binding: scope.binding),
+            prompt: ModelPrompt(balance: signals))
+        preview = item
+        owner = item.id
+        balance = (revision, scope.binding, item.expires)
+    }
+
     func prepareReceipts(in ledger: LedgerSession, images: [ReceiptImage]) throws -> ReceiptPreview {
         guard !busy else { throw RemoteModelError.busy }
         clear()
@@ -335,6 +360,11 @@ final class ModelSession {
             guard question?.key == key, question?.binding == binding, owns(item.id, in: ledger)
             else { throw RemoteModelError.changed }
             _ = try ledger.verifyActionScope(revision: key.revision, binding: binding)
+        case .balance(let revision, let binding):
+            guard item.prompt.canRankBalances else { throw RemoteModelError.privacy }
+            guard balance?.revision == revision, balance?.binding == binding, owns(item.id, in: ledger)
+            else { throw RemoteModelError.changed }
+            _ = try ledger.verifyActionScope(revision: revision, binding: binding)
         }
     }
 

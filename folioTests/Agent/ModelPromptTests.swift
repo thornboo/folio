@@ -143,6 +143,53 @@ struct ModelPromptTests {
         #expect(throws: RemoteModelError.invalidReply) { try ModelPrompt.probe.selected(by: reply) }
     }
 
+    @Test func balanceRankingRequiresSeparateConsentAndOnlyAcceptsFreshAliases() throws {
+        let signals: Set<BalanceSignal> = [
+            .init(kind: .missing, count: 1), .init(kind: .duplicate, count: 2),
+            .init(kind: .amountMismatch, count: 2), .init(kind: .combination, count: 3),
+        ]
+        let item = try ModelPrompt(balance: signals)
+        let data = Data(item.query.payload.utf8)
+        let payload = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let rows = try #require(payload["choices"] as? [[String: Any]])
+        let ids = item.choices.map(\.id)
+        #expect(Set(payload.keys) == ["choices"])
+        #expect(rows.allSatisfy { Set($0.keys) == ["id", "signal", "count"] })
+        #expect(rows.compactMap { $0["id"] as? String } == ids)
+        let labels = rows.compactMap { $0["signal"] as? String }
+        #expect(labels == ["amountMismatch", "combination", "duplicate", "missing"])
+        #expect(rows.compactMap { $0["count"] as? Int } == [2, 3, 2, 1])
+        #expect(throws: RemoteModelError.privacy) { try ModelPrompt(balance: [.init(kind: .missing, count: 1)]) }
+
+        let profile = UUID()
+        let binding = UUID()
+        let old = """
+            {"profileID":"\(profile)","binding":"\(binding)","fields":15,"allowsFinancialTopics":true}
+            """
+        var permission = try JSONDecoder().decode(ModelPermission.self, from: Data(old.utf8))
+        let use = ModelPreview.Purpose.balance(revision: UUID(), binding: binding)
+        func allows(_ prompt: ModelPrompt, _ purpose: ModelPreview.Purpose) -> Bool {
+            ModelVault.permits(prompt, for: purpose, profileID: profile, permission: permission)
+        }
+        #expect(!allows(item, use))
+        permission.allowsBalanceTopics = true
+        #expect(allows(item, use))
+        #expect(!allows(item, .balance(revision: UUID(), binding: UUID())))
+        #expect(!allows(item, .ledger(revision: UUID(), binding: binding, report: UUID())))
+        #expect(!allows(item, .analysis(revision: UUID(), binding: binding, analysis: UUID())))
+        #expect(!allows(try prompt(.counts), use))
+        let reply = #"{"picks":["\#(ids[3])","\#(ids[0])","\#(ids[2])"]}"#
+        #expect(try item.selected(by: reply).compactMap(\.balance?.kind) == [.missing, .amountMismatch, .duplicate])
+        let other = try ModelPrompt(balance: signals)
+        #expect(throws: RemoteModelError.invalidReply) { try other.selected(by: reply) }
+        for invalid in [
+            #"{"picks":["missing"]}"#, #"{"picks":["\#(ids[0])","\#(ids[0])"]}"#,
+            #"{"picks":["\#(ids[0])"],"tool":"adjust"}"#,
+        ] {
+            #expect(throws: RemoteModelError.invalidReply) { try item.selected(by: invalid) }
+        }
+    }
+
     @Test func onlyClosedKeywordsAndTheCompleteReadOnlyTaxonomyAreEncoded() throws {
         let sketch = try #require(QuestionSketch("2026年1月张三的工资卡尾号 7654 在云朵咖啡消费超过 123.45 元几笔？"))
         let first = try ModelPrompt(sketch: sketch)

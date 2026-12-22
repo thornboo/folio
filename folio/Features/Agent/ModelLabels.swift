@@ -40,6 +40,7 @@ extension ModelTopic {
         case .repeated: "留意高频消费"
         case .financial: "财务提醒"
         case .question: "财务问答"
+        case .balance: "余额核对"
         }
     }
 
@@ -53,6 +54,7 @@ extension ModelTopic {
         case .repeated: "这一组消费多次出现，可以对照账单检查是否符合预期。"
         case .financial: "回到财务分析查看完整测算。"
         case .question: "回到问答页查看本机计算结果。"
+        case .balance: "回到余额核对查看本机依据。"
         }
     }
 }
