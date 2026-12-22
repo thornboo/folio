@@ -66,6 +66,7 @@ folio/
 │   │   │   ├── ModelEndpoint.swift
 │   │   │   ├── ModelPreferences.swift
 │   │   │   ├── ModelPrompt.swift
+│   │   │   ├── OutlookQuestion.swift
 │   │   │   ├── QuestionLedger.swift
 │   │   │   ├── QuestionParser.swift
 │   │   │   ├── QuestionPeriod.swift
@@ -89,7 +90,10 @@ folio/
 │   │   │   └── Yuan.swift
 │   │   ├── Planning/
 │   │   │   ├── CashForecast.swift
+│   │   │   ├── CashOutlook.swift
 │   │   │   ├── CashPlan.swift
+│   │   │   ├── IncomePlan.swift
+│   │   │   ├── OutlookGuidance.swift
 │   │   │   ├── PlanningModels.swift
 │   │   │   ├── PlanningWindow.swift
 │   │   │   └── SpendingPlan.swift
@@ -140,6 +144,8 @@ folio/
 │   │       ├── ImportQueries.swift
 │   │       ├── ImportResolution.swift
 │   │       ├── ImportUndo.swift
+│   │       ├── IncomeCommands.swift
+│   │       ├── IncomeSchedule.swift
 │   │       ├── LedgerStore.swift
 │   │       ├── LedgerCommands.swift
 │   │       ├── LedgerQueries.swift
@@ -216,6 +222,8 @@ folio/
 │   │   ├── Planning/
 │   │   │   ├── BillEditor.swift
 │   │   │   ├── CashForecastView.swift
+│   │   │   ├── CashOutlookView.swift
+│   │   │   ├── IncomePlansView.swift
 │   │   │   ├── PlanTabView.swift
 │   │   │   ├── PlanView.swift
 │   │   │   ├── PlanningEditor.swift
@@ -264,6 +272,7 @@ folio/
 │   │   ├── ModelSessionTests.swift
 │   │   ├── ModelTransportTests.swift
 │   │   ├── ModelVaultTests.swift
+│   │   ├── OutlookQuestionTests.swift
 │   │   ├── QuestionLedgerTests.swift
 │   │   ├── QuestionParserTests.swift
 │   │   ├── QuestionPeriodTests.swift
@@ -294,6 +303,7 @@ folio/
 │   │   └── XLSXReaderTests.swift
 │   ├── Planning/
 │   │   ├── CashForecastTests.swift
+│   │   ├── CashOutlookTests.swift
 │   │   ├── CashPlanTests.swift
 │   │   ├── PlanningWindowTests.swift
 │   │   └── SpendingPlanTests.swift
@@ -394,6 +404,13 @@ folio/
 4. 实际交租后点「总览」最近待付或「资金计划」内的房租明细登记。现金减至 ¥5,000，今日支出增加 ¥5,000，可支配仍是 ¥2,000。也可从「总览 → 记一笔」录入支出，核对后勾选同额待付。候选项不会自动选中。若已经记过房租，直接关联已有支出即可。记错时在账单详情撤销，或仅解除关联。
 5. 单次发薪日、应急金、基本生活费、后续信用预留和跳过当期待付的计算规则见[周期和固定支出](database.md#周期和固定支出)。试算只用当前快照。新增或修改计划不会发起支付。
 
+## 收入和现金流预测
+
+1. 打开「规划 → 资金计划 → 收入计划」，新增月薪，填预计金额和首次到账日。兼职和奖金可标为浮动。计划与发薪日设置独立，保存后首页余额、可支配和储蓄额度保持原值。
+2. 通过「添加待付」登记房租等固定支出。收入和待付都支持单次、每周、每月、每季度和每年。需要改周期时，从要变更的那期起停止重复，再添加新计划。
+3. 打开[现金流预测](../../folio/Features/Planning/CashOutlookView.swift)，切换 30、60、90 天。展开收付日核对账单和还款，切换浮动收入或查看收入推迟的结果。详见[缺口和压力算法](agent-finance.md#未来现金流和还款压力)。
+4. 工资到账后，优先在「核对收入」关联已有流水。未记过时选「登记新收入」，按实际金额、账户和时间确认。打开这笔收入详情可以解除关联。撤销真实收入会同时恢复未停止的期次。
+
 ## 储蓄、心愿与备份
 
 在「规划 → 储蓄」建目标，选择原卡预留或关联已有转账。也可从转账详情进入。已预留的钱换卡只改变存放账户，只有新增部分会减少可支配金额。详见[储蓄核对步骤](savings.md)。
@@ -461,7 +478,7 @@ folio/
 
 ## 在工程根目录验证
 
-执行以下命令检查空库。预期版本为 `13`，完整性检查为 `ok`，外键检查不返回行。
+执行以下命令检查空库。预期版本为 `14`，完整性检查为 `ok`，外键检查不返回行。
 
 ```sh
 (
@@ -499,6 +516,7 @@ xcodebuild -project folio.xcodeproj -scheme folio -destination 'platform=iOS Sim
 | 重复、冲突、跨来源关联、异常确认和失败回滚 | [预览](../../folioTests/Import/ImportPlannerTests.swift) · [核对](../../folioTests/Import/ReconciliationTests.swift) · [回归](../../folioTests/Import/ImportRegressionTests.swift) |
 | 小额消费、历史补录、上限与导入界面 | [小额统计](../../folioTests/SmallSpendingTests.swift) · [导入交互](../../folioUITests/ImportUITests.swift) |
 | 固定与滚动周期、可支配金额、信用试算与缺口 | [周期](../../folioTests/Planning/PlanningWindowTests.swift) · [试算](../../folioTests/Planning/CashPlanTests.swift) |
+| 预计收入、跨期还款与现金缺口 | [收支和预留](../../folioTests/Planning/CashOutlookTests.swift) · [本机问答](../../folioTests/Agent/OutlookQuestionTests.swift) · [跨日核对](../../folioTests/Import/ImportPlannerTests.swift) |
 | 付款前后金额、重复待付、关联与撤销、重试和预留 | [PlanningFlowTests.swift](../../folioTests/Persistence/PlanningFlowTests.swift) |
 | 初次建库、旧版迁移、再次打开、拒绝不兼容或损坏的账本 | [LedgerMigrationTests.swift](../../folioTests/Persistence/LedgerMigrationTests.swift) |
 | 输入金额、精度和边界 | [AmountTests.swift](../../folioTests/Persistence/AmountTests.swift) |
