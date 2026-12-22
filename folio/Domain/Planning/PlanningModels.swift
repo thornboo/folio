@@ -53,7 +53,7 @@ struct PlanningSettings: Equatable, Sendable {
     }
 }
 
-struct PlannedBill: Identifiable, Equatable, Sendable {
+struct PlannedBill: Identifiable, Equatable, Codable, Sendable {
     let id: String
     let name: String
     let amountFen: Int64

@@ -21,7 +21,15 @@ struct AgentWorkspace: Sendable, Equatable {
     /// or create a workspace after restoration invalidated the old binding.
     @MainActor
     static func existing(beside ledger: URL) throws -> AgentWorkspace? {
-        let root = directory(for: ledger)
+        try existing(in: directory(for: ledger))
+    }
+
+    @MainActor
+    func isCurrent() throws -> Bool {
+        try Self.existing(in: database.deletingLastPathComponent())?.binding == binding
+    }
+
+    private static func existing(in root: URL) throws -> AgentWorkspace? {
         do {
             let data = try Data(contentsOf: root.appending(path: "Binding"))
             let marker = try JSONDecoder().decode(Marker.self, from: data)
@@ -43,6 +51,7 @@ struct AgentWorkspace: Sendable, Equatable {
         if let saved = try Self.existing(beside: ledger) { return saved }
         // Also covers an interrupted restore after retiring the previous marker.
         PaymentNoticeJournal.discard(in: root)
+        ManualEntryDraft.discard(in: root)
         let id = UUID()
         let baseline = Set(existing.map(\.id))
         try JSONEncoder().encode(Marker(id: id, historical: baseline))
@@ -63,6 +72,7 @@ struct AgentWorkspace: Sendable, Equatable {
         } catch CocoaError.fileNoSuchFile, CocoaError.fileReadNoSuchFile {}
         // Recovery can run before there is a usable in-memory workspace.
         PaymentNoticeJournal.discard(in: root)
+        ManualEntryDraft.discard(in: root)
         if (try? retired.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true {
             try? FileManager.default.removeItem(at: retired)
         }

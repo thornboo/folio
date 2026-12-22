@@ -123,6 +123,23 @@ class LedgerAppTests: XCTestCase {
 
 @MainActor
 final class FolioUITests: LedgerAppTests {
+    func testUnfinishedEntryResumesOnceAfterRelaunch() {
+        let app = launch()
+        addAccount(app, name: "测试卡", balance: "5000")
+        tap(app.buttons["home.newEntry"])
+        tapKeypad("16.80", in: app)
+        tap(app.buttons["entry.category.餐饮"])
+        app.terminate()
+        app.launch()
+        tap(app.buttons["home.newEntry"])
+        tap(app.buttons["继续填写"])
+        tap(app.buttons["editor.save"])
+        expectText("¥16.80", for: app.staticTexts["home.spent"])
+        tap(app.buttons["home.newEntry"])
+        tap(app.buttons["entry.cancel"])
+        expectText("¥16.80", for: app.staticTexts["home.spent"])
+    }
+
     func testMaskedEntryAndTrialRequireVisibleAmounts() {
         let app = launch()
         addAccount(app, name: "日用卡", balance: "5000")

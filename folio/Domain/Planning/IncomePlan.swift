@@ -1,6 +1,6 @@
 import Foundation
 
-enum PlanRecurrence: String, CaseIterable, Sendable {
+enum PlanRecurrence: String, CaseIterable, Codable, Sendable {
     case once, weekly, monthly, quarterly, yearly
 
     var title: String {

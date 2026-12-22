@@ -5,6 +5,10 @@ import UIKit
 struct AmountKeypadEngine: Equatable {
     private(set) var expression: String = ""
 
+    init(restoring expression: String) {
+        self.expression = expression
+    }
+
     init(initialFen: Int64? = nil) {
         if let initialFen, initialFen > 0 {
             let formatted = Yuan.input(initialFen)
@@ -153,6 +157,7 @@ struct QuickEntrySheet: View {
     let snapshot: LedgerSnapshot
     let editing: LedgerEntry?
     let fullEdit: Bool
+    private let allowsDraft: Bool
 
     @State private var kind: EntryKind
     @State private var keypad: AmountKeypadEngine
@@ -166,6 +171,10 @@ struct QuickEntrySheet: View {
     @State private var pickingDate = false
     @State private var issue: String?
     @State private var request = UUID()
+    @State private var draftBinding: UUID?
+    @State private var pendingDraft: ManualEntryDraft?
+    @State private var draftUnavailable = false
+    @State private var submitting = false
     @FocusState private var editingMemo: Bool
 
     init(
@@ -175,6 +184,7 @@ struct QuickEntrySheet: View {
         self.snapshot = snapshot
         self.editing = editing
         self.fullEdit = fullEdit
+        allowsDraft = editing == nil && spoken == nil
         if let editing {
             _kind = State(initialValue: editing.kind)
             _keypad = State(initialValue: AmountKeypadEngine(initialFen: editing.amountFen))
@@ -226,9 +236,14 @@ struct QuickEntrySheet: View {
     @Environment(\.verticalSizeClass) private var heightClass
     @ScaledMetric(relativeTo: .largeTitle) private var amountSize: CGFloat = 38
 
-    var body: some View {
+    private var editor: some View {
         NavigationStack {
             VStack(spacing: 0) {
+                if draftUnavailable {
+                    Text("当前内容未暂存，退出前请完成记账。")
+                        .font(.footnote).foregroundStyle(.secondary)
+                        .padding(.horizontal)
+                }
                 if isCategoryOnlyEdit {
                     categoryOnlyBody
                 } else {
@@ -239,32 +254,25 @@ struct QuickEntrySheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("取消") { dismiss() }
-                        .disabled(session.saving)
-                        .accessibilityIdentifier("entry.cancel")
+                    Button("取消") {
+                        if let workspace = draftWorkspace { currentDraft?.remove(in: workspace) }
+                        draftBinding = nil
+                        dismiss()
+                    }
+                    .disabled(session.saving)
+                    .accessibilityIdentifier("entry.cancel")
                 }
                 ToolbarItem(placement: .principal) {
                     if isCategoryOnlyEdit {
                         Text("修改分类").font(.headline)
                     } else if !accounts.isEmpty {
-                        Picker("交易类型", selection: $kind) {
+                        Picker("交易类型", selection: Binding(get: { kind }, set: { selectKind($0) })) {
                             ForEach([EntryKind.expense, .income, .transfer], id: \.self) {
                                 Text($0.title).tag($0)
                             }
                         }
                         .pickerStyle(.segmented)
                         .frame(maxWidth: 210)
-                        .onChange(of: kind) {
-                            editingMemo = false
-                            selectedBill = nil
-                            category = ""
-                            if kind != .expense, selectedCard != nil {
-                                accountID = accounts.first?.id ?? ""
-                            }
-                            if kind == .transfer && accountID == destinationID {
-                                destinationID = accounts.first(where: { $0.id != accountID })?.id ?? ""
-                            }
-                        }
                     } else {
                         Text(editing == nil ? "信用消费" : "编辑账单").font(.headline)
                     }
@@ -347,7 +355,87 @@ struct QuickEntrySheet: View {
                 Text(issue ?? "")
             }
         }
-        .interactiveDismissDisabled(session.saving)
+    }
+
+    var body: some View {
+        editor
+            .disabled(submitting)
+            .interactiveDismissDisabled(session.saving || submitting)
+            .onAppear {
+                guard draftBinding == nil, let workspace = draftWorkspace, case .ready(let current) = session.state
+                else { return }
+                draftBinding = workspace.binding
+                pendingDraft = ManualEntryDraft.pending(in: workspace, snapshot: current)
+            }
+            .onChange(of: currentDraft) { _, draft in
+                guard !submitting, pendingDraft == nil, let draft, let workspace = draftWorkspace else { return }
+                draftUnavailable = (try? draft.persist(in: workspace)) != true
+            }
+            .alert(
+                "继续上次记账？",
+                isPresented: Binding(get: { pendingDraft != nil }, set: { if !$0 { pendingDraft = nil } }),
+                presenting: pendingDraft
+            ) { draft in
+                if draft.canResume(in: snapshot) {
+                    Button("继续填写") { resume(draft) }
+                }
+                Button("丢弃草稿", role: .destructive) {
+                    if let workspace = draftWorkspace { draft.remove(in: workspace) }
+                }
+                Button("稍后", role: .cancel) { dismiss() }
+            } message: { draft in
+                if draft.canResume(in: snapshot) {
+                    Text("上次的内容已保存在本机。请核对金额、账户和待付关联，确认保存后才会入账。")
+                } else {
+                    Text("原待付已结清或发生变化。请先核对账单，避免重复记账。")
+                }
+            }
+    }
+
+    private func selectKind(_ value: EntryKind) {
+        guard kind != value else { return }
+        kind = value
+        editingMemo = false
+        selectedBill = nil
+        category = ""
+        if kind != .expense, selectedCard != nil { accountID = accounts.first?.id ?? "" }
+        if kind == .transfer && accountID == destinationID {
+            destinationID = accounts.first(where: { $0.id != accountID })?.id ?? ""
+        }
+    }
+
+    private var draftWorkspace: AgentWorkspace? {
+        guard allowsDraft, !hidden, let workspace = session.manualDraftWorkspace,
+            draftBinding == nil || draftBinding == workspace.binding
+        else { return nil }
+        return workspace
+    }
+
+    private var currentDraft: ManualEntryDraft? {
+        guard let draftBinding else { return nil }
+        return ManualEntryDraft(
+            binding: draftBinding, request: request, kind: kind.rawValue, expression: keypad.expression,
+            accountID: accountID, destinationID: destinationID, category: category, channel: channel,
+            memo: memo, date: date, bill: selectedBill)
+    }
+
+    private func resume(_ draft: ManualEntryDraft) {
+        guard let workspace = draftWorkspace, workspace.binding == draft.binding,
+            let type = EntryKind(rawValue: draft.kind)
+        else { return }
+        request = draft.request
+        kind = type
+        keypad = AmountKeypadEngine(restoring: draft.expression)
+        let cash = accounts.contains { $0.id == draft.accountID }
+        let credit = type == .expense && credits.contains { $0.id == draft.accountID }
+        accountID = cash || credit ? draft.accountID : ""
+        destinationID = draft.destinationID
+        category = draft.category
+        channel = draft.channel
+        memo = draft.memo
+        date = draft.date
+        // Keep the original occurrence until SQLite verifies it under the write lock.
+        selectedBill = draft.bill
     }
 
     // MARK: - Category-only edits keep the posted amount and account read-only.
@@ -884,7 +972,7 @@ struct QuickEntrySheet: View {
     }
 
     private func submit() {
-        guard canSave, !session.saving else { return }
+        guard canSave, !session.saving, !submitting, pendingDraft == nil else { return }
         let draft: EntryDraft
         if let editing, isCategoryOnlyEdit {
             draft = EntryDraft(
@@ -898,8 +986,17 @@ struct QuickEntrySheet: View {
                 destinationID: kind == .transfer ? destinationID : nil,
                 channel: channel, memo: memo, category: kind == .transfer ? nil : category)
         }
-        Task {
+        let checkpoint = currentDraft
+        if let workspace = draftWorkspace, let checkpoint {
+            draftUnavailable = (try? checkpoint.persist(in: workspace)) != true
+        }
+        let ledger = session.ledgerIdentity
+        submitting = true
+        Task { [request, date, selectedBill] in
             do {
+                guard ledger == session.ledgerIdentity,
+                    checkpoint == nil || checkpoint?.binding == draftWorkspace?.binding
+                else { throw ImportError.stale }
                 try await session.save { store in
                     if let editing {
                         try await store.updateEntry(id: editing.id, to: draft, date: date, requestID: request)
@@ -907,8 +1004,11 @@ struct QuickEntrySheet: View {
                         try await store.record(draft, requestID: request, date: date, settling: selectedBill)
                     }
                 }
+                if let workspace = draftWorkspace { checkpoint?.remove(in: workspace) }
+                draftBinding = nil
                 dismiss()
             } catch {
+                submitting = false
                 issue = messageForLedgerError(error)
             }
         }
