@@ -102,12 +102,18 @@ class LedgerAppTests: XCTestCase {
         tap(app.buttons["history.imports"])
     }
 
-    func addAccount(_ app: XCUIApplication, name: String, balance: String, first: Bool = true) {
+    func addAccount(
+        _ app: XCUIApplication, name: String, balance: String, first: Bool = true, fromMidnight: Bool = false
+    ) {
         if first {
             tap(app.buttons["home.firstAccount"])
         } else {
             openTab("tab.wallet", in: app)
             tap(app.buttons["home.addAccount"])
+        }
+        if fromMidnight {
+            tap(app.buttons["account.openingBasis"].firstMatch)
+            tap(app.buttons.matching(NSPredicate(format: "label == '当天零点'")).firstMatch)
         }
         input(name, in: app.textFields["account.name"])
         input(balance, in: app.textFields["account.balance"])

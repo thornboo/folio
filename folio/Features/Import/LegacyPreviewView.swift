@@ -68,6 +68,7 @@ private struct LegacyCalculation: Sendable {
 struct LegacyPreviewView: View {
     let url: URL
     let provider: LegacyProvider
+    let mode: StatementMode
     @Environment(\.dismiss) private var dismiss
     @Environment(LedgerSession.self) private var session
     @State private var file: LegacyFile?
@@ -88,7 +89,7 @@ struct LegacyPreviewView: View {
                     LegacyBatchView(id: saved)
                 } else if let file, case .ready(let snapshot) = session.state {
                     preview(file, snapshot: snapshot)
-                        .navigationTitle("\(provider.title) 迁移预览")
+                        .navigationTitle(mode == .trial ? "\(provider.title) 只读试导入" : "\(provider.title) 迁移预览")
                 } else if let issue {
                     ContentUnavailableView("无法读取账单", systemImage: "doc.badge.ellipsis", description: Text(issue))
                 } else {
@@ -129,6 +130,9 @@ struct LegacyPreviewView: View {
         let current = result?.key == key ? result : nil
         return List {
             if let issue { Text(issue).foregroundStyle(FolioTheme.danger) }
+            if mode == .trial, let current, issue == nil {
+                TrialSummary(current.preview.totals, outside: current.excluded)
+            }
             if !file.document.warnings.isEmpty {
                 Section("文件提示") {
                     ForEach(file.document.warnings, id: \.self) { Text($0).foregroundStyle(FolioTheme.warning) }
@@ -158,7 +162,7 @@ struct LegacyPreviewView: View {
         .privacySensitive()
         .disabled(session.saving)
         .safeAreaInset(edge: .bottom) {
-            if let current {
+            if mode == .standard, let current {
                 actions(current)
             }
         }
@@ -289,6 +293,7 @@ struct LegacyPreviewView: View {
     }
 
     private func commit(_ current: LegacyCalculation) {
+        guard mode == .standard else { return }
         Task {
             guard case .ready(let snapshot) = session.state, snapshot.revision == current.key.revision,
                 selection == current.key.selection, !session.saving

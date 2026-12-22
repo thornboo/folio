@@ -103,7 +103,7 @@ final class ReconciliationUITests: LedgerAppTests {
             \(today) 00:00:01,云朵咖啡,支出,16.80,工资卡,已入账,MAIL-UI-01
             """
         let app = launch(statement: message)
-        addAccount(app, name: "工资卡", balance: "5000")
+        addAccount(app, name: "工资卡", balance: "5000", fromMidnight: true)
         openImports(in: app)
         tap(app.buttons["imports.reconcile"])
         tap(app.buttons["reconciliation.mail"])
@@ -125,13 +125,37 @@ final class ReconciliationUITests: LedgerAppTests {
         expectCash("¥4,983.20", in: app)
     }
 
-    func testReviewAndImportOverlappingWalletAndBankFiles() throws {
-        let files = [
+    private var overlappingFiles: [String] {
+        [
             "交易时间,对方户名,借方发生额,贷方发生额,交易账户,交易状态,流水号\n\(today) 00:00:01,支付宝-云朵咖啡,16.80,,工资卡,已入账,BANK-001",
             "交易时间,交易对方,收/支,金额,收/付款方式,交易状态,交易订单号\n\(today) 00:00:00,云朵咖啡,支出,16.80,工资卡,交易成功,ALI-001",
         ]
-        let app = launch(statement: String(decoding: try JSONEncoder().encode(files), as: UTF8.self))
-        addAccount(app, name: "工资卡", balance: "5000")
+    }
+
+    func testTrialOnlyOffersLocalPreviewAndLeavesCashIntact() throws {
+        let app = launch(statement: String(decoding: try JSONEncoder().encode(overlappingFiles), as: UTF8.self))
+        addAccount(app, name: "工资卡", balance: "5000", fromMidnight: true)
+        openImports(in: app)
+        tap(app.buttons["imports.trial"])
+        XCTAssertTrue(app.buttons["reconciliation.choose"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["trial.legacy"].exists)
+        XCTAssertFalse(app.buttons["reconciliation.settings"].exists)
+        XCTAssertFalse(app.buttons["reconciliation.mail"].exists)
+        tap(app.buttons["reconciliation.choose"])
+        let summary = app.descendants(matching: .any)["trial.summary"].firstMatch
+        XCTAssertTrue(summary.waitForExistence(timeout: 6))
+        XCTAssertEqual(summary.label, "试读预计新增 1 · 关联 1 · 待确认 0 · 重复 0 · 跳过 0 · 范围外 0")
+        XCTAssertFalse(app.buttons["reconciliation.review"].exists)
+        XCTAssertFalse(app.buttons["reconciliation.commit"].exists)
+        tap(app.buttons["reconciliation.done"])
+        tap(app.navigationBars["账单导入"].buttons.firstMatch)
+        expectCash("¥5,000.00", in: app)
+        expectText("¥5,000.00", for: app.staticTexts["home.discretionary"])
+    }
+
+    func testReviewAndImportOverlappingWalletAndBankFiles() throws {
+        let app = launch(statement: String(decoding: try JSONEncoder().encode(overlappingFiles), as: UTF8.self))
+        addAccount(app, name: "工资卡", balance: "5000", fromMidnight: true)
         openImports(in: app)
         tap(app.buttons["imports.reconcile"])
         tap(app.buttons["reconciliation.settings"])

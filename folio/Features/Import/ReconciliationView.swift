@@ -38,10 +38,12 @@ struct ReconciliationView: View {
     @State private var retry = 0
     @State private var initialized = false
     private let initialBatch: SharedBatch?
+    private let mode: StatementMode
 
-    init(openMail: Bool = false, initialBatch: SharedBatch? = nil) {
-        _mail = State(initialValue: openMail)
-        self.initialBatch = initialBatch
+    init(openMail: Bool = false, initialBatch: SharedBatch? = nil, mode: StatementMode = .standard) {
+        self.mode = mode
+        _mail = State(initialValue: mode == .standard && openMail)
+        self.initialBatch = mode == .standard ? initialBatch : nil
     }
 
     private var snapshot: LedgerSnapshot? {
@@ -49,7 +51,7 @@ struct ReconciliationView: View {
         return nil
     }
     private var due: ReconciliationDue? {
-        guard let snapshot else { return nil }
+        guard mode == .standard, let snapshot else { return nil }
         return ledger.reconciliation.due(on: BusinessDay.local(.now), inbox: snapshot.imports)
     }
     private var request: Request? {
@@ -65,9 +67,21 @@ struct ReconciliationView: View {
         return ImportAccount.choices(snapshot.accounts, snapshot.creditAccounts)
     }
 
+    private var title: String {
+        if pending != nil { return "解锁账单" }
+        if mode == .trial { return "只读试导入" }
+        return finished == nil ? "批量对账" : "对账结果"
+    }
+
     var body: some View {
         NavigationStack {
             List {
+                if mode == .trial {
+                    Section {
+                        Text("所选文件只在本机核对，不会入账或更新对账进度。正式导入时请退出试读，重新选择文件。")
+                        if ready, issue == nil, let plan { TrialSummary(plan) }
+                    }
+                }
                 if let finished {
                     report(finished)
                 } else if let pending, let number = pending.lockedNumber {
@@ -88,7 +102,7 @@ struct ReconciliationView: View {
                     }
                     if selection == nil {
                         fileChoices
-                        schedule
+                        if mode == .standard { schedule }
                     } else if let plan {
                         ReconciliationResults(plan: plan, accounts: accounts, held: $choices.held)
                         CoverageSection(
@@ -111,7 +125,7 @@ struct ReconciliationView: View {
             }
             .scrollContentBackground(.hidden)
             .folioCanvasBackground()
-            .navigationTitle(pending != nil ? "解锁账单" : finished == nil ? "批量对账" : "对账结果")
+            .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(isPresented: $mail) {
                 MailBillView { documents, item in
@@ -126,14 +140,14 @@ struct ReconciliationView: View {
                     Button(finished == nil ? "取消" : "完成") { dismiss() }
                         .accessibilityIdentifier("reconciliation.done")
                 }
-                if selection == nil && pending == nil && reading == nil {
+                if mode == .standard && selection == nil && pending == nil && reading == nil {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button("定期对账") { settings = true }.accessibilityIdentifier("reconciliation.settings")
                     }
                 }
             }
             .safeAreaInset(edge: .bottom) {
-                if let plan, finished == nil {
+                if mode == .standard, let plan, finished == nil {
                     Button {
                         if plan.importCount > 0 { confirming = true } else { save(plan) }
                     } label: {
@@ -220,7 +234,9 @@ struct ReconciliationView: View {
         }
     }
 
-    private var incoming: [SharedBatch] { ledger.inbox.batches.filter { !$0.photos } }
+    private var incoming: [SharedBatch] {
+        mode == .standard ? ledger.inbox.batches.filter { !$0.photos } : []
+    }
 
     @ViewBuilder private var fileChoices: some View {
         Section {
@@ -237,7 +253,15 @@ struct ReconciliationView: View {
         } footer: {
             Text("可混选 ZIP、CSV、TSV 和 XLSX。加密 ZIP 在本机逐个解锁。解压前后各限 24 份、合计 96 MB，单份 16 MB，最多 10,000 行。已设别名的账号请单独导入。")
         }
-        if reading == nil {
+        if mode == .trial && reading == nil {
+            Section {
+                NavigationLink {
+                    LegacyMigrationView(mode: .trial)
+                } label: {
+                    Label("试读 iCost 或鲨鱼记账", systemImage: "book.closed")
+                }.accessibilityIdentifier("trial.legacy")
+            }
+        } else if reading == nil {
             Section {
                 Button {
                     mail = true
@@ -434,7 +458,7 @@ struct ReconciliationView: View {
     }
 
     private func save(_ shown: ReconciliationPlan) {
-        guard ready, let selection, plan?.id == shown.id, !saving else { return }
+        guard mode == .standard, ready, let selection, plan?.id == shown.id, !saving else { return }
         let reminder = due
         saving = true
         Task {

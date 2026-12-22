@@ -14,6 +14,7 @@ struct ImportCenter: View {
     @State private var showReceipts = false
     @State private var showPostingRules = false
     @State private var showReconciliation = false
+    @State private var showTrial = false
     @State private var showNotices = false
     @State private var showMail = false
     @State private var reading: Task<Void, Never>?
@@ -154,6 +155,9 @@ struct ImportCenter: View {
         }
         .sheet(isPresented: $showReconciliation) {
             AmountVisibilityGate { ReconciliationView() }
+        }
+        .sheet(isPresented: $showTrial) {
+            AmountVisibilityGate { ReconciliationView(mode: .trial) }
         }
         .sheet(isPresented: $showNotices) {
             AmountVisibilityGate {
@@ -409,6 +413,11 @@ struct ImportCenter: View {
                 }
                 .disabled(hidden)
                 .accessibilityIdentifier("imports.ledgerMigration")
+                if session.acceptsShares {
+                    Button("只读试导入", systemImage: "doc.text.magnifyingglass") { showTrial = true }
+                        .disabled(hidden || reading != nil)
+                        .accessibilityIdentifier("imports.trial")
+                }
                 Button(action: choose) {
                     HStack(spacing: 8) {
                         if reading != nil {

@@ -2,6 +2,12 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct LegacyMigrationView: View {
+    private let mode: StatementMode
+
+    init(mode: StatementMode = .standard) {
+        self.mode = mode
+    }
+
     private struct Selection: Identifiable {
         let id = UUID()
         let url: URL
@@ -25,7 +31,9 @@ struct LegacyMigrationView: View {
                         }
                         .pickerStyle(.segmented)
                         .accessibilityIdentifier("migration.provider")
-                        if snapshot.accounts.isEmpty {
+                        if snapshot.accounts.isEmpty && mode == .trial {
+                            Text("请退出试读，先在资产中添加收付款账户。")
+                        } else if snapshot.accounts.isEmpty {
                             NavigationLink("先添加收付款账户", value: LedgerDestination.openingGuide)
                         } else {
                             Button("选择\(provider.title)导出文件", systemImage: "doc.badge.plus") {
@@ -35,16 +43,20 @@ struct LegacyMigrationView: View {
                             .accessibilityIdentifier("migration.pick")
                         }
                     } header: {
-                        Text("迁移旧账本")
+                        Text(mode == .trial ? "试读旧账本" : "迁移旧账本")
                     } footer: {
                         Text("选择原应用导出的 CSV、TSV 或 XLSX 明细。鲨鱼记账也支持制表符文本格式的 XLS。文件在本机读取，预览不会改动账本。")
                     }
-                    Section("迁移前") {
-                        Text("请按实际收付款账户核对开账时间。期初余额已包含的收支只补入历史统计，之后的流水会改变余额。")
-                        Text("已在 folio 记过的付款可以关联。建议先导出一份账本备份，保留旧应用的原始文件。")
-                        NavigationLink("备份与恢复", value: LedgerDestination.backup)
+                    if mode == .trial {
+                        Text("本次只核对文件和现有账本。退出试读后，账户映射和逐笔选择会一并丢弃。")
+                    } else {
+                        Section("迁移前") {
+                            Text("请按实际收付款账户核对开账时间。期初余额已包含的收支只补入历史统计，之后的流水会改变余额。")
+                            Text("已在 folio 记过的付款可以关联。建议先导出一份账本备份，保留旧应用的原始文件。")
+                            NavigationLink("备份与恢复", value: LedgerDestination.backup)
+                        }
                     }
-                    if !snapshot.legacyBatches.isEmpty {
+                    if mode == .standard && !snapshot.legacyBatches.isEmpty {
                         Section("迁移记录") {
                             ForEach(snapshot.legacyBatches) { batch in
                                 NavigationLink {
@@ -75,12 +87,12 @@ struct LegacyMigrationView: View {
                 }
                 .sheet(item: $selected) { file in
                     AmountVisibilityGate {
-                        LegacyPreviewView(url: file.url, provider: file.provider)
+                        LegacyPreviewView(url: file.url, provider: file.provider, mode: mode)
                     }
                 }
             }
         }
-        .navigationTitle("历史账本迁移")
+        .navigationTitle(mode == .trial ? "试读旧账本" : "历史账本迁移")
         .navigationBarTitleDisplayMode(.inline)
     }
 
