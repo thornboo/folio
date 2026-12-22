@@ -256,6 +256,8 @@ private struct QuestionSuggestions: View {
                     example("下一笔账单什么时候到期？", "clock.fill", "due")
                     FolioDivider(inset: 54)
                     example("帮我做个资金计划", "slider.horizontal.3", "funding")
+                    FolioDivider(inset: 54)
+                    example("未来 90 天还款压力大吗？", "calendar.badge.clock", "outlook")
                 }
             }
             NavigationLink(value: LedgerDestination.models) {

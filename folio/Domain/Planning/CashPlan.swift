@@ -3,6 +3,9 @@ struct CashPlan: Sendable {
     let window: PlanningWindow
     let settings: PlanningSettings
     let bills: [PlannedBill]
+    /// The outlook needs every occurrence, while the current plan lists only
+    /// the next open bill per series after its own cutoff.
+    let outlookBills: [PlannedBill]
     let payments: [CreditDue]
     let gaps: [FundingGap]
     let projection: SpendingPlan.Projection?
@@ -24,13 +27,14 @@ struct CashPlan: Sendable {
         window: PlanningWindow, settings: PlanningSettings, cashFen: Int64?,
         accounts: [LedgerAccount] = [], bills: [PlannedBill] = [], payments: [CreditDue] = [],
         debts: [SpendingPlan.Debt] = [], wishesFen: Int64 = 0, savingsFen: Int64 = 0, spentToday: Int64 = 0,
-        issue: PlanningError? = nil
+        issue: PlanningError? = nil, outlookBills: [PlannedBill]? = nil
     ) {
         self.window = window
         self.settings = settings
         self.spentToday = spentToday
         self.accounts = accounts
         self.bills = bills
+        self.outlookBills = outlookBills ?? bills
         self.payments = payments
         var input = SpendingPlan(
             cashFen: cashFen, fixedPaymentsFen: 0, debts: debts,
@@ -53,6 +57,23 @@ struct CashPlan: Sendable {
         self.inputs = input
         self.projection = result
         self.issue = problem
+    }
+
+    /// A scheduled payment consumes its earmark on the same day it reduces
+    /// cash. Undated debt stays protected without an invented payment date.
+    func outlookReserves() throws -> (initial: Int64, releases: [String: Int64]) {
+        var total = try sumFen(inputs.emergencyFen, inputs.wishesFen, inputs.savingsFen)
+        var releases: [String: Int64] = [:]
+        for debt in inputs.debts {
+            _ = try debt.coverage { due, amount in
+                total = try sumFen(total, amount)
+                if let due {
+                    let day = max(window.today, due)
+                    releases[day] = try sumFen(releases[day, default: 0], amount)
+                }
+            }
+        }
+        return (total, releases)
     }
 
     /// A payer shortfall is a warning, not another deduction from combined cash.

@@ -12,6 +12,9 @@ extension LedgerStore {
         let accounts = try Self.cashAccounts(db)
         let cash = try Int64.fetchOne(db, sql: "SELECT cash_minor FROM v_available_cash")
         let entries = try ManualJournal.entries(db)
+        guard let horizon = PlanningWindow(today: today, cadence: .rolling, rollingDays: 90) else {
+            throw PlanningError.invalidDate
+        }
         let expenses = try ManualJournal.spending(db, on: today)
         let imports = try ImportQueries.inbox(db)
         let savings = try SavingsQueries.book(
@@ -25,7 +28,8 @@ extension LedgerStore {
             plan: try PlanningQueries.plan(db, today: today, cash: cash, accounts: accounts, entries: entries),
             expenseCategories: try ManualJournal.expenseCategories(db),
             balanceChecks: try BalanceQueries.checks(db), fundItems: try FundQueries.items(db),
-            financingPlans: try FinancingQueries.plans(db))
+            financingPlans: try FinancingQueries.plans(db),
+            plannedIncomes: try PlanningQueries.incomes(db, before: horizon.endExclusive, entries: entries))
     }
 
     /// The payment form and the write transaction must agree on funds held by this account.
@@ -113,6 +117,7 @@ enum ManualJournal {
                    parent.name AS parent_category,
                    c.archived_at IS NOT NULL OR parent.archived_at IS NOT NULL AS category_archived,
                    bill.id AS bill_id, bill.name AS bill_name, bill.due_on AS bill_due,
+                   receiptLink.id AS income_link, income.name AS income_name, receiptLink.due_on AS income_due,
                    g.id AS wish_id, g.name AS wish_name,
                    CASE WHEN t.kind='transfer' THEN coalesce((
                        SELECT sum(s.amount_minor) FROM savings_events s
@@ -131,6 +136,8 @@ enum ManualJournal {
             )
             LEFT JOIN v_financing_movements m ON m.transaction_id=t.id
             LEFT JOIN v_financed_sources fs ON fs.source_id=t.id
+            LEFT JOIN income_occurrences receiptLink ON receiptLink.transaction_id=t.id AND receiptLink.reopened_by IS NULL
+            LEFT JOIN income_plans income ON income.id=receiptLink.plan_id
             JOIN accounts src ON src.id = CASE WHEN t.kind IN ('income','refund','collection','loan_draw')
                                                THEN debit.account_id ELSE credit.account_id END
             LEFT JOIN accounts dst ON dst.id = debit.account_id AND t.kind IN ('transfer','repayment')
@@ -194,7 +201,10 @@ enum ManualJournal {
                 savingsLinkedFen: row["savings_linked"],
                 classification: kind == .expense || kind == .income ? classification : nil,
                 settlesFund: row["settles_fund"], hasPendingRefund: row["pending_refund"],
-                financing: movement, financedPlanID: row["financed_plan"])
+                financing: movement, financedPlanID: row["financed_plan"],
+                linkedIncome: (row["income_link"] as String?).map {
+                    .init(id: $0, name: row["income_name"], dueOn: row["income_due"])
+                })
         }
     }
 }

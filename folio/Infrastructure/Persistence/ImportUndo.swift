@@ -74,6 +74,7 @@ private struct ImportUndoPlan {
                         SELECT 1 FROM source_links s WHERE s.transaction_id=o.transaction_id
                             AND s.unlinked_by IS NULL AND s.import_id IS NOT o.import_id
                         UNION ALL SELECT 1 FROM cash_commitments WHERE settled_by=o.transaction_id
+                        UNION ALL SELECT 1 FROM income_occurrences WHERE transaction_id=o.transaction_id AND reopened_by IS NULL
                         UNION ALL SELECT 1 FROM v_fund_progress WHERE expense_id=o.transaction_id
                             AND (is_open=1 OR settled_minor>0)
                         UNION ALL SELECT 1 FROM goal_purchases WHERE transaction_id=o.transaction_id AND unlinked_by IS NULL

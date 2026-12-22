@@ -458,6 +458,24 @@ struct EntryDetail: View {
                         }
                     }
 
+                    if let link = entry.linkedIncome {
+                        FolioCard {
+                            VStack(alignment: .leading, spacing: 12) {
+                                detailRow("已关联收入计划", value: link.name)
+                                detailRow("原定到账日", value: link.dueOn)
+                                Button("解除与收入计划的关联") { unlinking = true }
+                                    .disabled(session.saving || hidden)
+                                    .accessibilityIdentifier("detail.unlinkIncome")
+                                    .confirmationDialog("解除收入关联？", isPresented: $unlinking, titleVisibility: .visible) {
+                                        Button("确认解除") { unlink(link.id) }
+                                        Button("取消", role: .cancel) {}
+                                    } message: {
+                                        Text("保留真实收入和账户余额，重新核对这期计划。")
+                                    }
+                            }
+                        }
+                    }
+
                     if let link = entry.linkedBill {
                         FolioCard {
                             VStack(alignment: .leading, spacing: 12) {
@@ -624,7 +642,11 @@ struct EntryDetail: View {
         Task {
             do {
                 try await session.save { store in
-                    try await store.unlinkBill(id: billID, from: entry.id, requestID: request)
+                    if entry.linkedIncome != nil {
+                        try await store.unlinkIncome(id: billID, from: entry.id, requestID: request)
+                    } else {
+                        try await store.unlinkBill(id: billID, from: entry.id, requestID: request)
+                    }
                 }
                 dismiss()
             } catch { issue = messageForLedgerError(error) }

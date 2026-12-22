@@ -22,7 +22,15 @@ extension PlanningQueries {
                 throw PlanningError.invalidDate
             }
             window = configured
-            bills = try outstandingBills(db, before: window.endExclusive)
+            guard let horizon = PlanningWindow(today: today, cadence: .rolling, rollingDays: 90) else {
+                throw PlanningError.invalidDate
+            }
+            let expanded = try outstandingBills(db, before: max(horizon.endExclusive, window.endExclusive))
+            var next = Set<String>()
+            bills = expanded.filter { bill in
+                guard let root = bill.seriesID, bill.dueOn >= window.endExclusive else { return true }
+                return next.insert(root).inserted
+            }
             if bills.contains(where: { CreditCycle.date($0.dueOn, timeZone: .gmt) == nil }) {
                 throw PlanningError.invalidDate
             }
@@ -36,7 +44,7 @@ extension PlanningQueries {
             return CashPlan(
                 window: window, settings: preferences, cashFen: cash, accounts: accounts,
                 bills: bills, payments: schedule.payments, debts: schedule.debts, wishesFen: wishes,
-                savingsFen: savings, spentToday: spent)
+                savingsFen: savings, spentToday: spent, outlookBills: expanded)
         } catch {
             return CashPlan(
                 window: window, settings: preferences, cashFen: cash, accounts: accounts, bills: bills,
@@ -109,7 +117,7 @@ extension PlanningQueries {
             debts[debts.count - 1].installments.append(
                 .init(
                     sequence: row["sequence"], dueInWindow: window.includes(due),
-                    principalFen: principal, interestFen: interest, feeFen: fee))
+                    principalFen: principal, interestFen: interest, feeFen: fee, dueOn: due))
             let statement: String? = row["statement_id"]
             let key = statement.map { "statement.\($0)" } ?? "\(ordinary ? accountID : planID).\(due)"
             var dueItem =
@@ -165,7 +173,9 @@ extension PlanningQueries {
             debts.append(
                 .init(
                     id: "pending.\(id)", policy: protectCredit ? .fullPrincipal : .currentPeriod,
-                    installments: [.init(sequence: 1, dueInWindow: window.includes(due), principalFen: principal)],
+                    installments: [
+                        .init(sequence: 1, dueInWindow: window.includes(due), principalFen: principal, dueOn: due)
+                    ],
                     awaitingSettlement: true))
             let key = "\(card).\(due)"
             var payment =

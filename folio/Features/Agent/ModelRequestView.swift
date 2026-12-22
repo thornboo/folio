@@ -253,7 +253,7 @@ struct ModelRequestView: View {
 
     private func signalToggles(_ report: FinancialAnalysis) -> some View {
         Section {
-            ForEach(report.signals, id: \.self) { signal in
+            ForEach(report.rankingSignals, id: \.self) { signal in
                 let selected = selection?.contains(signal) == true
                 Toggle(
                     signal.title,
@@ -270,6 +270,9 @@ struct ModelRequestView: View {
             Text("本次分享的提醒类型")
         } footer: {
             Text("至少选两项才能排序。服务商可以据此推知你的财务状况。只发送勾选的类型和随机编号，金额、笔数、日期、账户和心愿名称都留在本机。")
+            if !report.outlookSignals.isEmpty {
+                Text("未来 90 天的提醒默认不勾选。预计收入、还款比例和规划建议保留在本机。")
+            }
             if report.signals.contains(.wishGap) {
                 Text("心愿提醒按优先心愿的目标价和现金合计计算，临时试算不会更改本次提醒。")
             }
@@ -287,7 +290,7 @@ struct ModelRequestView: View {
             try await session.reload()
             guard phase == .active, !Task.isCancelled else { return }
             if mode == .analysis {
-                guard let report = ledger.currentAnalysis, report.signals.count >= 2 else {
+                guard let report = ledger.currentAnalysis, report.rankingSignals.count >= 2 else {
                     noItems = true
                     return
                 }

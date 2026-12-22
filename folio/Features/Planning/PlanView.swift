@@ -57,6 +57,15 @@ struct PlanContent: View {
                 gaps
             }
             payments(current, thisPeriod: true)
+            FolioCard(padding: 0) {
+                VStack(spacing: 0) {
+                    IncomePlansLink(snapshot: snapshot, hidden: hidden) { present(.account(.bank)) }
+                    FolioDivider()
+                    CashOutlookLink(snapshot: snapshot, hidden: hidden)
+                }
+                .padding(.horizontal, FolioLayout.cardInset)
+                .padding(.vertical, 4)
+            }
             if let result = plan.projection {
                 reserves(result)
                 if let available = result.availableToAllocateFen, let cost = plan.livingCostFen {
@@ -589,7 +598,7 @@ enum Upcoming: Identifiable {
     }
     var caption: String? {
         switch self {
-        case .bill(let bill): bill.monthlyDay.map { "每月 \($0) 日" }
+        case .bill(let bill): bill.repeatCaption
         case .debt(let debt): debt.estimated ? "预计还款" : "应还"
         }
     }

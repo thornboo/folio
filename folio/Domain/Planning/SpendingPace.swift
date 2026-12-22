@@ -43,7 +43,7 @@ struct SpendingPace: Sendable, Equatable {
         var merchants: [String: (count: Int, fen: Int64)] = [:]
         for entry in entries {
             guard entry.kind == .expense, !entry.isReversed, !entry.historical,
-                entry.linkedBill == nil, entry.linkedWish == nil,
+                entry.linkedBill == nil, entry.linkedWish == nil, entry.financedPlanID == nil,
                 entry.businessDay == today || ages[entry.businessDay] != nil
             else { continue }
             guard entry.refundedFen >= 0, entry.refundedFen <= entry.amountFen else {

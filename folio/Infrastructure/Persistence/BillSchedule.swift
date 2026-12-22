@@ -29,6 +29,8 @@ extension PlanningQueries {
             let id: String = root["id"]
             let first: String = root["due_on"]
             let day: Int? = root["monthly_day"]
+            let unit: String? = root["repeat_unit"]
+            let recurrence = unit.flatMap(PlanRecurrence.init(rawValue:)) ?? (day == nil ? .once : .monthly)
             let end: String? = root["stop_before"]
             var due = first
             while end.map({ due < $0 }) ?? true {
@@ -41,10 +43,10 @@ extension PlanningQueries {
                         PlannedBill(
                             id: occurrence, name: source["name"], amountFen: source["amount_minor"],
                             dueOn: due, accountID: source["account_id"], monthlyDay: day,
-                            seriesID: day == nil ? nil : id))
+                            seriesID: day == nil ? nil : id, recurrence: recurrence))
                     if due >= cutoff { break }
                 }
-                guard let day, let next = PlanningWindow.nextMonthly(after: due, day: day), next > due else { break }
+                guard let day, let next = recurrence.next(after: due, anchorDay: day), next > due else { break }
                 due = next
             }
         }

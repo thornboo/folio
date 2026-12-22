@@ -22,7 +22,7 @@ struct LedgerStore: Sendable {
     static let migrations = [
         "001_initial", "002_planning", "003_imports", "004_order_revisions", "005_wishlist", "006_savings",
         "007_agent_receipts", "008_agent_rules", "009_opening_time", "010_credit_refunds", "011_balance_checks",
-        "012_fund_items", "013_financing",
+        "012_fund_items", "013_financing", "014_income_plans",
     ]
 
     static func migrator() throws -> DatabaseMigrator {
@@ -76,6 +76,14 @@ struct LedgerStore: Sendable {
                     "event_active_link", "link_source", "unlink_source", "protect_source", "retain_source_link",
                     "retain_evidence",
                 ]
+                if version >= 14 {
+                    required.formUnion([
+                        "income_plans", "income_occurrences", "one_income_occurrence", "one_income_receipt",
+                        "v_linkable_income", "income_occurrence_guard", "income_occurrence_history",
+                        "income_occurrence_retain",
+                    ])
+                    _ = try db.makeStatement(sql: "SELECT repeat_unit FROM cash_commitments")
+                }
                 if version >= 13 {
                     required.formUnion([
                         "financing_contracts", "financing_sources", "financing_payments", "v_financed_sources",

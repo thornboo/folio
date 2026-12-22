@@ -134,7 +134,9 @@ final class QuestionSession {
         let response: QuestionExchange.Response
         var next: LedgerQuestion?
         do {
-            if let intent = FundingQuestion.parse(text, previous: lastTrial, window: snapshot.plan.window) {
+            if let intent = FundingQuestion.parse(text, previous: lastTrial, window: snapshot.plan.window),
+                intent != .balanced || !OutlookQuestion.hasHorizon(QuestionTerms.normalized(text))
+            {
                 guard owner == nil else { return }
                 let basis = try await AgentCoordinator.funding(in: snapshot, limitFen: current.limitFen, using: model)
                 response = .plan(try FundingPlan(intent, basis: basis))
@@ -143,12 +145,19 @@ final class QuestionSession {
                     text, in: snapshot, following: previous, limitFen: current.limitFen, suggested: suggestion,
                     using: model
                 )
-                next = result.query
+                if case .outlook = result.query.measure {
+                    next = nil
+                } else {
+                    next = result.query
+                }
                 response = .answer(result.answer)
             }
         } catch is CancellationError {
             return
-        } catch is QuestionClarification where FundingQuestion.isPlanning(text) && (try? QuestionTerms(text)) != nil {
+        } catch is QuestionClarification
+            where FundingQuestion.isPlanning(text) && !OutlookQuestion.hasHorizon(QuestionTerms.normalized(text))
+            && (try? QuestionTerms(text)) != nil
+        {
             let period = snapshot.plan.window.usesPayday ? "到下次发薪前" : "从今天起的 30 天"
             response = .clarify("这里只做\(period)的试算。可以问「再存500元，每天能花多少？」或「每天花80元，还能存多少？」")
         } catch let error as LocalizedError {

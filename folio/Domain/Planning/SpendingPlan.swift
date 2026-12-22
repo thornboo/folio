@@ -16,6 +16,7 @@ struct SpendingPlan: Sendable {
         var principalFen: Int64
         var interestFen: Int64 = 0
         var feeFen: Int64 = 0
+        var dueOn: String?
     }
 
     struct Debt: Sendable {
@@ -88,7 +89,9 @@ struct SpendingPlan: Sendable {
 }
 
 extension SpendingPlan.Debt {
-    fileprivate func coverage() throws -> (principal: Int64, due: Int64, extra: Int64) {
+    func coverage(onReservation: ((String?, Int64) throws -> Void)? = nil) throws
+        -> (principal: Int64, due: Int64, extra: Int64)
+    {
         if case .nextPeriods(let count) = policy, count <= 0 { throw SpendingPlan.Failure.invalidPolicy }
         guard earmarkedFen >= 0 else { throw SpendingPlan.Failure.negativeAmount }
 
@@ -108,12 +111,6 @@ extension SpendingPlan.Debt {
             let covered = min(earmarkLeft, amount)
             earmarkLeft -= covered
             principal = try sumFen(principal, payment.principalFen)
-            if payment.dueInWindow {
-                guard !futureSeen else { throw SpendingPlan.Failure.invalidSchedule }
-                due = try sumFen(due, amount)
-                continue
-            }
-            futureSeen = true
             let required: Int64
             switch policy {
             case .nextPeriods(let count) where unpaidCount <= count:
@@ -124,7 +121,15 @@ extension SpendingPlan.Debt {
                 required = 0
             }
             // A fee earmarked for this period cannot cover another period's principal.
-            futureReserve = try sumFen(futureReserve, max(required, covered))
+            let reserved = max(required, covered)
+            if reserved > 0 { try onReservation?(payment.dueOn, reserved) }
+            if payment.dueInWindow {
+                guard !futureSeen else { throw SpendingPlan.Failure.invalidSchedule }
+                due = try sumFen(due, amount)
+            } else {
+                futureSeen = true
+                futureReserve = try sumFen(futureReserve, reserved)
+            }
         }
         guard earmarkLeft == 0 else { throw SpendingPlan.Failure.excessEarmark }
         return (principal, due, futureReserve)

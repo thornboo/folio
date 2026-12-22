@@ -206,6 +206,7 @@ extension LedgerStore {
             guard !original.fundLinked else { throw FundError.linkedEntry }
             guard original.statementID == nil else { throw CreditError.billedPurchase }
             guard original.linkedBill == nil else { throw PlanningError.linkedExpense }
+            guard original.linkedIncome == nil else { throw IncomePlanError.linked }
             guard original.linkedWish == nil else { throw WishError.linked }
             guard original.savingsLinkedFen == 0 else { throw SavingsError.linked }
             let hasSources = try Bool.fetchOne(
@@ -270,6 +271,9 @@ extension LedgerStore {
         }
         try command.start(db, action: "undo", undoOf: original.id)
         try command.reopenSources(db, transactionID: original.id)
+        if let income = original.linkedIncome {
+            try command.reopenIncome(db, linkID: income.id, entryID: original.id)
+        }
         if original.kind == .expense {
             guard original.statementID == nil else { throw CreditError.billedPurchase }
             if let wish = original.linkedWish {

@@ -110,6 +110,8 @@ struct LedgerEntry: Identifiable, Sendable {
     var hasPendingRefund = false
     var financing: FinancingMovement?
     var financedPlanID: String?
+    var linkedIncome: BillLink?
+    var canLinkIncome: Bool { kind == .income && !isReversed && !historical && linkedIncome == nil }
     var fundLinked: Bool { settlesFund || hasPendingRefund }
 
     var unassignedTransferFen: Int64 {
@@ -151,6 +153,7 @@ struct LedgerEntry: Identifiable, Sendable {
             && statementID == nil
             && financedPlanID == nil
             && linkedBill == nil
+            && linkedIncome == nil
             && linkedWish == nil
             && savingsLinkedFen == 0
             && !fundLinked
@@ -179,6 +182,7 @@ struct LedgerSnapshot: Sendable {
     var balanceChecks: [BalanceCheck] = []
     var fundItems: [FundItem] = []
     var financingPlans: [FinancingPlan] = []
+    var plannedIncomes: [PlannedIncome] = []
 
     var loanDebtFen: Int64? {
         try? financingPlans.filter { !$0.kind.isCredit && !$0.kind.isReceivable }

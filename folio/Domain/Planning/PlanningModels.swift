@@ -61,6 +61,21 @@ struct PlannedBill: Identifiable, Equatable, Sendable {
     let accountID: String?
     let monthlyDay: Int?
     let seriesID: String?
+    let recurrence: PlanRecurrence
+
+    init(
+        id: String, name: String, amountFen: Int64, dueOn: String, accountID: String?,
+        monthlyDay: Int?, seriesID: String?, recurrence: PlanRecurrence? = nil
+    ) {
+        self.id = id
+        self.name = name
+        self.amountFen = amountFen
+        self.dueOn = dueOn
+        self.accountID = accountID
+        self.monthlyDay = monthlyDay
+        self.seriesID = seriesID
+        self.recurrence = recurrence ?? (monthlyDay == nil ? .once : .monthly)
+    }
 }
 
 struct CreditDue: Identifiable, Sendable {

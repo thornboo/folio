@@ -6,6 +6,7 @@ enum FundingQuestion {
     static func isPlanning(_ text: String) -> Bool {
         guard text.utf8.count <= 1024 else { return false }
         let words = QuestionTerms.normalized(text)
+        if OutlookQuestion.hasHorizon(words) { return true }
         if words.contains(/资金(?:计划|规划|安排)|钱怎么(?:安排|分配|规划)|帮我规划|规划一下|做个规划/)
             || words.contains(/(?:能|可以|可)(?:再|多)?(?:存|攒)(?:入|下)?多少|(?:想|再|多|打算|计划)(?:存|攒)(?!了)/)
             || words.contains(/(?:存|攒).*(?:每天|每日|一天)还?(?:能|可以|可)花/)

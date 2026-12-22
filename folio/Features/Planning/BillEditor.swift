@@ -1,15 +1,56 @@
 import SwiftUI
 
+extension PlannedBill {
+    var repeatCaption: String? {
+        if recurrence == .once { return nil }
+        if recurrence == .monthly, let monthlyDay { return "每月 \(monthlyDay) 日" }
+        return recurrence.title
+    }
+}
+
 struct BillEditor: View {
     let accounts: [LedgerAccount]
     @State private var name = ""
     @State private var amount = ""
     @State private var due = Date()
     @State private var repeats = false
+    @State private var frequency: PlanRecurrence = .monthly
+    @State private var anchor: Int?
     @State private var accountID = ""
     @State private var request = UUID()
 
-    private var day: Int { Calendar(identifier: .gregorian).component(.day, from: due) }
+    private var recurrence: PlanRecurrence { repeats ? frequency : .once }
+    private var calendar: Calendar { Calendar(identifier: .gregorian) }
+    private var day: Int { calendar.component(.day, from: due) }
+    private var monthlyDay: Int? {
+        switch recurrence {
+        case .once, .weekly: nil
+        case .monthly, .quarterly, .yearly: anchor ?? day
+        }
+    }
+
+    private var firstPayment: Binding<Date> {
+        Binding(
+            get: { due },
+            set: { value in
+                due = value
+                anchor = nil
+            })
+    }
+
+    // A February first payment may still be due on the 31st in longer months.
+    private var repeatDay: Binding<Int> {
+        Binding(
+            get: { anchor ?? day },
+            set: { value in
+                guard let end = calendar.range(of: .day, in: .month, for: due)?.last,
+                    let date = calendar.date(byAdding: .day, value: min(value, end) - day, to: due)
+                else { return }
+                due = date
+                anchor = value
+            })
+    }
+
     private var valid: Bool { cleaned(name) != nil && (Yuan.parse(amount) ?? 0) > 0 }
 
     var body: some View {
@@ -24,9 +65,23 @@ struct BillEditor: View {
                 Text("花呗和信用卡还款会自动带入，无需在这里重复添加。")
             }
             Section {
-                DatePicker(repeats ? "首次付款日" : "付款日", selection: $due, displayedComponents: .date)
+                DatePicker(repeats ? "首次付款日" : "付款日", selection: firstPayment, displayedComponents: .date)
                     .accessibilityIdentifier("bill.due")
-                Toggle("每月重复", isOn: $repeats).accessibilityIdentifier("bill.monthly")
+                Toggle("重复付款", isOn: $repeats).accessibilityIdentifier("bill.monthly")
+                if repeats {
+                    Picker("重复周期", selection: $frequency) {
+                        ForEach(PlanRecurrence.allCases.filter { $0 != .once }, id: \.self) {
+                            Text($0.title).tag($0)
+                        }
+                    }
+                    .accessibilityIdentifier("bill.recurrence")
+                    if monthlyDay != nil {
+                        Picker("每期付款日", selection: repeatDay) {
+                            ForEach(1...31, id: \.self) { Text("\($0) 日").tag($0) }
+                        }
+                        .accessibilityIdentifier("bill.repeatDay")
+                    }
+                }
                 if !accounts.isEmpty {
                     Picker("预计扣款账户", selection: $accountID) {
                         Text("暂不指定").tag("")
@@ -34,13 +89,17 @@ struct BillEditor: View {
                     }.accessibilityIdentifier("bill.account")
                 }
             } footer: {
-                Text(repeats ? "每月 \(day) 日提醒，实际付款后再手动登记。" : "到期不会自动扣款，付款后点一下即可入账。")
+                if let monthlyDay, monthlyDay > 28 {
+                    Text("当月没有 \(monthlyDay) 日时取月底，之后仍按 \(monthlyDay) 日安排。")
+                }
+                Text("到期不会自动扣款。付款后可关联已有支出或登记新支出。")
             }
         } save: { store in
             guard let value = Yuan.parse(amount), valid else { throw PlanningError.invalidBill }
             try await store.addBill(
                 name: name, amountFen: value, dueOn: BusinessDay.local(due),
-                accountID: accountID.isEmpty ? nil : accountID, monthlyDay: repeats ? day : nil, requestID: request)
+                accountID: accountID.isEmpty ? nil : accountID, monthlyDay: monthlyDay, recurrence: recurrence,
+                requestID: request)
         }
     }
 }
@@ -94,7 +153,7 @@ struct BillSettlement: View {
             Section {
                 PlanValueLine(bill.name, amount: Yuan.format(bill.amountFen), emphasis: true)
                 LabeledContent("计划付款日", value: bill.dueOn)
-                if let day = bill.monthlyDay { LabeledContent("重复", value: "每月 \(day) 日") }
+                if let caption = bill.repeatCaption { LabeledContent("重复", value: caption) }
             }
             if !matches.isEmpty {
                 Picker("处理方式", selection: $linking) {

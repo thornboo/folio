@@ -265,7 +265,7 @@ final class ModelSession {
         let revision = report.key.revision
         let scope = try ledger.reviewWorkspace(for: revision)
         guard let profile = settings.active(in: scope.binding), settings.permission?.allowsFinancialTopics == true,
-            !signals.isEmpty, signals.isSubset(of: report.signals)
+            !signals.isEmpty, signals.isSubset(of: report.rankingSignals)
         else { throw RemoteModelError.privacy }
         preview = try ModelPreview(
             profile: profile, version: settings.version,

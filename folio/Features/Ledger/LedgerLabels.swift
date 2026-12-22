@@ -210,6 +210,7 @@ extension SavingsError: LocalizedError {
 }
 
 func messageForLedgerError(_ error: Error) -> String {
+    if let message = (error as? IncomePlanError)?.errorDescription { return message }
     if let message = (error as? FinancingError)?.errorDescription { return message }
     if let message = (error as? FundError)?.errorDescription { return message }
     if let message = (error as? BalanceCheckError)?.errorDescription { return message }

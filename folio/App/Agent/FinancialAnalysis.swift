@@ -4,6 +4,7 @@ import Observation
 /// Only these topic codes are eligible for a separately authorized ranking request.
 enum FinancialSignal: String, CaseIterable, Sendable, Encodable, Hashable {
     case cashGap, payerGap, reserveGap, livingGap, spendingRise, repeatedSmall, wishGap
+    case outlookGap, repaymentPressure
 }
 
 /// This report lives in memory for one visible ledger. Individual sections can be
@@ -26,6 +27,7 @@ struct FinancialAnalysis: Sendable {
     let payerGaps: [FundingGap]
     let spending: SmallSpendingAnalysis?
     let purchase: Purchase?
+    var outlook: CashOutlook? = nil
 
     /// Local ordering always protects current obligations first. Deficits overlap:
     /// a bill that cannot be paid is also short of reserves and living expenses.
@@ -48,11 +50,26 @@ struct FinancialAnalysis: Sendable {
         return result
     }
 
-    /// Only the initial preview proposes all topics. Returning to an updated
-    /// report must not opt back into any topic, even when all prior choices vanished.
+    /// A later cash shortage can matter even when the current window is fully funded.
+    /// Keep the current-period headline independent of projected income and longer horizons.
+    var outlookSignals: [FinancialSignal] {
+        guard let outlook else { return [] }
+        var result: [FinancialSignal] = []
+        if let forecast, let first = outlook.firstCashGapDay ?? outlook.firstBudgetGapDay,
+            first >= forecast.window.endExclusive
+        {
+            result.append(.outlookGap)
+        }
+        if outlook.pressureHigh && outlook.repaymentsFen > 0 { result.append(.repaymentPressure) }
+        return result
+    }
+
+    var rankingSignals: [FinancialSignal] { signals + outlookSignals }
+
+    /// New outlook topics require a separate selection for this request.
+    /// Refreshing a preview never opts back into a topic that was turned off.
     func previewSelection(retaining previous: Set<FinancialSignal>?) -> Set<FinancialSignal> {
-        let available = Set(signals)
-        return previous?.intersection(available) ?? available
+        previous?.intersection(rankingSignals) ?? Set(signals)
     }
 }
 
@@ -66,6 +83,7 @@ extension AgentCoordinator {
         let plan = snapshot.plan
         let key = FinancialAnalysis.Key(revision: snapshot.revision, day: plan.window.today, limitFen: limitFen)
         var forecast: CashForecast?
+        var outlook: CashOutlook?
         var spending: SmallSpendingAnalysis?
         var purchase: FinancialAnalysis.Purchase?
         try await round([AgentCall(.forecast), AgentCall(.compareSpending), AgentCall(.wishImpact)], using: model) {
@@ -73,6 +91,7 @@ extension AgentCoordinator {
             switch call.tool {
             case .forecast:
                 forecast = try? CashForecast(plan: plan)
+                outlook = try? CashOutlook(snapshot: snapshot)
                 return .forecasted
             case .compareSpending:
                 spending = try? SmallSpendingAnalysis(entries: snapshot.entries, today: key.day, limitFen: limitFen)
@@ -90,7 +109,8 @@ extension AgentCoordinator {
             }
         }
         return FinancialAnalysis(
-            key: key, forecast: forecast, payerGaps: plan.gaps, spending: spending, purchase: purchase)
+            key: key, forecast: forecast, payerGaps: plan.gaps, spending: spending, purchase: purchase,
+            outlook: outlook)
     }
 }
 

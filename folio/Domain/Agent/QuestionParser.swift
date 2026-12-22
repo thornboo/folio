@@ -8,6 +8,12 @@ enum QuestionParser {
         suggested: QuestionIntent? = nil
     ) throws -> LedgerQuestion {
         var terms = try QuestionTerms(input)
+        if OutlookQuestion.hasHorizon(terms.text) {
+            guard suggested == nil, let outlook = OutlookQuestion(input, words: terms.text) else {
+                throw QuestionClarification("可单独查询未来 30、60 或 90 天的现金流、资金缺口、还款压力或规划建议。")
+            }
+            return LedgerQuestion(intent: .available, measure: .outlook(outlook))
+        }
         let today = snapshot.plan.window.today
         var filter = QuestionFilter(keyword: try terms.quotedKeyword())
         try terms.normalizeOperators()

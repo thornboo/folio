@@ -126,6 +126,17 @@ struct FinancialAnalysisView: View {
                     VStack(alignment: .leading, spacing: 16) {
                         switch selection.page {
                         case .cash:
+                            FolioCard {
+                                VStack(alignment: .leading, spacing: FolioLayout.rowGap) {
+                                    CashOutlookLink(snapshot: snapshot, hidden: hidden)
+                                    ForEach(report.outlookSignals, id: \.self) { signal in
+                                        if let text = report.evidence(for: signal) {
+                                            Text(text).font(FolioFont.detail).foregroundStyle(FolioTheme.warning)
+                                                .accessibilityIdentifier("finance.\(signal.rawValue)")
+                                        }
+                                    }
+                                }
+                            }
                             CashForecastView(report: report, snapshot: snapshot)
                         case .spending:
                             if let comparison = report.spending {
@@ -164,7 +175,7 @@ struct FinancialAnalysisView: View {
         .navigationTitle("财务分析")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if phase == .active, !hidden, let report = ledger.currentAnalysis, report.signals.count >= 2 {
+            if phase == .active, !hidden, let report = ledger.currentAnalysis, report.rankingSignals.count >= 2 {
                 NavigationLink {
                     ModelRequestView(mode: .analysis) { signal in
                         selection = Selection(page: signal.page)

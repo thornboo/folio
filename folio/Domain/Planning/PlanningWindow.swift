@@ -13,7 +13,7 @@ struct PlanningWindow: Equatable, Sendable {
     let usesPayday: Bool
     let expiredPayday: Bool
 
-    init?(today: String, cadence: PlanningCadence) {
+    init?(today: String, cadence: PlanningCadence, rollingDays: Int = 30) {
         // Interpret local business-day labels on a fixed calendar, independent of DST.
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = .gmt
@@ -36,7 +36,7 @@ struct PlanningWindow: Equatable, Sendable {
             expiredPayday = payday == nil
         }
 
-        guard let end = payday ?? calendar.date(byAdding: .day, value: 30, to: start),
+        guard let end = payday ?? calendar.date(byAdding: .day, value: rollingDays, to: start),
             let count = calendar.dateComponents([.day], from: start, to: end).day, count > 0
         else { return nil }
         let boundary = BusinessDay.local(end, timeZone: .gmt)

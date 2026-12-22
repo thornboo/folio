@@ -30,7 +30,11 @@ enum BackupValidation {
                 try Row.fetchOne(db, sql: "PRAGMA foreign_key_check") == nil
             else { throw BackupError.invalid }
             try checkBalances(db)
-            if version >= 2 { try checkScheduleSize(db) }
+            if version >= 14 {
+                try checkIncomePlans(db)
+            } else if version >= 2 {
+                try checkScheduleSize(db)
+            }
             if version >= 3 { try checkImportLinks(db) }
             if version >= 5 { try checkWishLinks(db) }
             if version >= 6 { try checkSavings(db) }
@@ -437,6 +441,33 @@ enum BackupValidation {
                        OR b.undone_by IS NOT NULL OR EXISTS (
                            SELECT 1 FROM transactions r WHERE r.kind='reversal' AND r.related_id=t.id AND r.status='posted'
                        )))
+                LIMIT 1
+                """)
+        guard invalid == nil else { throw BackupError.invalid }
+    }
+
+    private static func checkIncomePlans(_ db: Database) throws {
+        do {
+            try PlanningQueries.checkScheduleSize(db)
+        } catch IncomePlanError.tooManyDates { throw BackupError.invalid }
+        let invalid = try Row.fetchOne(
+            db,
+            sql: """
+                SELECT 1 FROM income_plans p JOIN operations o ON p.id=o.id
+                LEFT JOIN accounts a ON a.id=p.account_id
+                WHERE o.actor<>'user' OR o.action<>'plan' OR (p.account_id IS NOT NULL AND a.is_spendable IS NOT 1)
+                   OR NOT EXISTS (SELECT 1 FROM change_log c WHERE c.operation_id=p.id AND c.field='addIncome')
+                UNION ALL
+                SELECT 1 FROM income_occurrences i JOIN income_plans p ON p.id=i.plan_id
+                JOIN operations o ON o.id=i.id LEFT JOIN operations u ON u.id=i.reopened_by
+                LEFT JOIN transactions t ON t.id=i.transaction_id
+                WHERE o.actor<>'user' OR o.action<>CASE WHEN i.id=i.transaction_id THEN 'record' ELSE 'plan' END
+                   OR i.due_on<p.first_due_on OR (p.recurrence='once' AND i.due_on<>p.first_due_on)
+                   OR (i.transaction_id IS NOT NULL AND (t.kind<>'income' OR (i.reopened_by IS NULL
+                        AND NOT EXISTS (SELECT 1 FROM v_linkable_income v WHERE v.id=i.transaction_id))))
+                   OR (i.reopened_by IS NOT NULL AND (u.actor<>'user' OR NOT (
+                        (u.action='undo' AND u.undo_of IS i.transaction_id) OR (u.action='plan' AND EXISTS (
+                            SELECT 1 FROM change_log c WHERE c.operation_id=u.id AND c.field='unlinkIncome')))))
                 LIMIT 1
                 """)
         guard invalid == nil else { throw BackupError.invalid }

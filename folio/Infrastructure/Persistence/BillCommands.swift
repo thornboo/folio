@@ -5,26 +5,33 @@ extension LedgerStore {
     @discardableResult
     func addBill(
         name: String, amountFen: Int64, dueOn: String, accountID: String? = nil, monthlyDay: Int? = nil,
+        recurrence: PlanRecurrence? = nil,
         requestID: UUID = UUID()
     ) async throws -> String {
         guard let name = cleaned(name) else { throw LedgerError.invalidName }
         guard amountFen > 0 else { throw PlanningError.invalidAmount }
         guard CreditCycle.date(dueOn, timeZone: .gmt) != nil else { throw PlanningError.invalidDate }
-        if let monthlyDay {
-            guard CreditCycle.closingDay(for: dueOn, statementDay: monthlyDay, after: nil) == dueOn else {
+        let cadence = recurrence ?? (monthlyDay == nil ? .once : .monthly)
+        guard cadence != .once || monthlyDay == nil else { throw PlanningError.invalidBill }
+        let anchor = cadence == .once ? nil : monthlyDay ?? Int(dueOn.suffix(2))
+        if let anchor {
+            guard CreditCycle.closingDay(for: dueOn, statementDay: anchor, after: nil) == dueOn else {
                 throw PlanningError.invalidDate
             }
         }
+        let unit = cadence == .once || cadence == .monthly ? nil : cadence.rawValue
         let command = try LedgerCommand(requestID, date: Date())
         return try await queue.write { db in
-            let fields = [name, String(amountFen), dueOn, accountID, monthlyDay.map(String.init)]
+            var fields: [String?] = [name, String(amountFen), dueOn, accountID, anchor.map(String.init)]
+            if let unit { fields.append(unit) }
             guard try command.beginPlanChange(db, field: "addBill", values: fields) else { return command.id }
             if let accountID { try command.checkAccount(accountID, in: db) }
             try db.execute(
                 sql: """
-                    INSERT INTO cash_commitments(id,name,direction,amount_minor,due_on,account_id,monthly_day)
-                    VALUES (?,?,'out',?,?,?,?)
-                    """, arguments: [command.id, name, amountFen, dueOn, accountID, monthlyDay])
+                    INSERT INTO cash_commitments(id,name,direction,amount_minor,due_on,account_id,monthly_day,repeat_unit)
+                    VALUES (?,?,'out',?,?,?,?,?)
+                    """, arguments: [command.id, name, amountFen, dueOn, accountID, anchor, unit])
+            if anchor != nil { try PlanningQueries.checkScheduleSize(db) }
             return command.id
         }
     }
