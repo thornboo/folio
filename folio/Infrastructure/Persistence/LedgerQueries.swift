@@ -24,7 +24,8 @@ extension LedgerStore {
             savings: savings,
             plan: try PlanningQueries.plan(db, today: today, cash: cash, accounts: accounts, entries: entries),
             expenseCategories: try ManualJournal.expenseCategories(db),
-            balanceChecks: try BalanceQueries.checks(db), fundItems: try FundQueries.items(db))
+            balanceChecks: try BalanceQueries.checks(db), fundItems: try FundQueries.items(db),
+            financingPlans: try FinancingQueries.plans(db))
     }
 
     /// The payment form and the write transaction must agree on funds held by this account.
@@ -51,8 +52,8 @@ extension LedgerStore {
     }
 }
 
-/// A manual journal has a single outgoing line. Repayments may have many incoming
-/// principal lines on the same account. Read the total once from the outgoing line.
+/// Repayments and collections have one cash line and any number of allocations.
+/// Read the actual amount once, and keep principal separate from reporting costs.
 enum ManualJournal {
     private static let categoryPath = "coalesce(parent.name || ' / ', '') || c.name"
 
@@ -84,7 +85,8 @@ enum ManualJournal {
             sql: """
                 SELECT COALESCE(sum(p.amount_minor - \(returnedAmount)),0)
                 FROM transactions t JOIN postings p ON p.transaction_id = t.id AND p.amount_minor > 0
-                WHERE t.business_day = ? AND t.status = 'posted' AND t.kind = 'expense'
+                WHERE t.business_day = ? AND t.status = 'posted'
+                    AND (t.kind = 'expense' OR (t.kind='repayment' AND p.component IN ('interest','fee')))
                     AND t.id = t.operation_id
                     AND NOT EXISTS (
                         SELECT 1 FROM transactions r
@@ -99,8 +101,11 @@ enum ManualJournal {
                    EXISTS(SELECT 1 FROM fund_events e WHERE e.transaction_id=t.id) AS settles_fund,
                    t.id IN (SELECT expense_id FROM v_fund_progress WHERE kind='refund' AND is_open=1)
                         AS pending_refund,
-                   -credit.amount_minor AS amount, src.id AS account_id, src.name AS account_name,
-                   dst.id AS destination_id, dst.name AS destination_name,
+                   CASE WHEN t.kind='collection' THEN debit.amount_minor ELSE -credit.amount_minor END AS amount,
+                   src.id AS account_id, src.name AS account_name,
+                   coalesce(m.account_id,dst.id) AS destination_id, coalesce(m.name,dst.name) AS destination_name,
+                   m.plan_id, m.kind AS financing_kind, m.principal_minor, m.interest_minor, m.fee_minor,
+                   fs.plan_id AS financed_plan,
                    \(categoryPath) AS category, undo.occurred_at AS reversed_at, item.statement_id,
                    CASE WHEN t.kind='income' THEN credit.id ELSE debit.id END AS category_posting,
                    d.category_id, d.project_id, d.manually_locked, d.operation_id AS category_operation,
@@ -121,8 +126,13 @@ enum ManualJournal {
             JOIN postings debit ON debit.rowid = (
                 SELECT p.rowid FROM postings p WHERE p.transaction_id = t.id AND p.amount_minor > 0 LIMIT 1
             )
-            JOIN postings credit ON credit.transaction_id = t.id AND credit.amount_minor < 0
-            JOIN accounts src ON src.id = CASE WHEN t.kind IN ('income','refund') THEN debit.account_id ELSE credit.account_id END
+            JOIN postings credit ON credit.rowid = (
+                SELECT p.rowid FROM postings p WHERE p.transaction_id = t.id AND p.amount_minor < 0 LIMIT 1
+            )
+            LEFT JOIN v_financing_movements m ON m.transaction_id=t.id
+            LEFT JOIN v_financed_sources fs ON fs.source_id=t.id
+            JOIN accounts src ON src.id = CASE WHEN t.kind IN ('income','refund','collection','loan_draw')
+                                               THEN debit.account_id ELSE credit.account_id END
             LEFT JOIN accounts dst ON dst.id = debit.account_id AND t.kind IN ('transfer','repayment')
             LEFT JOIN installments item ON item.id = CASE WHEN t.kind = 'repayment' THEN debit.installment_id
                                                           WHEN t.kind = 'expense' THEN t.id END
@@ -137,7 +147,8 @@ enum ManualJournal {
                 SELECT min(id) FROM cash_commitments WHERE settled_by=t.id AND direction='out'
             )
             LEFT JOIN transactions undo ON undo.related_id = t.id AND undo.kind = 'reversal' AND undo.status = 'posted'
-            WHERE t.status = 'posted' AND t.kind IN ('expense','income','transfer','repayment','refund') AND t.id = o.id
+            WHERE t.status='posted' AND t.id=o.id
+              AND (t.kind IN ('expense','income','transfer','repayment','refund') OR m.plan_id IS NOT NULL)
             """
         var arguments: StatementArguments = []
         if let id {
@@ -160,6 +171,14 @@ enum ManualJournal {
                 locked: row["manually_locked"] ?? false, exists: operation != nil,
                 agentAssigned: row["agent_assigned"], parentName: row["parent_category"],
                 archived: row["category_archived"])
+            let movement: FinancingMovement? = try (row["plan_id"] as String?).map { planID in
+                guard let kind = FinancingKind(rawValue: row["financing_kind"]) else {
+                    throw LedgerError.inconsistentData
+                }
+                return FinancingMovement(
+                    planID: planID, kind: kind, principalFen: row["principal_minor"],
+                    interestFen: row["interest_minor"], feeFen: row["fee_minor"])
+            }
             return LedgerEntry(
                 id: row["id"], draft: draft, accountName: row["account_name"],
                 destinationName: row["destination_name"],
@@ -174,7 +193,8 @@ enum ManualJournal {
                 linkedWish: (row["wish_id"] as String?).map { .init(id: $0, name: row["wish_name"]) },
                 savingsLinkedFen: row["savings_linked"],
                 classification: kind == .expense || kind == .income ? classification : nil,
-                settlesFund: row["settles_fund"], hasPendingRefund: row["pending_refund"])
+                settlesFund: row["settles_fund"], hasPendingRefund: row["pending_refund"],
+                financing: movement, financedPlanID: row["financed_plan"])
         }
     }
 }

@@ -22,7 +22,10 @@ struct CreditAccountView: View {
                         item: item, hidden: hidden,
                         entry: snapshot.entries.first { $0.id == item.id }, present: present)
                 }
-                CreditGroup(title: "已结清账单", items: settled, unit: "期") { statement($0) }
+                CreditGroup(
+                    title: settled.contains { $0.financedFen > 0 } ? "已处理账单" : "已结清账单",
+                    items: settled, unit: "期"
+                ) { statement($0) }
                 accountInfo
             }
             .frame(maxWidth: FolioLayout.maxContentWidth)
@@ -52,6 +55,10 @@ struct CreditAccountView: View {
                 leftID: "credit.total.left",
                 rightTitle: "已出账待还", rightValue: hidden ? "••••••" : Yuan.format(card.billedFen),
                 rightID: "credit.total.right")
+            if !hidden && card.installmentFen > 0 {
+                PlanValueLine("分期未还本金", amount: Yuan.format(card.installmentFen))
+                    .accessibilityIdentifier("credit.installment")
+            }
             if !hidden && card.creditBalanceFen > 0 {
                 PlanValueLine("溢缴款", amount: Yuan.format(card.creditBalanceFen))
                 Text("仅抵扣本账户消费，不计入可用现金。")
@@ -100,6 +107,7 @@ struct CreditAccountView: View {
                         .font(FolioFont.caption).foregroundStyle(FolioTheme.secondaryText)
                 }
             }
+            FinancingCenterLink(snapshot: snapshot, hidden: hidden, cardID: card.id)
         }
     }
 
@@ -203,7 +211,7 @@ struct StatementStatus: View {
     var body: some View {
         let overdue = bill.isOverdue(on: BusinessDay.local(Date()))
         let color = bill.isPaid ? FolioTheme.positive : (overdue ? FolioTheme.warning : FolioTheme.secondaryText)
-        let settled = bill.paidFen < bill.amountFen ? "已结清" : "已还清"
+        let settled = bill.financedFen > 0 ? "已转分期" : (bill.paidFen < bill.amountFen ? "已结清" : "已还清")
         Text(bill.isPaid ? settled : overdue ? "已逾期" : bill.paidFen > 0 ? "部分已还" : "待还款")
             .font(FolioFont.caption.weight(.medium))
             .foregroundStyle(color)

@@ -20,8 +20,9 @@ enum QuestionParser {
         try terms.accounts(in: snapshot, filter: &filter)
         let namedWish = try terms.entity(snapshot.wishes.map { ($0.draft.name, $0.id) })
         let namedSaving = try terms.entity(snapshot.savings.goals.map { ($0.draft.name, $0.id) })
-        let credit =
-            filter.accountKind?.isCredit == true || snapshot.creditAccounts.contains { $0.id == filter.accountID }
+        let debtAccount =
+            filter.financingKind != nil || filter.accountKind?.isCredit == true
+            || snapshot.creditAccounts.contains { $0.id == filter.accountID }
         let dates = try periods(&terms, today: today)
         try terms.amount(in: &filter)
         let perDay = terms.take(["平均每天", "平均一天", "每天平均", "每一天", "日均", "每天", "一天"])
@@ -97,7 +98,7 @@ enum QuestionParser {
             if wish != nil && (wishes || savings || !expenses) { return .wishes }
             if saving != nil || savings { return .savings }
             if wishes { return .wishes }
-            if debt || needsPayment || (credit && (due || balance)) { return .debt }
+            if debt || needsPayment || (debtAccount && (due || balance)) { return .debt }
             if due { return .due }
             if available || payday || asksDays { return .available }
             if balance { return .balance }
@@ -153,7 +154,7 @@ enum QuestionParser {
         if let suggested, suggested == .unclear || (requested != nil && suggested != requested) {
             throw QuestionClarification("模型和本机未能确认同一个问题。请直接用本机查询，或换个更具体的说法。")
         }
-        let fallback: QuestionIntent? = credit ? .debt : (hasCondition ? .expenses : nil)
+        let fallback: QuestionIntent? = debtAccount ? .debt : (hasCondition ? .expenses : nil)
         guard let intent = requested ?? suggested ?? prior?.intent ?? fallback, intent != .unclear else {
             throw unknown
         }
@@ -178,6 +179,11 @@ enum QuestionParser {
             filter.accountKind = prior.filter.accountKind
         }
         var query = LedgerQuestion(intent: intent, filter: filter, wishID: wish, savingsID: saving)
+        if intent == .debt {
+            query.creditDebtOnly =
+                wording.has("信用欠款")
+                || (prior?.creditDebtOnly == true && !clearAll && !clearAccount && filter.financingKind == nil)
+        }
         if perDay && perEntry { throw unknown }
         if perDay {
             query.measure = .daily

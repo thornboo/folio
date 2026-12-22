@@ -137,7 +137,7 @@ extension LedgerStore {
             try command.checkAccount(destination, in: db)
             try command.insertLine(db, account: input.accountID, amount: -input.amountFen)
             try command.insertLine(db, account: destination, amount: input.amountFen)
-        case .repayment, .refund:
+        case .repayment, .refund, .loanDraw, .loanOut, .collection:
             throw CreditError.invalidRepayment
         }
         try command.post(db, batch: batch)
@@ -175,6 +175,7 @@ extension LedgerStore {
                 throw LedgerError.unknownEntry
             }
             guard !original.isReversed else { throw LedgerError.alreadyReversed }
+            guard original.financing == nil else { throw FinancingError.financed }
             let onlyCategoryChanged =
                 original.draft.kind == input.kind
                 && original.draft.amountFen == input.amountFen
@@ -200,6 +201,7 @@ extension LedgerStore {
                 return original.id
             }
 
+            guard original.financedPlanID == nil else { throw FinancingError.financed }
             guard original.refundedFen == 0 else { throw LedgerError.dependentRefund }
             guard !original.fundLinked else { throw FundError.linkedEntry }
             guard original.statementID == nil else { throw CreditError.billedPurchase }
@@ -255,11 +257,16 @@ extension LedgerStore {
             throw LedgerError.unknownEntry
         }
         guard !original.isReversed else { throw LedgerError.alreadyReversed }
+        guard original.financedPlanID == nil else { throw FinancingError.financed }
         guard original.refundedFen == 0 else { throw LedgerError.dependentRefund }
         if original.hasPendingRefund { throw FundError.pendingRefund }
         guard original.savingsLinkedFen == 0 else { throw SavingsError.linked }
         guard command.seconds >= Int64(original.occurredAt.timeIntervalSince1970) else {
             throw LedgerError.invalidDate
+        }
+        // Check the latest active payment before undo_of removes it from the schedule.
+        if let movement = original.financing {
+            try command.prepareFinancingUndo(db, original: original, movement: movement)
         }
         try command.start(db, action: "undo", undoOf: original.id)
         try command.reopenSources(db, transactionID: original.id)
@@ -283,6 +290,9 @@ extension LedgerStore {
             affectedDay = day
         }
         try command.post(db, batch: batch, on: affectedDay)
+        if let movement = original.financing {
+            try command.finishFinancingUndo(db, original: original, movement: movement)
+        }
         if original.settlesFund { try FundQueries.reopen(db, original: original, undo: command) }
         if original.kind == .repayment {
             try command.restoreDebtReserves(db, repayment: original.id)
@@ -401,14 +411,17 @@ struct LedgerCommand: Sendable {
     }
 
     @discardableResult
-    func insertLine(_ db: Database, account: String, amount: Int64, principalFor installment: String? = nil) throws
+    func insertLine(
+        _ db: Database, account: String, amount: Int64, principalFor installment: String? = nil,
+        component: String = "principal"
+    ) throws
         -> String
     {
         let lineID = UUID().uuidString
         try db.execute(
             sql: """
                 INSERT INTO postings(id,transaction_id,account_id,amount_minor,installment_id,component) VALUES (?,?,?,?,?,?)
-                """, arguments: [lineID, id, account, amount, installment, installment == nil ? nil : "principal"])
+                """, arguments: [lineID, id, account, amount, installment, installment == nil ? nil : component])
         return lineID
     }
 

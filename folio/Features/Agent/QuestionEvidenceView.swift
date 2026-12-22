@@ -27,7 +27,10 @@ struct QuestionEvidenceView: View {
                             Text(verbatim: evidence.title).textCase(nil)
                                 .accessibilityIdentifier("questions.evidence.title")
                         } footer: {
-                            Text("仅显示计入本次答案的流水。消费按扣除关联退款后的金额展示。")
+                            Text(
+                                evidence.intent == .repayments
+                                    ? "按每笔实际还款金额展示，包含本金、利息和手续费。"
+                                    : "仅显示计入本次答案的流水。消费扣除关联退款，借贷只计实收实付的利息和手续费。")
                         }
                         .listRowBackground(FolioTheme.card)
                     }
@@ -51,11 +54,12 @@ struct QuestionEvidenceView: View {
     }
 
     private func row(_ entry: LedgerEntry) -> some View {
-        let amount = entry.kind == .expense ? entry.amountFen - entry.refundedFen : entry.amountFen
+        let amount = QuestionLedger.amount(for: entry, intent: evidence.intent)
         let merchant = QuestionLedger.merchant(for: entry, in: snapshot)
-        let title = merchant ?? entry.title
-        let category = entry.category == title ? nil : entry.category
-        let memo = entry.memo == title ? nil : entry.memo
+        let title = entry.financing?.kind.title ?? merchant ?? entry.title
+        let category =
+            entry.reportingCategory == title || evidence.intent == .repayments ? nil : entry.reportingCategory
+        let memo = entry.memo == title || entry.financing != nil ? nil : entry.memo
         let style = entry.categoryStyle
         return HStack(alignment: .top, spacing: 12) {
             FolioIconBadge(symbol: style.symbol, color: style.color, size: 36)
@@ -67,7 +71,7 @@ struct QuestionEvidenceView: View {
                 }
                 .font(.subheadline.weight(.semibold))
                 Text([entry.businessDay, entry.kind.title, category].compactMap { $0 }.joined(separator: " · "))
-                Text(verbatim: entry.subtitle)
+                if entry.financing == nil { Text(verbatim: entry.subtitle) }
                 if let channel = QuestionLedger.paymentChannel(entry, in: snapshot), channel != entry.channel {
                     Text(verbatim: "统计渠道 · \(channel)")
                 }

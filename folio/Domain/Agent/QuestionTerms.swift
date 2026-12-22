@@ -146,6 +146,9 @@ struct QuestionTerms {
         }
         let types: [(String, AccountKind)] = [
             ("信用卡", .creditCard), ("银行卡", .bank), ("先用后付", .payLater), ("钱包", .wallet),
+            ("消费贷款", .consumerLoan), ("消费贷", .consumerLoan),
+            ("个人借款", .personalPayable), ("个人借入", .personalPayable),
+            ("个人借出", .receivable), ("应收款", .receivable),
         ]
         for (word, type) in types where take([word]) {
             guard filter.accountID == nil, filter.accountKind == nil else {
@@ -191,7 +194,7 @@ struct QuestionTerms {
     mutating func category(in snapshot: LedgerSnapshot) throws -> String? {
         var paths = Set(snapshot.expenseCategories.map(\.path))
         paths.formUnion(EntryKind.expense.categories + EntryKind.income.categories)
-        paths.formUnion(snapshot.entries.lazy.compactMap(\.category))
+        paths.formUnion(snapshot.entries.lazy.compactMap(\.reportingCategory))
         paths.insert("未分类")
         var aliases = [(String, String)]()
         for path in paths {

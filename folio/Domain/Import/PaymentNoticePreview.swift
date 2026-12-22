@@ -178,6 +178,9 @@ private struct NoticeLedger {
         case .expense: break
         case .income, .unknown: return .review(.manual)
         }
+        if let label = first.merchant, let reason = ImportReason.financing(in: label, flow: .outgoing, exact: true) {
+            return .review(reason)
+        }
         guard let account else { return .review(.missingAccount) }
         for notice in notices {
             guard let time = notice.occurredAt else { continue }
@@ -241,9 +244,12 @@ private struct NoticeLedger {
                 return line.nearReceipt(time, merchant: first.merchant)
                     || (line.dateOnly && line.day == BusinessDay.local(time))
             })
-            || entries.values.contains(where: {
-                $0.kind != .income && $0.kind != .refund && $0.amountFen == first.amountFen
-                    && abs($0.occurredAt.timeIntervalSince(time)) <= 120
+            || entries.values.contains(where: { entry in
+                if let flow = entry.financingDirection {
+                    guard flow == .outgoing && entry.draft.accountID == account.id else { return false }
+                }
+                return entry.kind != .income && entry.kind != .refund && entry.amountFen == first.amountFen
+                    && abs(entry.occurredAt.timeIntervalSince(time)) <= 120
             })
         {
             return .review(.candidate)

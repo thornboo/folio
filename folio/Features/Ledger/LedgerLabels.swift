@@ -49,16 +49,34 @@ extension EntryKind {
         case .transfer: "转账"
         case .repayment: "还款"
         case .refund: "退款"
+        case .loanDraw: "借入"
+        case .loanOut: "借出"
+        case .collection: "收回借款"
+        }
+    }
+
+    var movementSymbol: String? {
+        switch self {
+        case .transfer: "arrow.left.arrow.right"
+        case .repayment: "creditcard.fill"
+        case .loanDraw: "arrow.down.left.circle.fill"
+        case .loanOut: "arrow.up.right.circle.fill"
+        case .collection: "arrow.down.to.line.circle.fill"
+        default: nil
         }
     }
 }
 
 extension LedgerEntry {
-    var title: String { memo ?? category ?? kind.title }
+    var title: String {
+        if financing != nil && memo == destinationName { return kind.title }
+        return memo ?? category ?? kind.title
+    }
 
     func matchesLedgerSearch(_ query: String) -> Bool {
-        query.isEmpty || [title, subtitle, category ?? "", kind.title, channel ?? ""]
-            .contains { $0.localizedCaseInsensitiveContains(query) }
+        query.isEmpty
+            || [title, subtitle, reportingCategory ?? "", kind.title, channel ?? "", financing?.kind.title ?? ""]
+                .contains { $0.localizedCaseInsensitiveContains(query) }
     }
 
     var localTimeLabel: String {
@@ -67,8 +85,7 @@ extension LedgerEntry {
 
     var symbol: String {
         if isReversed { return "arrow.uturn.backward.circle" }
-        if kind == .transfer { return "arrow.left.arrow.right" }
-        if kind == .repayment { return "creditcard.fill" }
+        if let symbol = kind.movementSymbol { return symbol }
         if kind == .refund { return "arrow.uturn.left.circle" }
         if kind == .income { return "arrow.down.left.circle" }
         if title.contains("咖啡") || title.localizedCaseInsensitiveContains("coffee") { return "cup.and.saucer" }
@@ -85,13 +102,31 @@ extension LedgerEntry {
     }
 
     var subtitle: String {
-        if let destinationName { return "\(accountName) → \(destinationName)" }
+        if let destinationName {
+            if kind == .loanDraw || kind == .collection { return "\(destinationName) → \(accountName)" }
+            return "\(accountName) → \(destinationName)"
+        }
         return [channel, accountName].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    var accountingNote: String? {
+        switch kind {
+        case .repayment where expenseFen > 0: "仅息费计入支出"
+        case .collection where incomeFen > 0: "仅息费计入收入"
+        case .transfer, .repayment, .loanDraw, .loanOut, .collection: "不计收支"
+        default: nil
+        }
     }
 
     func amount(hidden: Bool) -> String {
         if hidden { return "••••" }
-        let sign = kind == .expense ? "−" : (kind == .income || kind == .refund) ? "+" : ""
+        let sign =
+            switch kind {
+            case .expense, .loanOut: "−"
+            case .income, .refund, .loanDraw, .collection: "+"
+            case .repayment: financing == nil ? "" : "−"
+            case .transfer: ""
+            }
         return sign + Yuan.format(amountFen)
     }
 }
@@ -175,6 +210,7 @@ extension SavingsError: LocalizedError {
 }
 
 func messageForLedgerError(_ error: Error) -> String {
+    if let message = (error as? FinancingError)?.errorDescription { return message }
     if let message = (error as? FundError)?.errorDescription { return message }
     if let message = (error as? BalanceCheckError)?.errorDescription { return message }
     if let message = (error as? SavingsError)?.errorDescription { return message }

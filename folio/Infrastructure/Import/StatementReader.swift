@@ -273,6 +273,14 @@ private struct StatementRow {
         {
             return (.refund, .refund)
         }
+        // Keep these rows as evidence only. The user must identify a separately recorded cash movement.
+        let description = ["附言", "交易描述", "用途", "交易用途", "备注"].map { value([$0]) }.joined(separator: " ")
+        if let reason = ImportReason.financing(in: trade + " " + description, flow: flow)
+            ?? ImportReason.financing(in: item, flow: flow, exact: true)
+            ?? ImportReason.financing(in: party, flow: flow, exact: true)
+        {
+            return (.other, reason)
+        }
         if text.contains("还款") || text.contains("还信用卡") || text.contains("还花呗") { return (.repayment, .repayment) }
         let salary = flow == .incoming && (party.contains("工资代发") || trade.contains("工资薪金"))
         if (!salary && text.contains("理财"))

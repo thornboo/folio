@@ -40,7 +40,10 @@ struct WalletTabView: View {
         .alert("净资金怎么算", isPresented: $showingCalculation) {
             Button("知道了", role: .cancel) {}
         } message: {
-            Text("净资金 = 可用现金 + 待退押金 + 信用账户溢缴款 − 信用欠款。可用现金已扣除冻结款，包含储蓄和心愿预留。押金退回后才可使用，溢缴款只抵扣同一信用账户的消费。")
+            Text(
+                "净资金 = 可用现金 + 待退押金 + 信用账户溢缴款 + 借出未收本金 − 信用欠款 − 借款未还本金。"
+                    + "信用欠款已含信用分期本金。可用现金扣除了冻结款，包含储蓄和心愿预留。"
+                    + "借出款和押金收回后才可使用，溢缴款只抵扣同一信用账户的消费。")
         }
     }
 
@@ -87,6 +90,8 @@ struct WalletTabView: View {
                 .accessibilityIdentifier("wallet.balance")
                 FolioDivider()
                 FundCenterLink(snapshot: snapshot, hidden: hidden)
+                FolioDivider()
+                FinancingCenterLink(snapshot: snapshot, hidden: hidden)
             }
             .padding(.horizontal, FolioLayout.cardInset)
             .padding(.vertical, 4)
@@ -125,7 +130,15 @@ struct WalletTabView: View {
                 PlanValueLine("待退押金", amount: Yuan.format(deposit))
                     .accessibilityIdentifier("wallet.deposit")
             }
-            if !hidden, let payment = snapshot.nextCreditPayment {
+            if !hidden, let loans = snapshot.loanDebtFen, loans > 0 {
+                PlanValueLine("借款未还本金", amount: Yuan.format(loans))
+                    .accessibilityIdentifier("wallet.loanDebt")
+            }
+            if !hidden, let receivable = snapshot.receivableFen, receivable > 0 {
+                PlanValueLine("借出未收本金", amount: Yuan.format(receivable))
+                    .accessibilityIdentifier("wallet.receivable")
+            }
+            if !hidden, let payment = nextPayment {
                 FolioDivider(inset: 0)
                 upcoming(payment)
             }
@@ -136,12 +149,23 @@ struct WalletTabView: View {
         hidden ? "••••••" : amount.map(Yuan.format) ?? missing
     }
 
+    private var nextPayment: CreditDue? {
+        let credit = snapshot.nextCreditPayment
+        let contracts = snapshot.plan.payments.filter { $0.planID != nil }
+        guard let financing = contracts.min(by: { ($0.dueOn, $0.id) < ($1.dueOn, $1.id) })
+        else { return credit }
+        if let credit, credit.dueOn <= financing.dueOn { return credit }
+        return financing
+    }
+
     private func upcoming(_ payment: CreditDue) -> some View {
         let late = payment.dueOn < snapshot.plan.window.today
         let title = payment.estimated ? "预计还款" : (late ? "逾期待还" : "下一笔还款")
         let tint = late ? FolioTheme.warning : FolioTheme.accent
         return Button {
-            if let statementID = payment.statementID {
+            if let id = payment.planID {
+                push(.financingPlan(id))
+            } else if let statementID = payment.statementID {
                 push(.statement(payment.creditID, statementID))
             } else {
                 push(.credit(payment.creditID))
@@ -158,7 +182,7 @@ struct WalletTabView: View {
         }
         .buttonStyle(.plain)
         .padding(.vertical, -6)
-        .accessibilityHint(payment.estimated ? "查看未出账消费" : "查看本期账单和还款记录")
+        .accessibilityHint(payment.planID != nil ? "查看合同和还款记录" : (payment.estimated ? "查看未出账消费" : "查看本期账单和还款记录"))
         .accessibilityIdentifier("wallet.nextPayment")
     }
 
@@ -290,6 +314,8 @@ struct WalletTabView: View {
                         if card.unbilledFen > 0 {
                             Text("未出账 \(Yuan.format(card.unbilledFen))")
                         }
+                    } else if card.installmentFen > 0 {
+                        Text("分期本金 \(Yuan.format(card.installmentFen))")
                     } else if card.heldFen > 0 {
                         Text("冻结及待结算 \(Yuan.format(card.heldFen))")
                     } else if card.creditBalanceFen > 0 {

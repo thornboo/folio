@@ -7,7 +7,7 @@ enum QuestionIntent: String, Sendable, CaseIterable, Encodable {
 
     nonisolated var title: String {
         switch self {
-        case .expenses: "消费支出"
+        case .expenses: "支出"
         case .income: "收入"
         case .summary: "收支结余"
         case .largest: "最大一笔消费"
@@ -19,7 +19,7 @@ enum QuestionIntent: String, Sendable, CaseIterable, Encodable {
         case .balance: "账户余额"
         case .available: "可支配金额"
         case .due: "待付账单"
-        case .debt: "信用欠款"
+        case .debt: "欠款"
         case .savings: "储蓄进度"
         case .wishes: "心愿进度"
         case .pending: "待确认账单"
@@ -46,6 +46,15 @@ struct QuestionFilter: Equatable, Sendable {
     /// Inclusive bounds on the amount actually counted, in fen.
     var minFen: Int64?
     var maxFen: Int64?
+
+    var financingKind: FinancingKind? {
+        switch accountKind {
+        case .consumerLoan: .consumer
+        case .personalPayable: .borrow
+        case .receivable: .lend
+        default: nil
+        }
+    }
 }
 
 /// Only inferred locally. A date-qualified obligation or a daily figure cannot
@@ -65,6 +74,7 @@ struct LedgerQuestion: Equatable, Sendable {
     var wishID: String?
     var savingsID: String?
     var measure: QuestionMeasure = .total
+    var creditDebtOnly = false
 }
 
 struct QuestionAnswer: Sendable {
@@ -80,6 +90,7 @@ struct QuestionAnswer: Sendable {
     struct Evidence: Sendable, Identifiable {
         let title: String
         let entryIDs: [String]
+        let intent: QuestionIntent
         var id: String { title }
     }
 

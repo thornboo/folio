@@ -79,6 +79,7 @@ private struct ImportUndoPlan {
                         UNION ALL SELECT 1 FROM goal_purchases WHERE transaction_id=o.transaction_id AND unlinked_by IS NULL
                         UNION ALL SELECT 1 FROM savings_events WHERE transaction_id=o.transaction_id AND unlinked_by IS NULL
                         UNION ALL SELECT 1 FROM installments WHERE id=o.transaction_id AND statement_id IS NOT NULL
+                        UNION ALL SELECT 1 FROM v_financed_sources WHERE source_id=o.transaction_id
                         UNION ALL SELECT 1 FROM posting_details d JOIN postings p ON p.id=d.posting_id
                             WHERE p.transaction_id=o.transaction_id AND d.operation_id<>p.transaction_id
                               AND (d.operation_id IS NOT owned.operation_id OR d.posting_id IS NOT owned.posting_id)

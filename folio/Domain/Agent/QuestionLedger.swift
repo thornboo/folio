@@ -13,7 +13,7 @@ enum QuestionLedger {
                 title: scope.measureName + query.intent.title, amountFen: current.amount,
                 summary: ([current.dates, current.count] + scope.labels).joined(separator: " · "),
                 note: scope.measureNote + scope.note, insight: current.insight)
-            if let evidence = current.evidence { answer.evidence.append(evidence) }
+            if let evidence = current.evidence(for: query.intent) { answer.evidence.append(evidence) }
             if let comparison = query.comparison {
                 guard comparison.start != period.start || comparison.end != period.end else {
                     throw QuestionClarification("请选择两个不同的时间段进行比较。")
@@ -31,7 +31,7 @@ enum QuestionLedger {
                     answer.insight = change == 0 ? "和对比期持平。" : "本期\(scope.measureName)\(trend)\(verb)了 \(magnitude)。"
                     answer.rows.append(.init("\(scope.measureName)较对比期", change == 0 ? "持平" : difference))
                 }
-                if let evidence = prior.evidence { answer.evidence.append(evidence) }
+                if let evidence = prior.evidence(for: query.intent) { answer.evidence.append(evidence) }
             }
             let slots = 5 - answer.rows.count
             answer.rows += current.rows.prefix(slots)
@@ -47,6 +47,7 @@ enum QuestionLedger {
     /// A matched statement can describe a manual entry without owning it.
     /// When sources disagree, prefer the payment platform over the funding bank.
     static func merchant(for entry: LedgerEntry, in snapshot: LedgerSnapshot) -> String? {
+        guard entry.financing == nil else { return nil }
         var platform = Set<String>()
         var bank = Set<String>()
         for event in sources(for: entry, in: snapshot) {
@@ -88,6 +89,17 @@ enum QuestionLedger {
         return platforms.count == 1 ? platforms.first?.name : recorded
     }
 
+    /// The user can ask about the amount repaid or the cost of the same payment.
+    /// The evidence list must use the same measure as the answer.
+    static func amount(for entry: LedgerEntry, intent: QuestionIntent) -> Int64 {
+        switch intent {
+        case .repayments, .transfers, .refunds: entry.amountFen
+        case .income: entry.incomeFen
+        case .summary: entry.incomeFen > 0 ? entry.incomeFen : entry.expenseFen
+        default: entry.expenseFen
+        }
+    }
+
     private struct Report {
         let dates: String
         let amount: Int64?
@@ -96,8 +108,8 @@ enum QuestionLedger {
         let ids: [String]
         var insight: String?
 
-        var evidence: QuestionAnswer.Evidence? {
-            ids.isEmpty ? nil : .init(title: "\(dates) · \(ids.count) 笔", entryIDs: ids)
+        func evidence(for intent: QuestionIntent) -> QuestionAnswer.Evidence? {
+            ids.isEmpty ? nil : .init(title: "\(dates) · \(ids.count) 笔", entryIDs: ids, intent: intent)
         }
     }
 
@@ -125,7 +137,12 @@ enum QuestionLedger {
                 query.intent != .small || limitFen > 0
             else { throw QuestionClarification("请检查单笔金额的上下限。") }
             var labels: [String] = []
-            if filter.accountID != nil || filter.accountKind != nil {
+            if let kind = filter.financingKind {
+                let ids = snapshot.financingPlans.filter { $0.kind == kind }.map(\.accountID)
+                guard !ids.isEmpty else { throw QuestionClarification("账本中没有对应类型的借贷记录。") }
+                accountIDs = Set(ids)
+                labels.append(kind.title)
+            } else if filter.accountID != nil || filter.accountKind != nil {
                 let accounts = ImportAccount.choices(snapshot.accounts, snapshot.creditAccounts).filter {
                     (filter.accountID == nil || filter.accountID == $0.id)
                         && (filter.accountKind == nil || filter.accountKind == $0.kind)
@@ -205,19 +222,21 @@ enum QuestionLedger {
             switch intent {
             case .refunds: "按退款到账日统计，分类沿用原消费。退款已冲减原消费，不计入收入。"
             case .transfers: "按转账日统计，含转入和转出。每笔只计一次，不计入收支。"
-            case .repayments: "按实际还款日统计。消费已在记账时计入支出，还款不再扣减。"
-            case .income: "仅统计已入账收入，不含退款、转账和还款。"
+            case .repayments: "按实际还款日统计全部还款金额。其中只有实付利息和手续费计入支出。"
+            case .income: "含收回借款时实收的利息和手续费。借入、收回本金、退款和转账不计入收入。"
             case .merchants: "仅按已识别的商户汇总消费净额，已扣除关联退款。"
-            case .summary: "结余为收入减去消费净额。退款冲减原消费，转账和还款不计入收支。"
+            case .summary: "结余为收入减去净支出。退款冲减原消费，借贷只计实收实付的利息和手续费。"
+            case .expenses: "消费已扣除关联退款。还款只计实付的利息和手续费，借出本金不计入支出。"
             default: "按消费日统计净支出，已扣除关联退款，不含已全额退款的消费。"
             }
         }
 
         private func includes(_ kind: EntryKind) -> Bool {
             switch intent {
-            case .expenses, .largest, .merchants, .small: kind == .expense
-            case .income: kind == .income
-            case .summary: kind == .income || kind == .expense
+            case .largest, .merchants, .small: kind == .expense
+            case .expenses: kind == .expense || kind == .repayment
+            case .income: kind == .income || kind == .collection
+            case .summary: kind == .income || kind == .expense || kind == .repayment || kind == .collection
             case .refunds: kind == .refund
             case .transfers: kind == .transfer
             case .repayments: kind == .repayment
@@ -234,8 +253,8 @@ enum QuestionLedger {
             if let category = filter.category {
                 let source = entry.originalExpenseID.flatMap { originals[$0] } ?? entry
                 if category == "未分类" {
-                    guard source.category == nil else { return false }
-                } else if category != source.category && category != source.primaryCategory {
+                    guard source.reportingCategory == nil else { return false }
+                } else if category != source.reportingCategory && category != source.primaryCategory {
                     return false
                 }
             }
@@ -272,7 +291,7 @@ enum QuestionLedger {
                 guard entry.amountFen > 0, (0...entry.amountFen).contains(entry.refundedFen) else {
                     throw QuestionClarification("有流水的金额或退款异常，请先核对账单。")
                 }
-                let net = entry.kind == .expense ? entry.amountFen - entry.refundedFen : entry.amountFen
+                let net = QuestionLedger.amount(for: entry, intent: intent)
                 guard net > 0, net >= (filter.minFen ?? 0), net <= (filter.maxFen ?? .max) else { continue }
                 if intent == .largest {
                     guard net >= total else { continue }
@@ -303,13 +322,14 @@ enum QuestionLedger {
                     }
                     group = name
                 case .transfers, .repayments:
-                    group = entry.accountName + " → " + (entry.destinationName ?? "未注明账户")
-                case .summary: group = entry.kind == .income ? "收入" : "净支出"
+                    group =
+                        entry.financing?.kind.title ?? (entry.accountName + " → " + (entry.destinationName ?? "未注明账户"))
+                case .summary: group = entry.incomeFen > 0 ? "收入" : "净支出"
                 case .refunds: group = entry.accountName
                 case .small: group = entry.primaryCategory ?? "未分类"
-                default: group = entry.category ?? "未分类"
+                default: group = entry.reportingCategory ?? "未分类"
                 }
-                if intent == .summary && entry.kind == .income {
+                if intent == .summary && entry.incomeFen > 0 {
                     income = try sumFen(income, net)
                 } else {
                     total = try sumFen(total, net)

@@ -26,9 +26,8 @@ struct SavingsBook: Sendable {
         monthlyNetFen = net
         let month = today.prefix(7)
         monthlyIncomeFen = try? entries.lazy.filter {
-            $0.kind == .income && !$0.isReversed && !$0.historical
-                && $0.businessDay <= today && $0.businessDay.hasPrefix(month)
-        }.reduce(Int64(0)) { try sumFen($0, $1.amountFen) }
+            !$0.historical && $0.businessDay <= today && $0.businessDay.hasPrefix(month)
+        }.reduce(Int64(0)) { try sumFen($0, $1.incomeFen) }
         canSuggest = !hasPending && accounts.allSatisfy { balances[$0.id, default: 0] <= $0.availableToPayFen }
     }
 

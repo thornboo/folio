@@ -31,7 +31,7 @@ enum QuestionPlan {
                     note: "从 \(window.today) 算起，含今天，不含发薪当天。", destination: .plan)
             case .due where [.total, .todayDue, .nextDue, .overdue, .dueThisMonth].contains(measure):
                 return try due(snapshot.plan, measure)
-            case .debt: return try debt(filter, measure, in: snapshot)
+            case .debt: return try debt(query, in: snapshot)
             case .savings where [.total, .monthlySaved, .remaining].contains(measure):
                 return try savings(query.savingsID, measure, in: snapshot)
             case .wishes where measure == .total || measure == .remaining || measure.simulatesPurchase:
@@ -204,11 +204,16 @@ enum QuestionPlan {
             rows: rows, destination: destination)
     }
 
+    private static func deadline(_ payment: CreditDue) -> Deadline {
+        // A contract name may identify a private counterparty.
+        (payment.dueOn, payment.amountFen, payment.estimated, payment.planID == nil ? payment.name : "分期或借款")
+    }
+
     private static func due(_ plan: CashPlan, _ measure: QuestionMeasure) throws -> QuestionAnswer {
         guard plan.issue == nil else { throw QuestionClarification("待付清单不完整，请先检查资金计划和还款日期。") }
         let items: [Deadline] =
             plan.bills.map { ($0.dueOn, $0.amountFen, false, $0.name) }
-            + plan.payments.map { ($0.dueOn, $0.amountFen, $0.estimated, $0.name) }
+            + plan.payments.map(deadline)
         let current = items.filter { plan.window.includes($0.day) }
         let total = try current.reduce(Int64.zero) { try sumFen($0, $1.amount) }
         if let projection = plan.projection, try sumFen(plan.fixedPaymentsFen, projection.dueFen) != total {
@@ -227,43 +232,74 @@ enum QuestionPlan {
             rows: rows, note: "合计包含逾期未付，期外款项只提示日期和金额。" + estimate, destination: .plan)
     }
 
-    private static func debt(
-        _ filter: QuestionFilter, _ measure: QuestionMeasure, in snapshot: LedgerSnapshot
-    ) throws -> QuestionAnswer {
+    private static func debt(_ query: LedgerQuestion, in snapshot: LedgerSnapshot) throws -> QuestionAnswer {
+        let filter = query.filter
+        let measure = query.measure
+        let plan = snapshot.plan
+        if filter.financingKind == .lend {
+            guard measure == .total, !query.creditDebtOnly, let principal = snapshot.receivableFen,
+                snapshot.financingPlans.contains(where: { $0.kind.isReceivable })
+            else { throw QuestionClarification("请核对借出记录，当前可查询尚未收回的本金。") }
+            return QuestionAnswer(
+                title: "个人借出 · 未收回本金", amountFen: principal,
+                summary: "截至 \(plan.window.today)，未收回本金不计入可用现金，利息和手续费到账后才计入收入。",
+                destination: .plan)
+        }
         let cards = snapshot.creditAccounts.filter {
             (filter.accountID == nil || filter.accountID == $0.id)
                 && (filter.accountKind == nil || filter.accountKind == $0.kind)
         }
-        guard !cards.isEmpty else { throw QuestionClarification("找不到对应的信用卡或花呗，请检查账户名称。") }
-        let outstanding = try cards.reduce(Int64.zero) { try sumFen($0, $1.outstandingFen) }
-        let unbilled = try cards.reduce(Int64.zero) { try sumFen($0, $1.unbilledFen) }
-        guard unbilled <= outstanding else { throw LedgerError.inconsistentData }
-        let ids = Set(cards.map(\.id))
-        let plan = snapshot.plan
-        let items: [Deadline] = plan.payments.filter { ids.contains($0.creditID) }.map {
-            ($0.dueOn, $0.amountFen, $0.estimated, $0.name)
+        let cardIDs = Set(cards.map(\.id))
+        let creditOnly = query.creditDebtOnly || measure == .billed || measure == .unbilled
+        let loans = snapshot.financingPlans.filter {
+            !$0.kind.isCredit && !$0.kind.isReceivable && !creditOnly
+                && (filter == QuestionFilter() || filter.financingKind == $0.kind)
         }
+        guard !cards.isEmpty || !loans.isEmpty else { throw QuestionClarification("找不到对应的信用账户或借款，请检查查询范围。") }
+        // Card principal already includes any purchases converted to installments.
+        let credit = try cards.reduce(Int64.zero) { try sumFen($0, $1.outstandingFen) }
+        let installment = try cards.reduce(Int64.zero) { try sumFen($0, $1.installmentFen) }
+        let unbilled = try cards.reduce(Int64.zero) { try sumFen($0, $1.unbilledFen) }
+        guard try sumFen(unbilled, installment) <= credit else { throw LedgerError.inconsistentData }
+        let billed = credit - unbilled - installment
+        let borrowed = try loans.reduce(Int64.zero) { try sumFen($0, $1.remainingPrincipalFen) }
+        let outstanding = try sumFen(credit, borrowed)
+        let contracts = loans + snapshot.financingPlans.filter { $0.kind.isCredit && cardIDs.contains($0.accountID) }
+        let charges = try contracts.reduce(Int64.zero) { try sumFen($0, $1.remainingInterestFen, $1.remainingFeeFen) }
+        let undated = try loans.filter { $0.nextPeriod?.dueOn == nil }.reduce(Int64.zero) {
+            try sumFen($0, $1.remainingFen)
+        }
+        let ids = cardIDs.union(loans.map(\.accountID))
+        let items = plan.payments.filter { ids.contains($0.creditID) }.map(deadline)
+        let scheduled = try items.reduce(Int64.zero) { try sumFen($0, $1.amount) }
+        let known = try sumFen(scheduled, undated) == sumFen(outstanding, charges) && plan.issue == nil
         var rows = try deadlines(items, today: plan.window.today)
-        let single = cards.count == 1 ? cards.first : nil
-        let scope = single?.name ?? groupName(filter.accountKind, fallback: "信用账户")
+        let single = cards.count == 1 && loans.isEmpty ? cards.first : nil
+        let scope =
+            single?.name ?? filter.financingKind?.title
+            ?? groupName(filter.accountKind, fallback: loans.isEmpty ? "信用账户" : "全部欠款")
         let destination: QuestionAnswer.Destination = single.map { .credit($0.id) } ?? .plan
-        let billed = outstanding - unbilled
-        let known = try items.reduce(Int64.zero) { try sumFen($0, $1.amount) } == outstanding && plan.issue == nil
-        let figures: [(measure: QuestionMeasure, label: String, amount: Int64)] = [
-            (.total, "未还总额", outstanding), (.billed, "已出账未还", billed), (.unbilled, "未出账", unbilled),
-        ]
+        let undatedNote = undated > 0 ? "未约定还款日的 \(Yuan.format(undated)) 不计入到期金额。" : ""
+        var figures: [(measure: QuestionMeasure, label: String, amount: Int64)] = [(.total, "未还本金", outstanding)]
+        if !cards.isEmpty {
+            figures += [(.billed, "已出账未还", billed), (.unbilled, "未出账", unbilled)]
+        }
         guard let primary = figures.first(where: { $0.measure == measure }) else {
-            guard known else { throw QuestionClarification("还款日期或金额不完整，请先核对信用账户的还款计划。") }
-            return try dated(measure, items: items, window: plan.window, scope: scope, destination: destination)
+            guard known else { throw QuestionClarification("还款日期或金额不完整，请先核对还款计划。") }
+            var answer = try dated(measure, items: items, window: plan.window, scope: scope, destination: destination)
+            if undated > 0 { answer.note = undatedNote }
+            return answer
         }
         if !known { rows.removeAll() }
         rows += figures.filter { $0.measure != measure }.map { Row($0.label, Yuan.format($0.amount)) }
-        let note =
-            known ? "未出账部分按当前账期估算还款日。" : "暂时无法核对完整还款日期，请查看信用账户。"
+        if installment > 0 { rows.append(Row("信用分期本金", Yuan.format(installment))) }
+        if !loans.isEmpty && !cards.isEmpty { rows.append(Row("贷款及个人借入本金", Yuan.format(borrowed))) }
+        if charges > 0 { rows.append(Row("待付利息及手续费", Yuan.format(charges))) }
+        let note = known ? (unbilled > 0 ? "未出账部分按当前账期估算还款日。" : "") : "请核对还款计划，暂时无法确认到期金额。"
         return QuestionAnswer(
             title: "\(scope) · \(primary.label)", amountFen: primary.amount,
-            summary: "截至 \(plan.window.today)，共 \(cards.count) 个信用账户，已扣除已还款项。",
-            rows: rows, note: note, destination: destination)
+            summary: "截至 \(plan.window.today)，已扣除已还款项。待付利息和手续费单列，到期金额含息费。",
+            rows: rows, note: cleaned(note + undatedNote), destination: destination)
     }
 
     private static func savings(

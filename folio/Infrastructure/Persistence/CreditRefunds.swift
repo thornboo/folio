@@ -58,6 +58,9 @@ extension LedgerStore {
             memo: evidence?.line.merchant ?? original.memo, related: original.id)
         try command.insertLine(db, account: account, amount: amountFen)
         try command.insertLine(db, account: counterpart(db, kind: .expense), amount: -amountFen)
+        if let plan = original.financedPlanID {
+            try command.creditFinancing(db, planID: plan, purchase: original.id, amount: amountFen)
+        }
         try command.post(db, on: original.businessDay)
         if let pending {
             try FundQueries.append(
@@ -65,5 +68,29 @@ extension LedgerStore {
                 transaction: command.id, automatic: automatic)
         }
         if kind.isCredit { _ = try CreditQueries.account(account, in: db) }
+    }
+}
+
+extension LedgerCommand {
+    fileprivate func creditFinancing(_ db: Database, planID: String, purchase: String, amount: Int64) throws {
+        guard
+            let cap = try Int64.fetchOne(
+                db,
+                sql: """
+                    SELECT s.amount_minor-coalesce(sum(r.amount_minor),0) FROM v_financed_sources s
+                    LEFT JOIN v_financing_returns r ON r.plan_id=s.plan_id AND r.purchase_id=s.source_id
+                    WHERE s.plan_id=? AND s.source_id=? GROUP BY s.plan_id,s.source_id
+                    """, arguments: [planID, purchase]), cap >= 0
+        else { throw LedgerError.inconsistentData }
+        let plan = try FinancingQueries.plan(db, id: planID)
+        var left = min(cap, amount)
+        for period in plan.periods where left > 0 && period.principalFen > 0 {
+            let applied = min(left, period.principalFen)
+            try db.execute(
+                sql: "INSERT INTO financing_returns(refund_id,installment_id,amount_minor) VALUES (?,?,?)",
+                arguments: [id, period.id, applied])
+            left -= applied
+        }
+        // Any excess stays on the original card as a regular return or surplus.
     }
 }

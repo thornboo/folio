@@ -6,13 +6,15 @@ struct ActivityTabView: View {
         case expense = "支出"
         case income = "收入"
         case transfer = "转账"
+        case financing = "借贷"
 
-        func includes(_ kind: EntryKind) -> Bool {
+        func includes(_ entry: LedgerEntry) -> Bool {
             switch self {
             case .all: true
-            case .expense: kind == .expense || kind == .refund
-            case .income: kind == .income
-            case .transfer: kind == .transfer || kind == .repayment
+            case .expense: entry.kind == .expense || entry.kind == .refund || entry.expenseFen > 0
+            case .income: entry.kind == .income || entry.incomeFen > 0
+            case .transfer: entry.kind == .transfer || (entry.kind == .repayment && entry.financing == nil)
+            case .financing: entry.financing != nil
             }
         }
 
@@ -21,7 +23,8 @@ struct ActivityTabView: View {
             case .all: "全部类型"
             case .expense: "支出与退款"
             case .income: "收入"
-            case .transfer: "转账与还款"
+            case .transfer: "转账与非分期信用还款"
+            case .financing: "借贷与分期收还款"
             }
         }
     }
@@ -64,7 +67,7 @@ struct ActivityTabView: View {
         let range = query.isEmpty
             ? snapshot.entries.filter { $0.businessDay.hasPrefix(prefix) }
             : snapshot.entries.filter { $0.matchesLedgerSearch(query) }
-        let results = range.filter { (showReversed || !$0.isReversed) && filter.includes($0.kind) }
+        let results = range.filter { (showReversed || !$0.isReversed) && filter.includes($0) }
         let groups = Dictionary(grouping: results, by: \.businessDay)
 
         ScrollView {
@@ -313,9 +316,8 @@ struct ActivityTabView: View {
     }
 
     private func breakdown(_ entries: [LedgerEntry], total: Int64) -> some View {
-        let purchases = entries.filter { !$0.isReversed && $0.kind == .expense && $0.amountFen > $0.refundedFen }
-        let groups = Dictionary(grouping: purchases) { $0.category ?? "未分类" }
-        let amounts = groups.mapValues { $0.reduce(Int64(0)) { sum, entry in sum + (entry.amountFen - entry.refundedFen) } }
+        let groups = Dictionary(grouping: entries.filter { $0.expenseFen > 0 }) { $0.reportingCategory ?? "未分类" }
+        let amounts = groups.mapValues { $0.reduce(Int64(0)) { $0 + $1.expenseFen } }
         let names = amounts.keys.sorted { a, b in
             let first = amounts[a, default: 0], second = amounts[b, default: 0]
             return first == second ? a < b : first > second

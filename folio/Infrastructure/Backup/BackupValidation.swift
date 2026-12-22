@@ -38,8 +38,89 @@ enum BackupValidation {
             if version >= 8 { try checkAgentRules(db) }
             if version >= 11 { try checkReconciliation(db) }
             if version >= 12 { try checkFunds(db) }
+            if version >= 13 { try checkFinancing(db) }
             return version
         }
+    }
+
+    // Balance alone cannot prove that a repayment was applied to the right contract.
+    private static func checkFinancing(_ db: Database) throws {
+        let invalid = try Row.fetchOne(
+            db,
+            sql: """
+                WITH terms AS (
+                    SELECT plan_id, count(*) AS n, min(sequence) AS first, max(sequence) AS last,
+                           min(principal_minor) AS smallest, sum(principal_minor) AS principal,
+                           count(due_on) AS dates, min(due_on) AS first_due
+                    FROM installments GROUP BY plan_id
+                )
+                SELECT 1 FROM financing_contracts f JOIN debt_plans d ON d.id=f.id
+                JOIN accounts a ON a.id=d.account_id JOIN operations o ON o.id=f.id
+                LEFT JOIN accounts c ON c.id=d.pay_from_id LEFT JOIN terms s ON s.plan_id=f.id
+                LEFT JOIN operations u ON u.undo_of=f.id
+                WHERE s.n IS NULL OR s.n NOT BETWEEN 1 AND 360 OR s.first<>1 OR s.last<>s.n OR s.smallest<=0
+                  OR s.first_due<f.business_day OR (s.dates<>s.n AND (s.n<>1 OR f.kind NOT IN ('borrow','lend')))
+                  OR o.actor<>'user' OR u.id IS NOT f.cancelled_by OR c.is_spendable IS NOT 1
+                  OR (f.kind IN ('purchase','statement') AND (
+                      s.n<2 OR o.action<>'plan' OR a.kind NOT IN ('credit_card','pay_later') OR d.origin_id IS NOT NULL
+                      OR s.principal IS NOT (SELECT sum(amount_minor) FROM financing_sources WHERE plan_id=f.id)))
+                  OR (f.kind NOT IN ('purchase','statement') AND (
+                      o.action<>'record' OR d.origin_id IS NOT f.id
+                      OR a.kind<>CASE f.kind WHEN 'consumer' THEN 'consumer_loan'
+                                    WHEN 'borrow' THEN 'personal_payable' ELSE 'receivable' END
+                      OR NOT EXISTS (SELECT 1 FROM transactions t JOIN postings p ON p.transaction_id=t.id
+                          WHERE t.id=f.id AND t.business_day=f.business_day AND t.occurred_at=f.started_at
+                            AND t.kind=CASE f.kind WHEN 'lend' THEN 'loan_out' ELSE 'loan_draw' END
+                            AND p.account_id=c.id AND p.amount_minor=CASE f.kind WHEN 'lend' THEN -s.principal ELSE s.principal END
+                            AND (SELECT count(*) FROM postings WHERE transaction_id=t.id)=2)))
+                UNION ALL
+                SELECT 1 FROM v_financed_sources s JOIN financing_contracts f ON f.id=s.plan_id
+                JOIN debt_plans d ON d.id=f.id LEFT JOIN installments i ON i.id=s.source_id
+                LEFT JOIN debt_plans original ON original.id=i.plan_id
+                WHERE original.account_id IS NOT d.account_id OR i.principal_minor<s.amount_minor
+                  OR (f.kind='purchase' AND s.source_id<>f.source_id)
+                  OR (f.kind='statement' AND i.statement_id IS NOT f.source_id)
+                UNION ALL
+                SELECT 1 FROM v_financed_sources GROUP BY source_id HAVING count(*)>1
+                UNION ALL
+                SELECT 1 FROM v_financing_returns r LEFT JOIN v_financed_sources s
+                    ON s.plan_id=r.plan_id AND s.source_id=r.purchase_id
+                GROUP BY r.plan_id,r.purchase_id HAVING s.amount_minor IS NULL OR sum(r.amount_minor)>s.amount_minor
+                UNION ALL
+                SELECT 1 FROM v_financing_returns r LEFT JOIN postings p
+                    ON p.transaction_id=r.refund_id AND p.account_id=r.account_id
+                GROUP BY r.refund_id HAVING p.amount_minor IS NULL OR sum(r.amount_minor)>p.amount_minor
+                UNION ALL
+                SELECT 1 FROM financing_waivers w JOIN financing_contracts f ON f.id=w.plan_id
+                JOIN operations o ON o.id=w.id LEFT JOIN operations u ON u.undo_of=o.id
+                WHERE f.kind NOT IN ('purchase','statement') OR o.actor<>'user' OR o.action<>'plan'
+                  OR (f.cancelled_by IS NOT NULL AND u.id IS NULL)
+                  OR NOT EXISTS (SELECT 1 FROM installment_adjustments a JOIN installments i ON i.id=a.installment_id
+                                 WHERE a.operation_id=w.id AND i.plan_id=w.plan_id AND a.amount_minor<0)
+                UNION ALL
+                SELECT 1 FROM financing_payments m JOIN financing_contracts f ON f.id=m.plan_id
+                JOIN transactions t ON t.id=m.id JOIN debt_plans d ON d.id=m.plan_id
+                JOIN postings p ON p.transaction_id=m.id JOIN accounts a ON a.id=p.account_id
+                LEFT JOIN installments i ON i.id=p.installment_id
+                GROUP BY m.id HAVING t.kind<>CASE f.kind WHEN 'lend' THEN 'collection' ELSE 'repayment' END
+                  OR t.occurred_at<f.started_at OR count(*) FILTER (WHERE p.component IS NULL)<>1
+                  OR (SELECT count(*) FROM operations u WHERE u.undo_of=m.id) IS NOT
+                     (SELECT count(*) FROM transactions r WHERE r.kind='reversal' AND r.related_id=m.id)
+                  OR count(*) FILTER (WHERE p.component IS NULL AND a.is_spendable=1)<>1
+                  OR count(*) FILTER (WHERE p.component IS NOT NULL AND (
+                      i.plan_id<>f.id OR (p.amount_minor<0)<>(f.kind='lend')
+                      OR (p.component='principal' AND p.account_id<>d.account_id)
+                      OR (p.component<>'principal' AND a.kind<>CASE f.kind WHEN 'lend' THEN 'income' ELSE 'expense' END)))>0
+                  OR (f.cancelled_by IS NOT NULL AND NOT EXISTS (
+                      SELECT 1 FROM transactions r WHERE r.related_id=m.id AND r.kind='reversal'))
+                UNION ALL
+                SELECT 1 FROM postings p JOIN installments i ON i.id=p.installment_id
+                JOIN financing_contracts f ON f.id=i.plan_id JOIN transactions t ON t.id=p.transaction_id
+                WHERE t.kind<>'reversal' AND NOT EXISTS (
+                    SELECT 1 FROM financing_payments m WHERE m.id=t.id AND m.plan_id=f.id)
+                LIMIT 1
+                """)
+        guard invalid == nil else { throw BackupError.invalid }
     }
 
     private static func checkFunds(_ db: Database) throws {

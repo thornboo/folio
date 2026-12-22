@@ -163,14 +163,8 @@ struct LedgerTotals {
     let income: Int64?
 
     init(_ entries: [LedgerEntry]) {
-        expenses = try? entries.reduce(0) { total, entry in
-            guard !entry.isReversed, entry.kind == .expense else { return total }
-            return try sumFen(total, max(0, entry.amountFen - entry.refundedFen))
-        }
-        income = try? entries.reduce(0) { total, entry in
-            guard !entry.isReversed, entry.kind == .income else { return total }
-            return try sumFen(total, entry.amountFen)
-        }
+        expenses = try? entries.reduce(0) { try sumFen($0, $1.expenseFen) }
+        income = try? entries.reduce(0) { try sumFen($0, $1.incomeFen) }
     }
 
     var net: Int64? {
@@ -231,7 +225,8 @@ struct EntryRow: View {
         switch entry.kind {
         case .refund:
             return entry.originalExpenseID == nil ? "退款 · \(entry.accountName)" : "退款 · 已关联原单"
-        case .transfer, .repayment:
+        case .transfer, .repayment, .loanDraw, .loanOut, .collection:
+            if hidden, entry.financing != nil { return entry.accountName }
             return entry.subtitle
         case .expense, .income:
             let category = entry.memo == nil ? nil : entry.category
@@ -242,7 +237,7 @@ struct EntryRow: View {
     var body: some View {
         Button(action: select) {
             FolioLedgerLine(symbol: entry.categoryStyle.symbol, tint: entry.amountColor) {
-                Text(entry.title)
+                Text(hidden && entry.financing != nil ? entry.kind.title : entry.title)
                     .font(FolioFont.headline)
                     .foregroundStyle(entry.isReversed ? FolioTheme.secondaryText : FolioTheme.text)
                 Text(description)
@@ -268,8 +263,8 @@ struct EntryRow: View {
                         .font(FolioFont.caption).monospacedDigit()
                         .foregroundStyle(FolioTheme.refund)
                         .privacySensitive()
-                } else if entry.kind == .transfer || entry.kind == .repayment {
-                    Text("不计收支").font(FolioFont.caption).foregroundStyle(FolioTheme.secondaryText)
+                } else if let note = entry.accountingNote {
+                    Text(note).font(FolioFont.caption).foregroundStyle(FolioTheme.secondaryText)
                 }
             }
         }
@@ -319,7 +314,8 @@ struct EntryDetail: View {
     private var accountLabel: String {
         switch entry.kind {
         case .expense: "扣款账户"
-        case .income: "收款账户"
+        case .income, .loanDraw, .collection: "收款账户"
+        case .loanOut: "借出账户"
         case .transfer: "转出账户"
         case .repayment: "还款账户"
         case .refund: "退款账户"
@@ -330,7 +326,7 @@ struct EntryDetail: View {
         FolioCard(padding: FolioLayout.heroInset) {
             VStack(spacing: 10) {
                 FolioIconBadge(symbol: entry.categoryStyle.symbol, color: entry.amountColor, size: 48)
-                if let memo = entry.memo {
+                if let memo = entry.memo, entry.financing == nil || (!hidden && memo != entry.destinationName) {
                     Text(memo)
                         .font(FolioFont.headline)
                         .accessibilityLabel("备注，\(memo)")
@@ -342,8 +338,7 @@ struct EntryDetail: View {
                     .strikethrough(entry.isReversed)
                     .foregroundStyle(hidden ? FolioTheme.secondaryText : entry.amountColor)
                     .accessibilityLabel(hidden ? "金额已隐藏" : amount)
-                Text(entry.kind == .transfer || entry.kind == .repayment
-                    ? "\(entry.kind.title) · 不计收支" : entry.kind.title)
+                Text([entry.kind.title, entry.accountingNote].compactMap { $0 }.joined(separator: " · "))
                     .font(FolioFont.detail)
                     .foregroundStyle(FolioTheme.secondaryText)
                 if entry.isReversed {
@@ -369,7 +364,14 @@ struct EntryDetail: View {
                             detailRow(accountLabel, value: entry.accountName)
                             if let name = entry.destinationName {
                                 FolioDivider(inset: 0)
-                                detailRow(entry.kind == .repayment ? "信用账户" : "转入账户", value: name)
+                                if let movement = entry.financing {
+                                    detailRow(movement.kind.title, value: hidden ? "••••" : name)
+                                } else {
+                                    detailRow(entry.kind == .repayment ? "信用账户" : "转入账户", value: name)
+                                }
+                            }
+                            if let movement = entry.financing, entry.kind == .repayment || entry.kind == .collection {
+                                financingBreakdown(movement)
                             }
                             if let channel = entry.channel {
                                 FolioDivider(inset: 0)
@@ -505,6 +507,11 @@ struct EntryDetail: View {
                             .font(.footnote).foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, 6)
+                    } else if entry.financedPlanID != nil {
+                        Text("这笔消费已转为分期。如需撤销，请先撤销对应的分期。")
+                            .font(.footnote).foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 6)
                     } else if entry.kind == .expense && entry.statementID != nil {
                         Text("此笔消费已出账，如需调整请先在对应信用账单中核对。")
                             .font(.footnote).foregroundStyle(.secondary)
@@ -576,6 +583,24 @@ struct EntryDetail: View {
             }
         }
         .interactiveDismissDisabled(session.saving)
+    }
+
+    @ViewBuilder private func financingBreakdown(_ movement: FinancingMovement) -> some View {
+        FolioDivider(inset: 0)
+        detailRow("本金", value: hidden ? "••••" : Yuan.format(movement.principalFen))
+        if movement.interestFen > 0 {
+            FolioDivider(inset: 0)
+            detailRow("利息", value: hidden ? "••••" : Yuan.format(movement.interestFen))
+        }
+        if movement.feeFen > 0 {
+            FolioDivider(inset: 0)
+            detailRow("手续费", value: hidden ? "••••" : Yuan.format(movement.feeFen))
+        }
+        if !entry.isReversed && movement.costFen > 0 {
+            FolioDivider(inset: 0)
+            detailRow(
+                entry.kind == .collection ? "计入收入" : "计入支出", value: hidden ? "••••" : Yuan.format(movement.costFen))
+        }
     }
 
     private func detailRow(_ label: String, value: String) -> some View {

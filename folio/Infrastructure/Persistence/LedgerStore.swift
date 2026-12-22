@@ -22,7 +22,7 @@ struct LedgerStore: Sendable {
     static let migrations = [
         "001_initial", "002_planning", "003_imports", "004_order_revisions", "005_wishlist", "006_savings",
         "007_agent_receipts", "008_agent_rules", "009_opening_time", "010_credit_refunds", "011_balance_checks",
-        "012_fund_items",
+        "012_fund_items", "013_financing",
     ]
 
     static func migrator() throws -> DatabaseMigrator {
@@ -76,6 +76,14 @@ struct LedgerStore: Sendable {
                     "event_active_link", "link_source", "unlink_source", "protect_source", "retain_source_link",
                     "retain_evidence",
                 ]
+                if version >= 13 {
+                    required.formUnion([
+                        "financing_contracts", "financing_sources", "financing_payments", "v_financed_sources",
+                        "v_financing_movements", "financing_source_guard", "one_financing_per_source",
+                        "financing_returns", "v_financing_returns", "financing_waivers",
+                    ])
+                    _ = try db.makeStatement(sql: "SELECT financed_minor FROM v_payable_installments")
+                }
                 if version >= 12 {
                     required.formUnion([
                         "fund_items", "fund_events", "v_fund_progress", "v_fund_events", "fund_by_purchase",

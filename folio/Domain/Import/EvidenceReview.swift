@@ -1,9 +1,38 @@
 import Foundation
 
+extension LedgerEntry {
+    var financingDirection: StatementLine.Direction? {
+        switch kind {
+        case .loanDraw, .collection: .incoming
+        case .loanOut: .outgoing
+        case .repayment where financing != nil: .outgoing
+        default: nil
+        }
+    }
+}
+
+extension StatementLine {
+    func matchesFinancing(_ entry: LedgerEntry, accountID: String?) -> Bool {
+        guard let direction, entry.financingDirection == direction, !entry.isReversed, !entry.historical,
+            entry.draft.accountID == accountID, entry.businessDay == day, entry.amountFen == amountFen,
+            kind != .refund
+        else { return false }
+        if kind == .repayment { return entry.kind == .repayment && entry.financing?.kind.isCredit == true }
+        if let expected = reason?.financingKind { return entry.kind == expected }
+        return true
+    }
+}
+
 extension ImportEvidence {
+    // Relinking can replace the review reason. An ordinary unknown row has no direction.
+    var isFinancingEvidence: Bool {
+        line.kind == .other
+            && (line.direction != nil || reason?.financingKind != nil || line.reason?.financingKind != nil)
+    }
+
     var canRecord: Bool {
         !hasActiveEntry && noticeTargetID == nil && acceptedVersionFen == nil && line.kind != .repayment
-            && line.kind != .refund
+            && line.kind != .refund && !isFinancingEvidence
     }
 
     func canMatch(_ entry: LedgerEntry, supportedBy others: [ImportEvidence]) -> Bool {
@@ -11,13 +40,18 @@ extension ImportEvidence {
         guard !entry.isReversed, entry.amountFen == line.amountFen, acceptedVersionFen == nil,
             entry.businessDay == line.day || abs(entry.occurredAt.timeIntervalSince(line.date)) <= 3 * 86400
         else { return false }
-        if entry.kind != .transfer && entry.kind != .repayment, let external = line.externalID,
+        if entry.kind != .transfer && (entry.kind != .repayment || entry.financing != nil),
+            let external = line.externalID,
             others.contains(where: {
                 $0.source == source && $0.scope == scope && $0.line.externalID != nil && $0.line.externalID != external
             })
         {
             return false
         }
+        if entry.financingDirection != nil {
+            return line.matchesFinancing(entry, accountID: accountID)
+        }
+        guard !isFinancingEvidence else { return false }
         switch line.kind {
         case .refund:
             guard entry.kind == .refund, accountID == nil || accountID == entry.draft.accountID else { return false }
@@ -29,6 +63,7 @@ extension ImportEvidence {
         case .refund, .income: return line.direction != .outgoing
         case .repayment: return line.direction != .incoming || line.kind == .repayment
         case .transfer: return true
+        case .loanDraw, .loanOut, .collection: return false
         }
     }
 

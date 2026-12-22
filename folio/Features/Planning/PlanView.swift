@@ -281,7 +281,11 @@ struct PlanContent: View {
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("plan.bill.\(bill.name)")
         case .debt(let payment):
-            if snapshot.creditAccounts.contains(where: { $0.id == payment.creditID }) {
+            if let id = payment.planID {
+                NavigationLink(value: LedgerDestination.financingPlan(id)) { paymentLine(item) }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("plan.financing.\(payment.name)")
+            } else if snapshot.creditAccounts.contains(where: { $0.id == payment.creditID }) {
                 let destination = payment.statementID.map { LedgerDestination.statement(payment.creditID, $0) }
                     ?? .credit(payment.creditID)
                 NavigationLink(value: destination) { paymentLine(item) }
@@ -346,8 +350,20 @@ struct PlanContent: View {
                     }
                     if result.extraDebtReserveFen > 0 {
                         if plan.settings.emergencyFen > 0 { FolioDivider() }
-                        reserveLine("后续还款预留", symbol: "creditcard", amount: result.extraDebtReserveFen,
-                                    note: "还款日在本期之后", disclosure: false)
+                        if snapshot.financingPlans.contains(where: {
+                            $0.kind == .borrow && !$0.isPaid && $0.terms.firstDueOn == nil
+                        }) {
+                            NavigationLink(value: LedgerDestination.financing(nil)) {
+                                reserveLine(
+                                    "后续还款预留", symbol: "creditcard", amount: result.extraDebtReserveFen,
+                                    note: "含未约定还款日的借款，已为其全额预留")
+                            }
+                            .accessibilityIdentifier("plan.undatedBorrowing")
+                        } else {
+                            reserveLine(
+                                "后续还款预留", symbol: "creditcard", amount: result.extraDebtReserveFen,
+                                note: "还款日在本期之后", disclosure: false)
+                        }
                     }
                     if plan.savingsFen > 0 {
                         if plan.settings.emergencyFen > 0 || result.extraDebtReserveFen > 0 { FolioDivider() }

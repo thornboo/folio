@@ -21,6 +21,8 @@ enum LedgerDestination: Hashable {
     case balances
     case balance(String)
     case funds(String?)
+    case financing(String?)
+    case financingPlan(String)
     case credit(String)
     case statement(String, String)
 }
@@ -42,11 +44,12 @@ enum LedgerSheet: Identifiable {
     case editEntry(LedgerEntry, Bool)
     case close(String)
     case repay(String, String)
+    case newFinancing(cardID: String?, statementID: String? = nil)
     case detail(LedgerEntry)
 
     func requiresVisibleAmounts(in snapshot: LedgerSnapshot) -> Bool {
         switch self {
-        case .planningSettings, .bill, .trial, .editEntry, .close, .repay:
+        case .planningSettings, .bill, .trial, .editEntry, .close, .repay, .newFinancing:
             true
         case .settings(let id):
             snapshot.creditAccounts.contains { $0.id == id }
@@ -69,6 +72,7 @@ enum LedgerSheet: Identifiable {
         case .editEntry(let entry, _): "edit.\(entry.id)"
         case .close(let id): "close.\(id)"
         case .repay(_, let id): "repay.\(id)"
+        case .newFinancing(let card, let bill): "financing.\(card ?? "").\(bill ?? "")"
         case .detail(let entry): entry.id
         }
     }
@@ -381,6 +385,14 @@ struct ContentView: View {
             AmountVisibilityGate {
                 FundCenter(snapshot: snapshot, accountID: accountID) { route = .detail($0) }
             }
+        case .financing(let cardID):
+            AmountVisibilityGate {
+                FinancingCenter(snapshot: snapshot, cardID: cardID) { route = $0 }
+            }
+        case .financingPlan(let id):
+            AmountVisibilityGate {
+                FinancingDetail(snapshot: snapshot, planID: id)
+            }
         case .balance(let id):
             if let account = snapshot.balanceAccounts.first(where: { $0.id == id }) {
                 AmountVisibilityGate {
@@ -429,6 +441,8 @@ struct ContentView: View {
             if let card = credit(id), let bill = card.statements.first(where: { $0.id == statementID }) {
                 RepaymentEditor(card: card, bill: bill, accounts: snapshot.accounts)
             }
+        case .newFinancing(let cardID, let statementID):
+            FinancingEditor(snapshot: snapshot, cardID: cardID, statementID: statementID)
         case .detail(let original):
             let entry = snapshot.entries.first { $0.id == original.id } ?? original
             let sources = snapshot.imports.linked[entry.id] ?? []

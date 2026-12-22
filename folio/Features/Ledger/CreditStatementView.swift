@@ -30,7 +30,7 @@ struct CreditStatementView: View {
                         entry: snapshot.entries.first { $0.id == item.id }, present: present)
                 }
 
-                if !bill.hasPaymentHistory && card.statements.first?.id == bill.id {
+                if !bill.hasPaymentHistory && bill.financedFen == 0 && card.statements.first?.id == bill.id {
                     VStack(alignment: .leading, spacing: 6) {
                         Button(role: .destructive) {
                             confirming = true
@@ -90,7 +90,11 @@ struct CreditStatementView: View {
                 if bill.refundedFen > 0 {
                     PlanValueLine("原消费累计退款（含出账前）", amount: Yuan.format(bill.refundedFen))
                 }
-                let adjustment = bill.amountFen - bill.paidFen - bill.remainingFen
+                if bill.financedFen > 0 {
+                    PlanValueLine("已转分期本金", amount: Yuan.format(bill.financedFen))
+                        .accessibilityIdentifier("statement.financed")
+                }
+                let adjustment = bill.amountFen - bill.paidFen - bill.financedFen - bill.remainingFen
                 if adjustment > 0 {
                     PlanValueLine("出账后抵扣", amount: Yuan.format(adjustment))
                 } else if adjustment < 0 {
@@ -107,12 +111,25 @@ struct CreditStatementView: View {
                 Spacer(minLength: 0)
                 StatementStatus(bill: bill)
             }
-            if !bill.isPaid || card.allowsEarlierPayment(bill) {
+            if !bill.isPaid || (bill.financedFen == 0 && card.allowsEarlierPayment(bill)) {
                 Button(snapshot.accounts.isEmpty ? "添加还款账户" : (bill.isPaid ? "补录抵扣前的还款" : "记一笔还款")) {
                     present(snapshot.accounts.isEmpty ? .account(.bank) : .repay(card.id, bill.id))
                 }
                 .buttonStyle(FolioPrimaryActionStyle(fullWidth: true))
                 .accessibilityIdentifier("statement.repay")
+            }
+            if bill.financedFen == 0 && bill.remainingFen >= 2 && !snapshot.accounts.isEmpty {
+                Button("剩余应还转分期") {
+                    present(.newFinancing(cardID: card.id, statementID: bill.id))
+                }
+                .frame(maxWidth: .infinity, minHeight: FolioLayout.minHit)
+                .accessibilityIdentifier("statement.finance")
+            }
+            if let contract = snapshot.financingPlans.first(where: { $0.kind == .statement && $0.sourceID == bill.id })
+            {
+                NavigationLink("查看分期明细", value: LedgerDestination.financingPlan(contract.id))
+                    .frame(minHeight: FolioLayout.minHit)
+                    .accessibilityIdentifier("statement.installments")
             }
         }
     }

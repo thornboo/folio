@@ -4,6 +4,50 @@ import Testing
 @testable import folio
 
 struct ImportPlannerTests {
+    @Test func financingRequiresManualReviewOfTheExactCashMovement() throws {
+        let text = """
+            交易时间,商户,收支,金额,支付方式,交易状态,流水号,交易类型
+            2025-01-01 09:00:00,银行,收入,1000,工资卡,成功,L01,贷款放款
+            2025-01-01 09:10:00,张三,收入,100,工资卡,成功,L02,个人借入
+            2025-01-01 09:20:00,张三,支出,200,工资卡,成功,L03,个人借出
+            2025-01-01 09:30:00,张三,收入,200,工资卡,成功,L04,本金收回
+            2025-01-01 09:40:00,银行,支出,103,工资卡,成功,L05,贷款还款
+            2025-01-01 09:40:00,银行,支出,103,工资卡,成功,L06,扣款
+            2025-01-01 09:40:00,银行,支出,103,工资卡,成功,L07,信用卡还款
+            2025-01-01 09:50:00,张三,支出,8,工资卡,成功,L08,购物
+            2025-01-01 09:40:00,工资代发,收入,103,工资卡,成功,L09,工资薪金
+            """
+        let document = try StatementReader.decode(Data(text.utf8), format: "csv", preferredSource: .bank)
+        try #require(document.lines.count == 9)
+        let line = document.lines[4]
+        let payment = LedgerEntry(
+            id: "paid", draft: .init(kind: .repayment, amountFen: 10300, accountID: account.id),
+            accountName: account.name, destinationName: nil, occurredAt: line.date, businessDay: line.day,
+            reversedAt: nil, statementID: nil, linkedBill: nil, originalExpenseID: nil, refundedFen: 0,
+            historical: false,
+            financing: .init(planID: "debt", kind: .consumer, principalFen: 10000, interestFen: 250, feeFen: 50))
+        let result = try ImportPlanner(
+            document: document, accounts: [account], entries: [payment], bills: [], evidence: []
+        )
+        .preview(options: .init())
+        #expect(
+            result.items.map(\.decision) == [
+                .review(.loanDraw), .review(.loanDraw), .review(.loanOut), .review(.loanCollection),
+                .review(.loanRepayment), .review(.candidate), .review(.repayment), .post, .post,
+            ])
+        #expect(result.expenseFen == 800 && result.incomeFen == 10300 && result.matchedCount == 0)
+        func evidence(_ accountID: String?) -> ImportEvidence {
+            ImportEvidence(
+                batchID: "file", source: .bank, scope: document.scope, line: line, accountID: accountID,
+                reason: line.reason, conflictsWith: nil, acceptedVersionFen: nil, linkID: nil, transactionID: nil,
+                createdEntry: false, hasActiveEntry: false, state: "pending", undone: false)
+        }
+        let row = evidence(account.id)
+        #expect(!row.canRecord && row.canMatch(payment, supportedBy: []))
+        #expect(!evidence(nil).canMatch(payment, supportedBy: []))
+        #expect(!evidence("other").canMatch(payment, supportedBy: []))
+    }
+
     @Test func neverAutoPostsNeutralDirectionsMaskedMethodsOrSecondaryRepaymentColumns() throws {
         let text = """
             交易时间,商户,收支,金额,支付方式,交易状态,流水号,交易分类,交易类型

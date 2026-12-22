@@ -92,11 +92,8 @@ struct FolioCategoryStyle {
     let color: Color
 
     static func forCategory(_ name: String?, kind: EntryKind = .expense, title: String = "") -> Self {
-        if kind == .transfer {
-            return Self(symbol: "arrow.left.arrow.right", color: FolioTheme.transfer)
-        }
-        if kind == .repayment {
-            return Self(symbol: "creditcard.fill", color: FolioTheme.transfer)
+        if let symbol = kind.movementSymbol {
+            return Self(symbol: symbol, color: FolioTheme.transfer)
         }
         if kind == .refund {
             return Self(symbol: "arrow.uturn.backward", color: FolioTheme.refund)
@@ -151,7 +148,7 @@ extension LedgerEntry {
         case .income: return FolioTheme.positive
         case .refund: return FolioTheme.refund
         case .expense: return FolioTheme.text
-        case .transfer, .repayment: return FolioTheme.transfer
+        case .transfer, .repayment, .loanDraw, .loanOut, .collection: return FolioTheme.transfer
         }
     }
 }

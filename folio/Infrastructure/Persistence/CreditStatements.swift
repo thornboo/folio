@@ -67,6 +67,7 @@ extension LedgerStore {
                 return command.id
             }
             let (card, bill) = try CreditQueries.statement(statementID, in: db)
+            guard bill.financedFen == 0 else { throw FinancingError.financed }
             guard card.statements.first?.id == statementID, !bill.hasPaymentHistory else {
                 throw CreditError.statementInUse
             }
@@ -131,7 +132,7 @@ extension LedgerCommand {
         guard !pending.isEmpty else { return }
         try db.execute(
             sql: """
-                UPDATE debt_plans SET name=?,pay_from_id=? WHERE account_id=?
+                UPDATE debt_plans SET name=?,pay_from_id=? WHERE account_id=? AND id=origin_id
                   AND (name<>? OR pay_from_id IS NOT ?)
                   AND id IN (SELECT plan_id FROM installments WHERE statement_id IS NULL)
                 """, arguments: [card.name, card.payFromID, accountID, card.name, card.payFromID])

@@ -28,6 +28,7 @@ enum EvidenceKind: String, Sendable {
 enum ImportReason: String, Codable, Sendable {
     case missingAccount, beforeOpening, future, uncertainDate, unclearStatus, missingID, conflict
     case candidate, transfer, repayment, refund, refundNotice, unclearFlow, overLimit, bill, manual, reversed
+    case loanDraw, loanOut, loanCollection, loanRepayment
     case imageCheck, imageLimit, imageAccount
     case postingMerchant, postingScope, postingDate, postingSingle, postingDaily, postingMonthly
     case noticeConflict, noticeReversed, noticePartner
@@ -44,6 +45,10 @@ enum ImportReason: String, Codable, Sendable {
         case .candidate: "可能已记账"
         case .transfer: "核对转入和转出账户"
         case .repayment: "核对还款账单"
+        case .loanDraw: "核对贷款放款或个人借入"
+        case .loanOut: "核对个人借出"
+        case .loanCollection: "核对借款收回"
+        case .loanRepayment: "核对借款还本付息"
         case .refund: "核对原消费"
         case .refundNotice: "原交易有退款标记"
         case .unclearFlow: "核对收支类型"
@@ -64,6 +69,38 @@ enum ImportReason: String, Codable, Sendable {
         case .noticeReversed: "通知入账已撤销"
         case .noticePartner: "缺少另一来源的有效凭证"
         }
+    }
+
+    var financingKind: EntryKind? {
+        switch self {
+        case .loanDraw: .loanDraw
+        case .loanOut: .loanOut
+        case .loanCollection: .collection
+        case .loanRepayment: .repayment
+        default: nil
+        }
+    }
+
+    /// Only explicit transaction descriptions qualify. Debit/credit column labels and a person's name do not.
+    static func financing(in text: String, flow: StatementLine.Direction?, exact: Bool = false) -> ImportReason? {
+        func matches(_ pattern: Regex<Substring>) -> Bool {
+            exact ? text.wholeMatch(of: pattern) != nil : text.contains(pattern)
+        }
+        if matches(/收回(?:借款|本金|本息)|(?:贷款)?(?:本金|借款|本息)(?:收回|回收)|收到还款|贷款回收/) {
+            return flow == .outgoing ? .loanRepayment : .loanCollection
+        }
+        if matches(/(?:贷款|借款|借呗|微粒贷|消费贷)(?:自动)?(?:还款|扣款|结清)|还本付息|(?:偿还|归还)(?:贷款|本金)|还贷|贷款归还/) {
+            return .loanRepayment
+        }
+        if matches(/(?:偿还|归还)借款|借款归还|个人还款/) {
+            return flow == .incoming ? .loanCollection : .loanRepayment
+        }
+        if matches(/(?:个人)?(?:借出|出借)|借款支出/) { return .loanOut }
+        if matches(/(?:贷款|借呗|微粒贷|消费贷)放款|(?:^|\s)放款|贷款发放|(?:贷款|借款|借呗|微粒贷|消费贷)(?:到账|入账)|(?:个人)?借入/) {
+            return .loanDraw
+        }
+        if matches(/个人借款|(?:^|\s)借款(?=\s|$)/) { return flow == .outgoing ? .loanOut : .loanDraw }
+        return nil
     }
 }
 

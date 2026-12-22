@@ -60,12 +60,15 @@ extension PlanningQueries {
             db,
             sql: """
                 SELECT i.*, a.name AS card_name, d.name AS plan_name, d.reserve_mode, d.reserve_periods,
+                       f.kind AS financing_kind,
+                       sum(i.principal_minor) OVER (PARTITION BY i.plan_id) AS plan_principal,
                        d.pay_from_id, p.pay_from_id AS card_payer, COALESCE(r.reserved_minor,0) AS reserved,
                        (p.account_id IS NOT NULL AND d.id IS d.origin_id AND d.id=i.installment_id) AS ordinary
                 FROM v_payable_installments i
                 JOIN debt_plans d ON d.id=i.plan_id
                 JOIN accounts a ON a.id=i.account_id
                 LEFT JOIN credit_profiles p ON p.account_id=i.account_id
+                LEFT JOIN financing_contracts f ON f.id=i.plan_id
                 LEFT JOIN v_reserves r ON r.plan_id=i.plan_id
                 WHERE i.direction='out'
                 ORDER BY i.plan_id, i.sequence
@@ -76,18 +79,14 @@ extension PlanningQueries {
             let planID: String = row["plan_id"]
             let accountID: String = row["account_id"]
             let ordinary: Bool = row["ordinary"]
+            let financing: String? = row["financing_kind"]
             if debts.last?.id != planID {
-                let policy: SpendingPlan.ReservePolicy
-                switch row["reserve_mode"] as String {
-                case "current_period": policy = ordinary && protectCredit ? .fullPrincipal : .currentPeriod
-                case "full_principal": policy = .fullPrincipal
-                case "next_periods": policy = .nextPeriods(row["reserve_periods"])
-                default: throw PlanningError.inconsistentDebt
-                }
+                var policy = try SpendingPlan.ReservePolicy(mode: row["reserve_mode"], count: row["reserve_periods"])
+                if ordinary && protectCredit && policy == .currentPeriod { policy = .fullPrincipal }
                 // A refund releases only the effective reserve. Undo restores
                 // it without rewriting the original wish or its payment history.
                 let reserved: Int64 = row["reserved"]
-                let earmark = ordinary ? min(reserved, row["principal_minor"]) : reserved
+                let earmark = ordinary || financing != nil ? min(reserved, row["plan_principal"]) : reserved
                 debts.append(.init(id: planID, policy: policy, installments: [], earmarkedFen: earmark))
             }
             let principal: Int64 = row["principal_minor"]
@@ -95,6 +94,15 @@ extension PlanningQueries {
             let fee: Int64 = row["fee_minor"]
             let amount = try sumFen(principal, interest, fee)
             guard amount > 0 else { continue }
+            if financing == "borrow", row["due_on"] as String? == nil {
+                // Protect the entire callable amount without inventing a due date or an overdue alert.
+                debts[debts.count - 1].earmarkedFen = amount
+                debts[debts.count - 1].installments.append(
+                    .init(
+                        sequence: row["sequence"], dueInWindow: false,
+                        principalFen: principal, interestFen: interest, feeFen: fee))
+                continue
+            }
             guard let due: String = row["due_on"], CreditCycle.date(due, timeZone: .gmt) != nil else {
                 throw PlanningError.missingSchedule
             }
@@ -109,7 +117,8 @@ extension PlanningQueries {
                 ?? CreditDue(
                     id: key, name: ordinary ? row["card_name"] : row["plan_name"], dueOn: due,
                     payerID: ordinary ? row["card_payer"] : row["pay_from_id"], amountFen: 0,
-                    estimated: ordinary && statement == nil, creditID: accountID, statementID: statement)
+                    estimated: ordinary && statement == nil, creditID: accountID, statementID: statement,
+                    planID: financing == nil ? nil : planID)
             guard dueItem.dueOn == due else { throw PlanningError.inconsistentDebt }
             dueItem.amountFen = try sumFen(dueItem.amountFen, amount)
             grouped[key] = dueItem

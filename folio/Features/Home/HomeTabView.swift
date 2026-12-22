@@ -180,7 +180,9 @@ struct HomeTabView: View {
                 }
 
                 if !hidden, ledger.acceptsShares {
-                    BookkeepingOverview(snapshot: snapshot, home: true, expenseCount: entries.count { $0.kind == .expense }) { destination in
+                    BookkeepingOverview(
+                        snapshot: snapshot, home: true, expenseCount: entries.count { $0.expenseFen > 0 }
+                    ) { destination in
                         switch destination {
                         case .inbox: push(.imports)
                         case .history: push(.importHistory)
@@ -264,6 +266,10 @@ struct HomeTabView: View {
             case .bill(let bill):
                 present(.bill(bill))
             case .debt(let debt):
+                if let planID = debt.planID {
+                    push(.financingPlan(planID))
+                    return
+                }
                 guard snapshot.creditAccounts.contains(where: { $0.id == debt.creditID }) else {
                     switchTab(.plan, .budget)
                     return
@@ -276,9 +282,14 @@ struct HomeTabView: View {
             }
         } label: {
             let overdue = item.day < snapshot.plan.window.today
+            let title =
+                switch item {
+                case .debt(let debt) where hidden && debt.planID != nil: "分期或借款"
+                default: item.name
+                }
             HomeSummaryRow(
                 symbol: item.symbol, tint: overdue ? FolioTheme.danger : FolioTheme.accent,
-                title: item.name, detail: item.timing(on: snapshot.plan.window.today),
+                title: title, detail: item.timing(on: snapshot.plan.window.today),
                 value: hidden ? "••••" : Yuan.format(item.amount),
                 valueColor: overdue && !hidden ? FolioTheme.danger : FolioTheme.text)
         }

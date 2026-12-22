@@ -133,7 +133,9 @@ extension LedgerStore {
                     kind: .transfer, amountFen: line.amountFen, accountID: from,
                     destinationID: to, channel: item.source.name, memo: line.merchant))
         case .repay(let from, let statement):
-            guard line.kind != .refund, line.direction != .incoming || line.kind == .repayment else {
+            guard !item.isFinancingEvidence, line.kind != .refund,
+                line.direction != .incoming || line.kind == .repayment
+            else {
                 throw ImportError.invalidChoice
             }
             try postRepayment(

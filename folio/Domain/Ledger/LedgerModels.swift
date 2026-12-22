@@ -36,12 +36,15 @@ struct LedgerAccount: Identifiable, Sendable, AccountOpening {
 
 enum EntryKind: String, Sendable, CaseIterable {
     case expense, income, transfer, repayment, refund
+    case loanDraw = "loan_draw"
+    case loanOut = "loan_out"
+    case collection
 
     var categories: [String] {
         switch self {
         case .expense: ["餐饮", "交通", "购物", "居住", "娱乐", "医疗", "学习", "其他"]
         case .income: ["工资", "奖金", "兼职", "其他"]
-        case .transfer, .repayment, .refund: []
+        case .transfer, .repayment, .refund, .loanDraw, .loanOut, .collection: []
         }
     }
 }
@@ -105,6 +108,8 @@ struct LedgerEntry: Identifiable, Sendable {
     var classification: LedgerClassification?
     var settlesFund = false
     var hasPendingRefund = false
+    var financing: FinancingMovement?
+    var financedPlanID: String?
     var fundLinked: Bool { settlesFund || hasPendingRefund }
 
     var unassignedTransferFen: Int64 {
@@ -116,8 +121,24 @@ struct LedgerEntry: Identifiable, Sendable {
     var memo: String? { draft.memo }
     var channel: String? { draft.channel }
     var category: String? { draft.category }
+    var reportingCategory: String? {
+        (kind == .repayment || kind == .collection) && (financing?.costFen ?? 0) > 0 ? "利息及手续费" : category
+    }
     var primaryCategory: String? { classification?.parentName ?? category }
     var isReversed: Bool { reversedAt != nil }
+
+    /// Cash transfers and principal never contribute to spending or earnings.
+    var expenseFen: Int64 {
+        guard !isReversed else { return 0 }
+        if kind == .expense { return amountFen - refundedFen }
+        return kind == .repayment ? financing?.costFen ?? 0 : 0
+    }
+
+    var incomeFen: Int64 {
+        guard !isReversed else { return 0 }
+        if kind == .income { return amountFen }
+        return kind == .collection ? financing?.costFen ?? 0 : 0
+    }
 
     var canEditCategory: Bool {
         !isReversed && (kind == .expense || kind == .income)
@@ -128,6 +149,7 @@ struct LedgerEntry: Identifiable, Sendable {
             && (kind == .expense || kind == .income || kind == .transfer)
             && refundedFen == 0
             && statementID == nil
+            && financedPlanID == nil
             && linkedBill == nil
             && linkedWish == nil
             && savingsLinkedFen == 0
@@ -156,6 +178,16 @@ struct LedgerSnapshot: Sendable {
     var expenseCategories: [LedgerCategory] = []
     var balanceChecks: [BalanceCheck] = []
     var fundItems: [FundItem] = []
+    var financingPlans: [FinancingPlan] = []
+
+    var loanDebtFen: Int64? {
+        try? financingPlans.filter { !$0.kind.isCredit && !$0.kind.isReceivable }
+            .reduce(0) { try sumFen($0, $1.remainingPrincipalFen) }
+    }
+
+    var receivableFen: Int64? {
+        try? financingPlans.filter { $0.kind.isReceivable }.reduce(0) { try sumFen($0, $1.remainingPrincipalFen) }
+    }
 
     var paidDepositFen: Int64? {
         try? fundItems.filter { $0.kind == .deposit && $0.isOpen }.reduce(0) { try sumFen($0, $1.amountFen) }
@@ -169,10 +201,13 @@ struct LedgerSnapshot: Sendable {
 
     /// Card credit is an asset, but is not cash available to pay another card.
     var netFundsFen: Int64? {
-        guard let cashFen, let creditDebtFen, let cardCreditFen, let paidDepositFen else { return nil }
+        guard let cashFen, let creditDebtFen, let cardCreditFen, let paidDepositFen, let receivableFen,
+            let loanDebtFen
+        else { return nil }
         let (net, overflow) = cashFen.addingReportingOverflow(cardCreditFen - creditDebtFen)
         let (total, excess) = net.addingReportingOverflow(paidDepositFen)
-        return overflow || excess ? nil : total
+        let (assets, outOfRange) = total.addingReportingOverflow(receivableFen - loanDebtFen)
+        return overflow || excess || outOfRange ? nil : assets
     }
 
     /// Only estimates depend on a valid planning schedule. Confirmed statements

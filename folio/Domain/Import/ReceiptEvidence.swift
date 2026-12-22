@@ -159,6 +159,14 @@ private struct PrintedReceipt {
         }
 
         let text = rows.joined(separator: "\n").uppercased()
+        if rows.contains(where: { row in
+            if let field = row.wholeMatch(of: /(?:交易分类|交易类型|业务类型|交易摘要|摘要|用途|附言):\s*(.+)/) {
+                return ImportReason.financing(in: String(field.1), flow: nil) != nil
+            }
+            return ImportReason.financing(in: row, flow: nil, exact: true) != nil
+        }) || only(.merchant).map({ ImportReason.financing(in: $0, flow: nil, exact: true) != nil }) == true {
+            unsafe = true
+        }
         if text.contains("退款") || text.contains("退回") || values[.returned] != nil {
             event = .refund
         } else if text.contains("还款") || text.contains("还信用卡") || text.contains("还花呗") {

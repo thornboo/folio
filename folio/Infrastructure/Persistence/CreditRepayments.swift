@@ -67,7 +67,7 @@ extension LedgerStore {
 
 extension LedgerCommand {
     /// Ordinary policy reserves are computed. Only actual earmarks need a compensating event.
-    fileprivate func consumeDebtReserves(_ db: Database) throws {
+    func consumeDebtReserves(_ db: Database) throws {
         try db.execute(
             sql: """
                 INSERT INTO reserve_events(id,operation_id,purpose,plan_id,amount_minor,transaction_id)

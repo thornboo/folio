@@ -25,11 +25,17 @@ enum CreditQueries {
                 )
                 SELECT a.id, a.kind, a.name, a.known_from, a.opening_through, p.credit_limit_minor, p.statement_day,
                        p.payment_day, p.pay_from_id, b.balance_minor, b.difference_minor,
-                       coalesce(h.total,0) AS held, coalesce(h.pending,0) AS pending_expense
+                       coalesce(h.total,0) AS held, coalesce(h.pending,0) AS pending_expense,
+                       coalesce(f.outstanding,0) AS installment_principal
                 FROM accounts a
                 LEFT JOIN credit_profiles p ON p.account_id = a.id
                 JOIN v_debt_coverage b ON b.account_id = a.id
                 LEFT JOIN held h ON h.account_id=a.id
+                LEFT JOIN (
+                    SELECT i.account_id, sum(i.principal_minor) AS outstanding
+                    FROM v_payable_installments i JOIN financing_contracts f ON f.id=i.plan_id
+                    WHERE f.kind IN ('purchase','statement') GROUP BY i.account_id
+                ) f ON f.account_id=a.id
                 WHERE a.kind IN ('credit_card', 'pay_later') AND a.archived_at IS NULL
                 ORDER BY a.rowid
                 """)
@@ -38,13 +44,20 @@ enum CreditQueries {
         for event in try Row.fetchAll(
             db,
             sql: """
-                SELECT *,0 AS is_payment FROM v_credit_returns
+                SELECT purchase_id,account_id,sum(amount_minor) AS amount_minor,business_day,occurred_at,0 AS is_payment
+                FROM (
+                    SELECT * FROM v_credit_returns
+                    UNION ALL
+                    SELECT purchase_id,account_id,-amount_minor,business_day,occurred_at FROM v_financing_returns
+                )
+                GROUP BY purchase_id,account_id,business_day,occurred_at HAVING sum(amount_minor)>0
                 UNION ALL
                 SELECT NULL,account_id,amount_minor,business_day,occurred_at,0 FROM v_credit_offsets
                 UNION ALL
                 SELECT p.installment_id,p.account_id,p.amount_minor,p.business_day,p.occurred_at,1
                 FROM v_posted_lines p
                 WHERE p.transaction_kind='repayment' AND p.component='principal'
+                  AND NOT EXISTS (SELECT 1 FROM financing_payments m WHERE m.id=p.transaction_id)
                   AND p.account_id IN (SELECT account_id FROM v_credit_returns UNION SELECT account_id FROM v_credit_offsets)
                   AND NOT EXISTS (SELECT 1 FROM transactions r
                       WHERE r.related_id=p.transaction_id AND r.kind='reversal' AND r.status='posted')
@@ -61,13 +74,14 @@ enum CreditQueries {
                 SELECT i.id, i.statement_id, d.account_id, t.business_day, t.memo, t.kind,
                        i.principal_minor AS amount, i.issued_minor, b.principal_minor AS remaining,
                        i.principal_minor - b.before_refunds_minor AS paid,
-                       b.refunded_minor AS refunded, b.net_minor,
+                       b.refunded_minor AS refunded, b.net_minor, b.financed_minor,
                        b.interest_minor, b.fee_minor, t.id AS origin_id
                 FROM installments i
                 JOIN debt_plans d ON d.id = i.plan_id
                 JOIN credit_profiles p ON p.account_id = d.account_id
                 JOIN v_payable_installments b ON b.installment_id = i.id
                 LEFT JOIN transactions t ON t.id = d.origin_id AND t.status = 'posted'
+                WHERE NOT EXISTS (SELECT 1 FROM financing_contracts f WHERE f.id=d.id)
                 ORDER BY t.business_day, t.occurred_at, t.rowid
                 """)
         var pending: [String: [CreditItem]] = [:]
@@ -91,7 +105,7 @@ enum CreditQueries {
             let item = CreditItem(
                 id: id, businessDay: row["business_day"], memo: kind == "adjustment" ? "欠款校准" : row["memo"],
                 isOpening: kind == "opening", amountFen: billable, remainingFen: remaining,
-                paidFen: paid, refundedFen: refunded)
+                paidFen: paid, refundedFen: refunded, financedFen: row["financed_minor"])
             histories[row["account_id"]]?.positions.append(
                 .init(item: item, statement: statementID, net: row["net_minor"]))
             if let statementID {
@@ -105,7 +119,10 @@ enum CreditQueries {
         for row in try Row.fetchAll(
             db,
             sql: """
-                SELECT s.*, EXISTS(
+                SELECT s.*, coalesce((
+                    SELECT sum(x.amount_minor) FROM financing_contracts f JOIN financing_sources x ON x.plan_id=f.id
+                    WHERE f.source_id=s.id AND f.kind='statement' AND f.cancelled_by IS NULL
+                ),0) AS financed, EXISTS(
                     SELECT 1 FROM installments i JOIN v_posted_lines p ON p.installment_id=i.id
                     WHERE i.statement_id=s.id AND p.transaction_kind='repayment'
                 ) AS has_payment FROM credit_statements s ORDER BY closes_on DESC
@@ -123,14 +140,15 @@ enum CreditQueries {
                     id: id, closesOn: row["closes_on"], dueOn: row["due_on"],
                     amountFen: amount, remainingFen: remaining, items: items,
                     hasPaymentHistory: row["has_payment"], paidFen: paid,
-                    refundedFen: try items.total(\.refundedFen)))
+                    refundedFen: try items.total(\.refundedFen), financedFen: row["financed"]))
         }
         return try profiles.map { row in
             let id: String = row["id"]
             let items = pending[id] ?? []
             let unbilled = try items.total(\.amountFen)
             let bills = statements[id] ?? []
-            let owed = try bills.reduce(unbilled) { try sumFen($0, $1.remainingFen) }
+            let installments: Int64 = row["installment_principal"]
+            let owed = try bills.reduce(sumFen(unbilled, installments)) { try sumFen($0, $1.remainingFen) }
             guard let kind = AccountKind(rawValue: row["kind"]), let openingDay: String = row["known_from"],
                 let balance: Int64 = row["balance_minor"], balance != Int64.min, max(0, balance) == owed,
                 let difference: Int64 = row["difference_minor"], difference == 0,
@@ -142,7 +160,7 @@ enum CreditQueries {
                 outstandingFen: owed, unbilledFen: unbilled, unbilled: items, statements: bills,
                 openingThrough: row["opening_through"], creditBalanceFen: max(0, -balance),
                 history: histories[id] ?? CreditHistory(), heldFen: row["held"],
-                pendingExpenseFen: row["pending_expense"])
+                pendingExpenseFen: row["pending_expense"], installmentFen: installments)
         }
     }
 

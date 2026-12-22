@@ -15,6 +15,7 @@ struct CreditItem: Identifiable, Sendable {
     var remainingFen: Int64
     let paidFen: Int64
     let refundedFen: Int64
+    var financedFen: Int64 = 0
 }
 
 struct CreditStatement: Identifiable, Sendable {
@@ -30,6 +31,7 @@ struct CreditStatement: Identifiable, Sendable {
     let paidFen: Int64
     let refundedFen: Int64
     var isPaid: Bool { remainingFen == 0 }
+    var financedFen: Int64 = 0
 
     func isOverdue(on day: String) -> Bool { !isPaid && dueOn < day }
 }
@@ -62,12 +64,13 @@ struct CreditAccount: Identifiable, Sendable, AccountOpening {
     /// All active holds consume capacity. Only confirmed charges also claim the card's surplus.
     var heldFen: Int64 = 0
     var pendingExpenseFen: Int64 = 0
+    var installmentFen: Int64 = 0
 
     var terms: CreditTerms {
         CreditTerms(limitFen: limitFen, statementDay: statementDay, paymentDay: paymentDay, payFromID: payFromID)
     }
 
-    var billedFen: Int64 { outstandingFen - unbilledFen }
+    var billedFen: Int64 { outstandingFen - unbilledFen - installmentFen }
     var availableFen: Int64? { limitFen.map { max(0, max(0, $0 - outstandingFen) - heldFen) } }
     var availableCreditBalanceFen: Int64 { max(0, creditBalanceFen - pendingExpenseFen) }
     var purchaseCapacityFen: Int64? { purchaseCapacity(releasing: 0) }

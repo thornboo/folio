@@ -1,7 +1,7 @@
 /// Single-currency snapshot. Amounts are integer CNY fen. All debt amounts are
 /// still outstanding after settlements, and cash excludes unavailable assets.
 struct SpendingPlan: Sendable {
-    enum ReservePolicy: Sendable {
+    enum ReservePolicy: Equatable, Sendable {
         case currentPeriod
         /// First N outstanding installments, always including all overdue and in-window amounts.
         case nextPeriods(Int)

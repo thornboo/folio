@@ -323,10 +323,11 @@ private struct Matcher {
             }
         }
         let possible = candidates.filter { entry in
-            guard
-                entry.kind == line.kind.ordinary || entry.kind == .transfer || entry.kind == .repayment
-                    || (line.kind == .credit && entry.kind == .refund)
-            else {
+            if entry.financingDirection != nil {
+                guard line.matchesFinancing(entry, accountID: accountID) else { return false }
+            } else if entry.kind != line.kind.ordinary && entry.kind != .transfer && entry.kind != .repayment
+                && !(line.kind == .credit && entry.kind == .refund)
+            {
                 return false
             }
             let linked = links[entry.id] ?? []

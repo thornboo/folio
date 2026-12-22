@@ -72,6 +72,7 @@ struct CreditDue: Identifiable, Sendable {
     let estimated: Bool
     let creditID: String
     let statementID: String?
+    var planID: String?
 }
 
 struct FundingGap: Identifiable, Sendable {
