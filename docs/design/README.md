@@ -1,6 +1,6 @@
 # folio iOS 视觉规范 · 1.0
 
-**v1.0 设计定稿，基础组件和总览已接入。** 默认跟随系统，深浅两种外观同等支持。样张采用虚构账本和原生字体，展示目标效果。现有 App 的显示与交互以当前 Swift 代码为准。
+**v1.0 设计定稿，基础组件、总览和账单核心流程已接入。** 默认跟随系统，深浅两种外观同等支持。样张采用虚构账本和原生字体，展示目标效果。现有 App 的显示与交互以当前 Swift 代码为准。
 
 [12 页视觉手册](folio-iOS-Visual-Guide.pdf) · [首次欢迎动效](welcome.mp4) · [设计参数](tokens.json) · [页面约定](#页面约定) · [交付检查](#交付检查) · [业务口径](../architecture/README.md)
 
@@ -121,7 +121,7 @@
 | **规划** | 保留「资金计划、储蓄、心愿单」分段 | 待付按到期日排序。储蓄区分「原卡预留」「已关联转账」，同一笔只计一次。心愿展示目标、已存、缺口、购买后的日均变化，冷静期仅在开启后出现 |
 | **资产** | 净资金、可用现金、信用欠款有明确标签 | 现金、储蓄与花呗、信用卡分组。信用账户区分未出账、本期应还、到期日及已还。还款不再记作消费。设置入口在右上 |
 
-**记一笔与买前试算** 输入金额时优先展示交易类型、资金账户和金额。支付渠道与扣款账户分两行，例如「支付宝 · 工资卡」。分类与标签放在下一层。试算并列标注「购买前」「购买后」，清楚写出日均与缺口变化，在正式确认前不使用「已入账」。
+**记一笔与买前试算** 输入金额时优先展示交易类型、资金账户和金额。把实际扣款账户和支付渠道分两行显示，例如「扣款账户　工资卡」「支付渠道　支付宝」。分类与标签放在下一层。试算并列标注「购买前」「购买后」，清楚写出日均与缺口变化，在正式确认前不使用「已入账」。
 
 ### 导入、对账和自动化
 
@@ -158,7 +158,10 @@
 | [FolioDesign.swift](../../folio/Features/Design/FolioDesign.swift) | UI.1 已接入。色彩角色 `surface / surfaceRaised / secondary / hairline` 在 Swift 中依次为 `card / cardSecondary / secondaryText / border`。使用 `FolioFont` 和 `FolioLayout` 定义常用字体和尺寸，白字主操作使用 `FolioPrimaryActionStyle` |
 | [HomeTabView.swift](../../folio/Features/Home/HomeTabView.swift) · [BalanceCard.swift](../../folio/Features/Home/BalanceCard.swift) | UI.2 已接入。总览使用 `FolioWordmark` 和独立的弧线主卡。金额沿用 `Yuan.format`，只在主金额调整小数字号。缺口时「查看计划」打开资金计划，仍可从计划页试算 |
 | [BookkeepingDayView.swift](../../folio/Features/Import/BookkeepingDayView.swift) · [FinancialAnalysisView.swift](../../folio/Features/Agent/FinancialAnalysisView.swift) | 日报和待办是独立入口。小额消费复用当前账本分析结果，只有同名商户重复出现时才呈现单独的商户行。隐藏金额后收起分析数据及待办摘要 |
-| [ContentView.swift](../../folio/Features/Home/ContentView.swift) | 四栏、表单和明细访问条件沿用现有逻辑。账单、规划、资产和设置的逐页改版仍待后续阶段完成 |
+| [ActivityTabView.swift](../../folio/Features/Ledger/ActivityTabView.swift) · [HistoryView.swift](../../folio/Features/Ledger/HistoryView.swift) | UI.3 已接入。按日分组，月汇总与分类明细反映所选整月，类型筛选作用于下方流水。输入关键词后改为跨月搜索，清空后回到原月。退款抵扣原消费，转账与还款不计收支 |
+| [QuickEntrySheet.swift](../../folio/Features/Ledger/QuickEntrySheet.swift) | 总览和账单页共用记账表单。先显示金额和资金账户，再选渠道、填备注、选分类。转账可互换转出与转入账户。受限记录仍只能改分类 |
+| [ImportCenter.swift](../../folio/Features/Import/ImportCenter.swift) · [ShareInboxView.swift](../../folio/Features/Import/ShareInboxView.swift) | 收件箱先显示重复或冲突，再显示其他待核对流水和各来源任务。重复副本单独清理。隐藏金额后收起来源、商户和核对动作 |
+| [ContentView.swift](../../folio/Features/Home/ContentView.swift) | 账单页打开弹窗时隐藏背后列表的辅助功能元素。原有的明细访问与确认条件保持不变。规划、资产和设置仍待后续逐页改版 |
 | [FolioApp.swift](../../folio/App/FolioApp.swift) · [分享扩展](../../ShareExtension/ShareViewController.swift) | 首次欢迎动效和扩展外观仍为设计参考，现阶段没有额外的启动等待 |
 
 ### 交付检查

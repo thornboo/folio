@@ -14,45 +14,61 @@ struct ShareInboxView: View {
     var body: some View {
         Group {
             if !batches.isEmpty || inbox.issue != nil {
-                FolioCard(padding: 16) {
-                    VStack(alignment: .leading, spacing: 14) {
-                        HStack {
-                            Label(
-                                cleanup ? "重复副本 · \(batches.count) 组" : "截图和文件 · \(batches.count) 组",
-                                systemImage: cleanup ? "checkmark.circle" : "tray.full.fill"
-                            )
-                            .font(.headline).foregroundStyle(FolioTheme.accent)
-                            Spacer()
+                FolioCard(padding: 0) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        HStack(spacing: 8) {
+                            Text(cleanup ? "重复副本" : "截图和文件")
+                                .font(FolioFont.headline)
+                            Text("\(batches.count) 组")
+                                .font(FolioFont.detail).foregroundStyle(FolioTheme.secondaryText)
+                            Spacer(minLength: 0)
                             if inbox.scanning {
                                 ProgressView().controlSize(.small)
+                                    .frame(width: FolioLayout.minHit, height: FolioLayout.minHit)
+                                    .accessibilityLabel("正在刷新收件箱")
                             } else {
                                 Button {
                                     inbox.refresh()
                                 } label: {
-                                    Image(systemName: "arrow.clockwise").frame(width: 36, height: 32)
-                                }.accessibilityLabel("刷新收件箱")
+                                    Image(systemName: "arrow.clockwise")
+                                        .frame(width: FolioLayout.minHit, height: FolioLayout.minHit)
+                                        .contentShape(Rectangle())
+                                }
+                                .accessibilityLabel("刷新收件箱")
                             }
                         }
                         if !cleanup, let issue = inbox.issue {
-                            Text(issue).font(.subheadline).foregroundStyle(FolioTheme.danger)
+                            Text(issue).font(FolioFont.detail).foregroundStyle(FolioTheme.danger)
+                                .padding(.bottom, 8)
                         }
                         ForEach(batches.prefix(expanded ? batches.count : 4)) { batch in
-                            FolioDivider(inset: 0)
+                            FolioDivider(inset: batch.id == batches.first?.id ? 0 : 50)
                             row(batch)
                         }
                         if batches.count > 4 {
-                            Button(expanded ? "收起" : "查看全部 \(batches.count) 组") { expanded.toggle() }
-                                .font(.subheadline)
+                            FolioDivider(inset: 0)
+                            Button {
+                                expanded.toggle()
+                            } label: {
+                                Text(expanded ? "收起" : "查看全部 \(batches.count) 组")
+                                    .font(FolioFont.detail.weight(.semibold))
+                                    .frame(maxWidth: .infinity, minHeight: FolioLayout.minHit)
+                                    .contentShape(Rectangle())
+                            }
                         }
                         Text(
                             cleanup
-                                ? "已识别的流水都已重复，不计入待处理。移除共享副本不影响账本和原件。"
+                                ? "重复副本不计入待处理。移除副本不会删除原件或已入账的记录。"
                                 : inbox.enabledRules > 0
-                                    ? "已启用 \(inbox.enabledRules) 条自动入账规则。剩余内容请在这里核对。使用 AI 需另行确认。"
-                                    : "共享副本仅保存在本机。核对后再入账，使用 AI 需另行确认。"
+                                    ? "已启用 \(inbox.enabledRules) 条自动入账规则。其余账单请逐组核对，使用 AI 需另行确认。"
+                                    : "共享副本只保存在本机。核对后再入账，使用 AI 需另行确认。"
                         )
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(FolioFont.caption).foregroundStyle(FolioTheme.secondaryText)
+                        .padding(.top, 4)
                     }
+                    .padding(.horizontal, FolioLayout.cardInset)
+                    .padding(.top, 4)
+                    .padding(.bottom, FolioLayout.cardInset)
                 }.privacySensitive()
             }
         }
@@ -84,32 +100,31 @@ struct ShareInboxView: View {
         let summary = inbox.summaries[batch.id]
         let issue = inbox.errors[batch.id]
         let busy = !batch.archive && inbox.scanning && summary == nil && issue == nil
-        return HStack(spacing: 6) {
+        let symbol = batch.archive ? "doc.zipper" : batch.photos ? "photo.on.rectangle" : "doc.text"
+        return HStack(spacing: 4) {
             Button {
                 selection = batch
             } label: {
-                HStack(spacing: 12) {
-                    FolioIconBadge(
-                        symbol: batch.archive ? "doc.zipper" : batch.photos ? "photo.on.rectangle" : "doc.text",
-                        color: FolioTheme.accent, size: 38)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text([summary?.source, batch.title].compactMap { $0 }.joined(separator: " · "))
-                            .font(.subheadline.weight(.semibold))
-                        if let first = batch.files.first {
-                            Text(first.received, format: .dateTime.month().day().hour().minute())
-                                .font(.caption2).foregroundStyle(.secondary)
-                        }
-                        if let issue {
-                            Text(issue).font(.caption).foregroundStyle(FolioTheme.danger)
-                        } else {
-                            Text(batch.archive ? "点按在本机解压并核对" : summary?.detail ?? "本机识别中…")
-                                .font(.caption).foregroundStyle(.secondary).monospacedDigit()
-                        }
+                FolioLedgerLine(symbol: symbol, tint: FolioTheme.accent, disclosure: !busy) {
+                    Text([summary?.source, batch.title].compactMap { $0 }.joined(separator: " · "))
+                        .font(FolioFont.headline)
+                    if let first = batch.files.first {
+                        let when = first.received.formatted(.dateTime.month().day().hour().minute())
+                        Text("\(when) 收到")
+                            .font(FolioFont.caption).foregroundStyle(FolioTheme.secondaryText)
                     }
-                    Spacer(minLength: 0)
-                    Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.tertiary)
+                    if let issue {
+                        Text(issue).font(FolioFont.caption).foregroundStyle(FolioTheme.danger)
+                    } else if let summary, !summary.detail.isEmpty {
+                        Text(summary.detail)
+                            .font(FolioFont.caption).monospacedDigit().foregroundStyle(FolioTheme.secondaryText)
+                    }
+                    Text(busy ? "正在本机识别…" : batch.archive ? "在本机解压并核对" : cleanup ? "查看重复副本" : "打开核对")
+                        .font(FolioFont.caption.weight(.medium))
+                        .foregroundStyle(busy ? FolioTheme.secondaryText : FolioTheme.accent)
+                } value: {
+                    EmptyView()
                 }
-                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .disabled(busy)
@@ -120,8 +135,10 @@ struct ShareInboxView: View {
             Button {
                 removing = batch
             } label: {
-                Image(systemName: summary?.duplicatesOnly == true ? "checkmark.circle" : "trash")
-                    .foregroundStyle(.secondary).frame(width: 44, height: 44).contentShape(Rectangle())
+                Image(systemName: "trash")
+                    .foregroundStyle(FolioTheme.secondaryText)
+                    .frame(width: FolioLayout.minHit, height: FolioLayout.minHit)
+                    .contentShape(Rectangle())
             }
             .accessibilityLabel(summary?.duplicatesOnly == true ? "移除已重复的共享副本" : "移除共享副本")
             .accessibilityIdentifier("inbox.remove")

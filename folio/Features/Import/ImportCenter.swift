@@ -3,6 +3,8 @@ import UniformTypeIdentifiers
 
 struct ImportCenter: View {
     @Environment(LedgerSession.self) private var session
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.horizontalSizeClass) private var widthClass
     let snapshot: LedgerSnapshot
     @Binding var hidden: Bool
     var startAtHistory = false
@@ -30,22 +32,22 @@ struct ImportCenter: View {
         let agenda = session.agenda(for: snapshot)
         ScrollViewReader { scroll in
             ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    if !hidden, session.acceptsShares {
-                        BookkeepingOverview(snapshot: snapshot, home: false) { destination in
-                            filter = .all
-                            withAnimation(.snappy) {
-                                switch destination {
-                                case .inbox: scroll.scrollTo("inbox.tasks", anchor: .top)
-                                case .history: scroll.scrollTo("posting.history", anchor: .top)
-                                }
-                            }
-                        }
-                    }
+                VStack(alignment: .leading, spacing: FolioLayout.sectionGap) {
                     if hidden {
                         if !inbox.pending.isEmpty { pendingCard(inbox.pending) }
                     } else {
                         taskCenter(agenda).id("inbox.tasks")
+                        if session.acceptsShares {
+                            BookkeepingOverview(snapshot: snapshot, home: false) { destination in
+                                filter = .all
+                                withAnimation(reduceMotion ? nil : .snappy) {
+                                    switch destination {
+                                    case .inbox: scroll.scrollTo("inbox.tasks", anchor: .top)
+                                    case .history: scroll.scrollTo("posting.history", anchor: .top)
+                                    }
+                                }
+                            }
+                        }
                     }
 
                     if session.acceptsShares {
@@ -63,17 +65,15 @@ struct ImportCenter: View {
                     Button {
                         showReceipts = true
                     } label: {
-                        FolioCard(padding: 16) {
-                            HStack(spacing: 12) {
-                                FolioIconBadge(symbol: "doc.viewfinder", color: FolioTheme.accent)
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text("图片记账").font(.headline).foregroundStyle(.primary)
-                                    Text("支付或退款凭证 · 本机或 AI 识别")
-                                        .font(.caption).foregroundStyle(.secondary)
-                                }
-                                Spacer(minLength: 4)
-                                Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(.tertiary)
+                        FolioCard(padding: 0) {
+                            FolioLedgerLine(symbol: "doc.viewfinder", tint: FolioTheme.accent, disclosure: !hidden) {
+                                Text("图片记账").font(FolioFont.headline)
+                                Text("支付或退款凭证 · 本机或 AI 识别")
+                                    .font(FolioFont.caption).foregroundStyle(FolioTheme.secondaryText)
+                            } value: {
+                                EmptyView()
                             }
+                            .padding(.horizontal, FolioLayout.cardInset)
                         }
                     }
                     .buttonStyle(.plain)
@@ -95,8 +95,8 @@ struct ImportCenter: View {
 
                     helpCard
                 }
-                .frame(maxWidth: 640)
-                .padding(.horizontal, 16)
+                .frame(maxWidth: FolioLayout.maxContentWidth)
+                .padding(.horizontal, widthClass == .regular ? FolioLayout.widePageInset : FolioLayout.pageInset)
                 .padding(.top, 10)
                 .padding(.bottom, 32)
                 .frame(maxWidth: .infinity)
@@ -197,36 +197,16 @@ struct ImportCenter: View {
                 all
                 ? agenda.conflicts + agenda.records
                 : selected == .conflicts ? agenda.conflicts : selected == .records ? agenda.records : []
-            VStack(alignment: .leading, spacing: 12) {
+            let count = agenda.count(for: selected)
+            let cleanupOnly = selected == .cleanup || (all && !agenda.hasAttention && !agenda.matching)
+            VStack(alignment: .leading, spacing: FolioLayout.rowGap) {
                 FolioSectionHeader(
-                    agenda.hasAttention || agenda.matching ? "待处理" : "可清理",
-                    subtitle: agenda.count > 0 ? "\(agenda.count) 项" : nil
+                    "收件箱", subtitle: cleanupOnly ? "\(agenda.cleanup.count) 组可清理" : (count > 0 ? "\(count) 项待处理" : nil)
                 ) {
                     if agenda.filters.count > 2 || (agenda.hasAttention && !agenda.cleanup.isEmpty) {
-                        Menu {
-                            ForEach(agenda.filters, id: \.self) { option in
-                                Button {
-                                    filter = option
-                                    showAll = false
-                                } label: {
-                                    let title =
-                                        option == .all
-                                        ? option.rawValue : option.rawValue + " · \(agenda.count(for: option))"
-                                    if option == selected {
-                                        Label(title, systemImage: "checkmark")
-                                    } else {
-                                        Text(title)
-                                    }
-                                }.accessibilityIdentifier("tasks.filter.\(option.rawValue)")
-                            }
-                        } label: {
-                            Label(selected.rawValue, systemImage: "line.3.horizontal.decrease.circle")
-                                .font(.subheadline.weight(.medium))
-                        }
-                        .accessibilityIdentifier("tasks.filter")
+                        filters(agenda, selected: selected)
                     }
                 }
-
                 if !records.isEmpty { pendingCard(records) }
                 if incoming, showsNoticeTask {
                     PaymentNoticeEntry(inbox: session.paymentInbox) { showNotices = true }
@@ -242,109 +222,148 @@ struct ImportCenter: View {
                 }
             }
             .privacySensitive()
+        } else if session.acceptsShares {
+            Label("收件箱暂无待处理账单", systemImage: "tray")
+                .font(FolioFont.detail)
+                .foregroundStyle(FolioTheme.secondaryText)
+                .padding(.horizontal, 4)
         }
     }
 
+    private func filters(_ agenda: InboxAgenda, selected: InboxAgenda.Filter) -> some View {
+        Menu {
+            ForEach(agenda.filters, id: \.self) { option in
+                Button {
+                    filter = option
+                    showAll = false
+                } label: {
+                    let title = option == .all ? option.rawValue : option.rawValue + " · \(agenda.count(for: option))"
+                    if option == selected {
+                        Label(title, systemImage: "checkmark")
+                    } else {
+                        Text(title)
+                    }
+                }
+                .accessibilityIdentifier("tasks.filter.\(option.rawValue)")
+            }
+        } label: {
+            Label(selected.rawValue, systemImage: "line.3.horizontal.decrease.circle")
+                .font(FolioFont.detail.weight(.medium))
+                .foregroundStyle(FolioTheme.accent)
+                .frame(minHeight: FolioLayout.minHit)
+        }
+        .accessibilityLabel("筛选收件箱，\(selected.rawValue)")
+        .accessibilityIdentifier("tasks.filter")
+    }
+
     private func mailEntry(_ count: Int) -> some View {
-        Button {
+        let first = session.mailSync.pending.first
+        return Button {
             showMail = true
         } label: {
-            FolioCard(padding: 16) {
-                HStack(spacing: 12) {
-                    FolioIconBadge(symbol: "envelope", color: FolioTheme.accent)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(count > 0 ? "\(count) 封账单邮件待处理" : "检查邮箱同步").font(.headline)
-                        Text(session.mailSync.warning ?? session.mailSync.pending.first?.reason.title ?? "查看摘要和附件")
-                            .font(.caption).foregroundStyle(.secondary)
+            FolioCard(padding: 0) {
+                FolioLedgerLine(symbol: "envelope", tint: FolioTheme.accent, disclosure: true) {
+                    Text(count > 0 ? "\(count) 封账单邮件待处理" : "检查邮箱同步").font(FolioFont.headline)
+                    Text(session.mailSync.warning ?? first?.reason.title ?? "查看摘要和附件")
+                        .font(FolioFont.caption).foregroundStyle(FolioTheme.secondaryText)
+                } value: {
+                    if let first, session.mailSync.warning == nil {
+                        Text(count == 1 ? "发现于" : "最近发现")
+                            .font(FolioFont.caption).foregroundStyle(FolioTheme.secondaryText)
+                        Text(Date(timeIntervalSince1970: TimeInterval(first.received)), format: .dateTime.month().day().hour().minute())
+                            .font(FolioFont.caption).foregroundStyle(FolioTheme.secondaryText)
                     }
-                    Spacer()
-                    Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(.tertiary)
                 }
+                .padding(.horizontal, FolioLayout.cardInset)
             }
-        }.buttonStyle(.plain).privacySensitive().accessibilityIdentifier("imports.mailQueue")
+        }
+        .buttonStyle(.plain)
+        .privacySensitive()
+        .accessibilityIdentifier("imports.mailQueue")
     }
 
     private func pendingCard(_ events: [ImportEvidence]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            if hidden {
-                FolioSectionHeader("待确认流水")
-            }
-            FolioCard(padding: 6) {
+            if hidden { FolioSectionHeader("待确认流水", subtitle: "显示金额后可核对") }
+            FolioCard(padding: 0) {
                 VStack(spacing: 0) {
-                    let items = Array(events.prefix(showAll ? events.count : 3))
-                    ForEach(Array(items.enumerated()), id: \.element.id) { index, event in
-                        Button {
-                            review = event
-                        } label: {
-                            HStack(spacing: 12) {
-                                FolioIconBadge(
-                                    symbol: event.requiresComparison ? "square.on.square" : event.line.symbol,
-                                    color: event.requiresComparison ? .orange : FolioTheme.accent, size: 38)
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text(hidden ? "待核对流水" : event.line.merchant)
-                                        .font(.subheadline.weight(.semibold))
-                                        .foregroundStyle(.primary)
-                                        .lineLimit(1)
-                                    Text(hidden ? "显示金额后查看" : event.reason?.title ?? "核对账单")
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                }
-                                Spacer(minLength: 6)
-                                VStack(alignment: .trailing, spacing: 3) {
-                                    Text(hidden ? "••••" : Yuan.format(event.line.amountFen))
-                                        .font(.subheadline.weight(.bold))
-                                        .monospacedDigit()
-                                        .foregroundStyle(.primary)
-                                        .lineLimit(1)
-                                        .minimumScaleFactor(0.65)
-                                        .privacySensitive()
-                                    Text(hidden ? "••••" : event.source.name + " · " + event.line.shortDay)
-                                        .font(.caption2)
-                                        .foregroundStyle(.secondary)
-                                }
-                                .layoutPriority(1)
-                                Image(systemName: "chevron.right")
-                                    .font(.caption2.bold())
-                                    .foregroundStyle(.tertiary)
-                            }
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 11)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier(
-                            hidden ? "imports.review.hidden" : "imports.review.\(event.line.merchant)"
-                        )
-                        .disabled(hidden)
-
-                        if index < items.count - 1 {
-                            FolioDivider(inset: 62)
-                        }
+                    let items = events.prefix(showAll ? events.count : 3)
+                    let sources = hidden ? [:] : pendingSources(for: items)
+                    ForEach(items) { event in
+                        if event.id != items.first?.id { FolioDivider() }
+                        pendingRow(event, source: sources[event.batchID] ?? event.source.name)
                     }
-
                     if events.count > 3 {
                         FolioDivider(inset: 0)
-                        Button(showAll ? "收起" : "查看全部 \(events.count) 笔流水") {
-                            withAnimation(.snappy(duration: 0.2)) { showAll.toggle() }
+                        Button {
+                            withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) { showAll.toggle() }
+                        } label: {
+                            Text(showAll ? "收起" : "查看全部 \(events.count) 笔流水")
+                                .font(FolioFont.detail.weight(.semibold))
+                                .frame(maxWidth: .infinity, minHeight: FolioLayout.minHit)
+                                .contentShape(Rectangle())
                         }
-                        .font(.subheadline.weight(.semibold))
                         .foregroundStyle(FolioTheme.accent)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 10)
                     }
+                }
+                .padding(.horizontal, FolioLayout.cardInset)
+                .padding(.vertical, 4)
+            }
+        }
+        .privacySensitive()
+    }
+
+    private func pendingSources(for items: ArraySlice<ImportEvidence>) -> [String: String] {
+        var remaining = Set(items.map(\.batchID))
+        var labels = [String: String]()
+        for batch in inbox.batches where remaining.remove(batch.id) != nil {
+            let origin = batch.fromNotices ? "通知" : batch.fromMailbox ? "邮件" : batch.fromImages ? "图片" : "文件"
+            labels[batch.id] = "\(batch.source.name) · \(origin)"
+            if remaining.isEmpty { break }
+        }
+        return labels
+    }
+
+    private func pendingRow(_ event: ImportEvidence, source: String) -> some View {
+        let compare = !hidden && event.requiresComparison
+        let symbol = hidden ? "eye.slash" : compare ? "square.on.square" : event.line.symbol
+        let reason = event.reason?.title ?? "核对账单"
+        return Button {
+            review = event
+        } label: {
+            FolioLedgerLine(
+                symbol: symbol, tint: compare ? FolioTheme.warning : FolioTheme.accent, disclosure: !hidden
+            ) {
+                Text(hidden ? "待核对流水" : event.line.merchant)
+                    .font(FolioFont.headline).foregroundStyle(FolioTheme.text)
+                if !hidden {
+                    Text(source).font(FolioFont.caption).foregroundStyle(FolioTheme.secondaryText)
+                    Text(compare ? "比对 · \(reason)" : reason)
+                        .font(FolioFont.caption)
+                        .foregroundStyle(compare ? FolioTheme.warning : FolioTheme.secondaryText)
+                }
+            } value: {
+                FolioLedgerAmount(hidden ? "••••" : Yuan.format(event.line.amountFen))
+                    .font(FolioFont.amount).foregroundStyle(FolioTheme.text)
+                    .accessibilityLabel(hidden ? "金额已隐藏" : Yuan.format(event.line.amountFen))
+                if !hidden {
+                    Text(event.line.compactTime)
+                        .font(FolioFont.caption).monospacedDigit().foregroundStyle(FolioTheme.secondaryText)
                 }
             }
         }
+        .buttonStyle(.plain)
+        .accessibilityHint(hidden ? "显示金额后查看" : compare ? "比对已有流水" : "核对这笔流水")
+        .accessibilityIdentifier(hidden ? "imports.review.hidden" : "imports.review.\(event.line.merchant)")
+        .disabled(hidden)
     }
 
     private var importCard: some View {
-        FolioCard(padding: 18) {
-            VStack(alignment: .leading, spacing: 14) {
-                HStack {
-                    Text("从文件导入").font(.headline.weight(.bold))
-                    Spacer()
+        FolioCard {
+            VStack(alignment: .leading, spacing: 12) {
+                FolioSectionHeader("从文件导入") {
                     Label("仅本机解析", systemImage: "lock.fill")
-                        .font(.caption2.weight(.semibold))
+                        .font(FolioFont.caption.weight(.semibold))
                         .foregroundStyle(FolioTheme.positive)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 4)
@@ -352,7 +371,7 @@ struct ImportCenter: View {
                 }
 
                 HStack {
-                    Text("账单来源").font(.subheadline)
+                    Text("账单来源").font(FolioFont.detail)
                     Spacer()
                     Picker("账单来源", selection: $source) {
                         Text("自动识别").tag(nil as StatementSource?)
@@ -371,7 +390,7 @@ struct ImportCenter: View {
                             .autocorrectionDisabled()
                             .padding(10)
                             .background(
-                                FolioTheme.cardSecondary, in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                FolioTheme.cardSecondary, in: RoundedRectangle(cornerRadius: FolioRadius.control, style: .continuous)
                             )
                             .accessibilityIdentifier("imports.alias")
                         Text("通常留空。同一平台区分不同账号时使用固定别名即可。")
@@ -382,26 +401,20 @@ struct ImportCenter: View {
                 }
                 .font(.subheadline)
 
-                if hidden {
-                    Text("显示金额后可导入和核对账单。")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
+                Text(hidden ? "显示金额后可导入和核对账单。" : "支持 CSV、TSV 和 XLSX 文件。")
+                    .font(FolioFont.caption)
+                    .foregroundStyle(FolioTheme.secondaryText)
                 Button(action: choose) {
                     HStack(spacing: 8) {
                         if reading != nil {
-                            ProgressView().tint(.white)
+                            ProgressView().tint(FolioTheme.onAction)
                         } else {
                             Image(systemName: "folder.fill")
                         }
-                        Text(reading == nil ? "选择账单文件（CSV / TSV / XLSX）" : "正在读取账单")
-                            .font(.subheadline.weight(.semibold))
+                        Text(reading == nil ? "选择账单文件" : "正在读取账单")
                     }
-                    .foregroundStyle(hidden ? Color.primary : Color.white)
-                    .frame(maxWidth: .infinity, minHeight: 46)
-                    .background(hidden ? FolioTheme.cardSecondary : FolioTheme.accent, in: Capsule())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(FolioPrimaryActionStyle(fullWidth: true))
                 .accessibilityIdentifier("imports.choose")
                 .disabled(hidden)
             }
