@@ -51,6 +51,14 @@ extension FinancialAnalysis {
         case .livingGap:
             guard let forecast, let day = forecast.firstBudgetGapDay else { return nil }
             return "\(start(day))起生活费不足 · 差 \(Yuan.format(forecast.budgetGapFen))"
+        case .outlookGap:
+            guard let outlook, let day = outlook.firstCashGapDay ?? outlook.firstBudgetGapDay else { return nil }
+            let cash = outlook.firstCashGapDay != nil
+            let amount = cash ? outlook.cashGapFen : outlook.budgetGapFen
+            return "\(start(day))预计\(cash ? "现金" : "预算")不足 · 90 天内最多差 \(Yuan.format(amount))"
+        case .repaymentPressure:
+            guard let outlook else { return nil }
+            return "未来 90 天还款压力较大 · 应还 \(Yuan.format(outlook.repaymentsFen))"
         case .wishGap:
             guard let purchase, let impact = purchase.impact else { return nil }
             let amount = impact.additionalCashGapFen > 0 ? impact.additionalCashGapFen : impact.additionalGapFen

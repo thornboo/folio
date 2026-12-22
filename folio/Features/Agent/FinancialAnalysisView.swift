@@ -19,7 +19,7 @@ struct FinancialAnalysisEntry: View {
         let visible = !hidden && phase == .active
         let report = visible ? ledger.currentAnalysis : nil
         let spending = report?.spending
-        let signal = report?.signals.first { $0 != .payerGap && $0 != .repeatedSmall }
+        let signal = report?.homeSignal
         let note = signal.flatMap { report?.headline(for: $0) }
         let urgent = signal == .cashGap || signal == .reserveGap || signal == .livingGap
         let gap = visible ? payer : nil

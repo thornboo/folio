@@ -66,6 +66,14 @@ struct FinancialAnalysis: Sendable {
 
     var rankingSignals: [FinancialSignal] { signals + outlookSignals }
 
+    /// The payer and small-purchase rows already have their own space on
+    /// Home. Present dated risks before an optional purchase or spending trend.
+    var homeSignal: FinancialSignal? {
+        let current = signals.first { $0 != .payerGap && $0 != .repeatedSmall }
+        if current == .cashGap || current == .reserveGap || current == .livingGap { return current }
+        return outlookSignals.first ?? current
+    }
+
     /// New outlook topics require a separate selection for this request.
     /// Refreshing a preview never opts back into a topic that was turned off.
     func previewSelection(retaining previous: Set<FinancialSignal>?) -> Set<FinancialSignal> {

@@ -113,6 +113,8 @@ struct CashOutlookTests {
             #expect(report.payerGaps.first?.amountFen == 540_000)
             #expect(report.closingCashFen == 60_000 && report.remainingFen == 35_000)
             #expect(book.plan.projection?.discretionaryFen == -65_000)
+            let reportWithGap = try await AgentCoordinator.analyze(book)
+            #expect(reportWithGap.homeSignal == .cashGap)
         }
     }
 
@@ -161,6 +163,9 @@ struct CashOutlookTests {
             #expect(report.periods.map(\.remainingFen) == [380_000, 379_700, 409_400])
             #expect(report.repaymentsFen == 120_600 && report.peakRepaymentFen == 60_300)
             #expect(report.repaymentRatio == 402 && report.pressureHigh)
+            let analysis = try await AgentCoordinator.analyze(book)
+            #expect(analysis.homeSignal == .repaymentPressure)
+            #expect(!analysis.previewSelection(retaining: nil).contains(.repaymentPressure))
             #expect(report.protectedFen == 0 && report.remainingFen == report.closingCashFen)
             #expect(book.plan.projection?.discretionaryFen == 380_000)
         }

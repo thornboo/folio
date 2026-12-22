@@ -12,6 +12,8 @@ struct OutlookQuestionTests {
             let report = try await AgentCoordinator.analyze(snapshot)
             #expect(!report.signals.contains(.cashGap))
             #expect(report.outlookSignals.contains(.outlookGap))
+            #expect(report.homeSignal == .outlookGap)
+            #expect(report.headline(for: .outlookGap)?.contains("04-15") == true)
             #expect(!report.previewSelection(retaining: nil).contains(.outlookGap))
             #expect(report.previewSelection(retaining: [.outlookGap]) == [.outlookGap])
 
