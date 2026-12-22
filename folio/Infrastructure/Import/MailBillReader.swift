@@ -141,7 +141,7 @@ enum MailBillReader {
         } catch is CancellationError {
             throw CancellationError()
         } catch {
-            let notice = (error as? LocalizedError)?.errorDescription ?? "附件无法读取，请核对原件。"
+            let notice = FolioIssue.attachment.message(error)
             parts.append(.init(origin: title, notice: notice))
         }
     }

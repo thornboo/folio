@@ -112,7 +112,7 @@ struct LegacyPreviewView: View {
                     }
                     file = data
                 } catch {
-                    if !Task.isCancelled { issue = legacyMigrationMessage(error) }
+                    if !Task.isCancelled { issue = FolioIssue.file.message(error) }
                 }
             }
         }
@@ -179,7 +179,7 @@ struct LegacyPreviewView: View {
             } catch {
                 if !Task.isCancelled {
                     result = nil
-                    issue = legacyMigrationMessage(error)
+                    issue = messageForLedgerError(error)
                 }
             }
         }
@@ -301,7 +301,7 @@ struct LegacyPreviewView: View {
                     _ = try await store.commitLegacy(current.preview)
                 }
                 saved = current.preview.id.uuidString
-            } catch { saveFailure = legacyMigrationMessage(error) }
+            } catch { saveFailure = messageForLedgerError(error) }
         }
     }
 }

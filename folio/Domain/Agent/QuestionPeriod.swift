@@ -19,7 +19,7 @@ struct QuestionPeriod: Sendable, Equatable {
         self.unit = unit
     }
 
-    private enum Failure: LocalizedError {
+    private enum Failure: FolioUserError {
         case invalid, ambiguous, future, tooLong
 
         var errorDescription: String? {

@@ -247,10 +247,7 @@ final class ShareInbox {
     }
 
     static func message(_ error: Error) -> String {
-        if let failure = error as? ShareFailure { return failure.localizedDescription }
-        if let failure = error as? ImportError { return failure.localizedDescription }
-        if let failure = error as? ReceiptImageProcessor.Failure { return failure.localizedDescription }
-        return "暂时无法读取，请刷新后重试。"
+        FolioIssue.inbox.message(error)
     }
 
     private func summarize(_ batch: SharedBatch, in ledger: LedgerSession, imageEvents: inout Set<String>) async throws

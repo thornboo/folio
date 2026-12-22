@@ -24,7 +24,8 @@ extension RemoteModelError {
         case .limit: "本月的请求次数已用完。可在「AI 与隐私」中调整。"
         case .busy: "上一次请求尚未结束，请稍后重新预览。"
         case .storage: "无法读取或更新本机钥匙串。请解锁设备后重试。"
-        case .changed, nil: "账本、隐私设置或预览已变化，请重新核对。"
+        case .changed: "账本、隐私设置或预览已变化，请重新核对。"
+        case nil: FolioIssue.model.message(error)
         }
     }
 }

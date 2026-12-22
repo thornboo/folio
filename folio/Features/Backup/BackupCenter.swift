@@ -234,8 +234,6 @@ struct BackupSelection: Identifiable {
 
 extension BackupError {
     func message(for error: Error) -> String {
-        if let failure = error as? BackupCipher.Failure { return failure.localizedDescription }
-        if let failure = error as? BackupError { return failure.localizedDescription }
-        return localizedDescription
+        FolioIssue.backup(self).message(error)
     }
 }

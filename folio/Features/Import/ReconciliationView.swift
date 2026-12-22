@@ -389,7 +389,7 @@ struct ReconciliationView: View {
                 accept(batch)
             } catch {
                 if !Task.isCancelled {
-                    issue = (error as? LocalizedError)?.errorDescription ?? ImportError.access.errorDescription
+                    issue = FolioIssue.file.message(error)
                 }
             }
         }
@@ -415,7 +415,7 @@ struct ReconciliationView: View {
                 accept(next)
             } catch {
                 guard !Task.isCancelled else { return }
-                issue = (error as? LocalizedError)?.errorDescription ?? "无法解锁，请核对密码或重新选择文件。"
+                issue = FolioIssue.archive.message(error)
             }
         }
     }

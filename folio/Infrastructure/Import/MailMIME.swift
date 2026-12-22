@@ -19,7 +19,7 @@ struct MailMessage: Sendable {
 enum MailMIME {
     static let maxBytes = 24 * 1_024 * 1_024
 
-    private enum Failure: LocalizedError {
+    private enum Failure: FolioUserError {
         case limit, invalid, encoding
 
         var errorDescription: String? {

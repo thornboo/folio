@@ -272,7 +272,7 @@ struct MailBillView: View {
                 preview = Preview(bill: bill, sample: sample, item: item)
             } catch {
                 guard !Task.isCancelled else { return }
-                issue = (error as? LocalizedError)?.errorDescription ?? ImportError.access.errorDescription
+                issue = FolioIssue.file.message(error)
             }
             reading = nil
         }

@@ -8,7 +8,7 @@ enum ShareFailure: Error, LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .unavailable: "无法访问共享收件箱，请检查 folio 和分享扩展的 App Groups 配置。"
+        case .unavailable: "共享收件箱暂不可用。请打开 folio，在「账单」中直接选择文件或截图导入。"
         case .unsupported: "请选择静态图片、CSV、TSV、XLSX 账单或 ZIP 压缩包。"
         case .size: "每份文件最多 16 MB，一次最多 24 项、合计 96 MB。请分批分享。"
         case .full: "收件箱已满。请先在 folio 中处理或移除一些项目。"

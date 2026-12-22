@@ -37,7 +37,7 @@ struct StatementBatchReader: Sendable {
         return (documents, files)
     }
 
-    private struct Failure: LocalizedError {
+    private struct Failure: FolioUserError {
         let number: Int
         let detail: String
         var errorDescription: String? { "第 \(number) 份账单未能导入。\(detail)" }
@@ -170,7 +170,7 @@ struct StatementBatchReader: Sendable {
         } catch is CancellationError {
             throw CancellationError()
         } catch {
-            let detail = (error as? LocalizedError)?.errorDescription ?? ImportError.access.localizedDescription
+            let detail = FolioIssue.file.message(error)
             throw Failure(number: number, detail: detail)
         }
     }

@@ -486,7 +486,7 @@ struct ImportCenter: View {
                 guard !Task.isCancelled else { return }
                 preview = proposal
             } catch {
-                if !Task.isCancelled { issue = messageForLedgerError(error) }
+                if !Task.isCancelled { issue = FolioIssue.file.message(error) }
             }
         }
     }

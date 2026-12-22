@@ -12,7 +12,7 @@ struct MailHTML: Sendable {
         return try reader.read(html[...])
     }
 
-    private struct LayoutError: LocalizedError {
+    private struct LayoutError: FolioUserError {
         var errorDescription: String? { "邮件表格格式复杂或不完整，请核对原件或导入账单附件。" }
     }
 

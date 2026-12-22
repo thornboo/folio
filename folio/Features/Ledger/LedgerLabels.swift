@@ -236,20 +236,5 @@ extension SavingsError: LocalizedError {
 }
 
 func messageForLedgerError(_ error: Error) -> String {
-    if let error = error as? BudgetError { return error.localizedDescription }
-    if let error = error as? ExpenseError { return error.localizedDescription }
-    if let error = error as? MerchantError { return error.localizedDescription }
-    if let error = error as? BatchCorrectionError { return error.localizedDescription }
-    if let error = error as? LedgerProjectError { return error.localizedDescription }
-    if let message = (error as? IncomePlanError)?.errorDescription { return message }
-    if let message = (error as? FinancingError)?.errorDescription { return message }
-    if let message = (error as? FundError)?.errorDescription { return message }
-    if let message = (error as? BalanceCheckError)?.errorDescription { return message }
-    if let message = (error as? SavingsError)?.errorDescription { return message }
-    if let message = (error as? WishError)?.errorDescription { return message }
-    if let message = (error as? ImportError)?.errorDescription { return message }
-    if error is SpendingPlan.Failure { return "金额超出可计算范围，请核对计划设置。" }
-    return (error as? PlanningError)?.errorDescription ?? (error as? CreditError)?.errorDescription
-        ?? (error as? LedgerError)?.errorDescription
-        ?? "请检查设备是否已解锁、存储空间是否充足，然后重试。"
+    FolioIssue.ledger.message(error)
 }

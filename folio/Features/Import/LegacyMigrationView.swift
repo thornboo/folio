@@ -216,9 +216,3 @@ struct LegacySummary: View {
         PlanValueLine(title, amount: "\(Yuan.format(before)) → \(Yuan.format(after))", emphasis: before != after)
     }
 }
-
-func legacyMigrationMessage(_ error: Error) -> String {
-    (error as? LegacyReader.Failure)?.errorDescription
-        ?? (error as? LegacyMigrationError)?.errorDescription
-        ?? messageForLedgerError(error)
-}

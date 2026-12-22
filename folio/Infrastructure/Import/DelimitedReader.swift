@@ -3,7 +3,7 @@ import Foundation
 
 /// Decode local exports without interpreting their headers, IDs, dates or money.
 enum DelimitedReader {
-    private enum Failure: LocalizedError {
+    private enum Failure: FolioUserError {
         case size, shape, encoding, quoting
 
         var errorDescription: String? {

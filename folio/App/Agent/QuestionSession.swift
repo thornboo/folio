@@ -159,10 +159,10 @@ final class QuestionSession {
         {
             let period = snapshot.plan.window.usesPayday ? "到下次发薪前" : "从今天起的 30 天"
             response = .clarify("这里只做\(period)的试算。可以问「再存500元，每天能花多少？」或「每天花80元，还能存多少？」")
-        } catch let error as LocalizedError {
-            response = .clarify(error.errorDescription ?? "请换一种说法。")
+        } catch let clarification as QuestionClarification {
+            response = .clarify(clarification.message)
         } catch {
-            response = .clarify("这次没有算出可靠的结果，请核对查询范围或稍后再试。")
+            response = .clarify(FolioIssue.question.message(error))
         }
 
         guard !Task.isCancelled, request == token, current == ledger.analysisKey else { return }

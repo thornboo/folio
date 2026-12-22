@@ -158,9 +158,6 @@ enum MailboxError: LocalizedError, Equatable {
     }
 
     static func message(_ error: Error) -> String {
-        if let problem = error as? MailSyncError { return problem.localizedDescription }
-        if let problem = error as? MailboxError { return problem.localizedDescription }
-        if let problem = error as? MailBillError { return problem.localizedDescription }
-        return "无法读取邮件，请核对原件或单独导入账单文件。"
+        FolioIssue.mailbox.message(error)
     }
 }
