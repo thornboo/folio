@@ -215,7 +215,7 @@ enum BackupValidation {
         guard invalid == nil else { throw BackupError.invalid }
     }
 
-    private static func checkSchema(_ db: Database, version: Int) throws {
+    static func checkSchema(_ db: Database, version: Int) throws {
         let migrator = try LedgerStore.migrator()
         let expected = try DatabaseQueue()
         defer { try? expected.close() }

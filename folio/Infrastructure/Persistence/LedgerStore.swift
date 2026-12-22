@@ -28,18 +28,58 @@ struct LedgerStore: Sendable {
         "020_legacy_migration",
     ]
 
+    private static func migrationSQL(_ name: String) throws -> String {
+        guard let url = Bundle.main.url(forResource: name, withExtension: "sql") else {
+            throw OpenError.missingMigration
+        }
+        return try String(contentsOf: url, encoding: .utf8)
+    }
+
     static func migrator() throws -> DatabaseMigrator {
         var migrator = DatabaseMigrator()
         for name in migrations {
-            guard let url = Bundle.main.url(forResource: name, withExtension: "sql") else {
-                throw OpenError.missingMigration
-            }
-            let sql = try String(contentsOf: url, encoding: .utf8)
+            let sql = try migrationSQL(name)
             migrator.registerMigration(name, foreignKeyChecks: .immediate) { db in
                 try db.execute(sql: sql)
             }
         }
         return migrator
+    }
+
+    /// GRDB normally commits each version separately. For an existing ledger, keep all
+    /// pending scripts and their receipts in one transaction, including final validation.
+    static func upgrade(_ queue: DatabaseQueue, from version: Int) throws {
+        guard version > 0, version < migrations.count else { throw OpenError.unsupportedVersion }
+        try queue.write { db in
+            try validateUpgrade(db, version: version)
+            for index in version..<migrations.count {
+                try Task.checkCancellation()
+                let name = migrations[index]
+                try db.execute(sql: migrationSQL(name))
+                guard try Int.fetchOne(db, sql: "PRAGMA user_version") == index + 1 else {
+                    throw OpenError.unrecognizedDatabase
+                }
+                // Mirror GRDB 7's migration receipt. Both the table definition and the
+                // identifiers are checked against DatabaseMigrator before committing.
+                try db.execute(sql: "INSERT INTO grdb_migrations(identifier) VALUES (?)", arguments: [name])
+            }
+            try validateUpgrade(db, version: migrations.count)
+            try Task.checkCancellation()
+        }
+    }
+
+    private static func validateUpgrade(_ db: Database, version: Int) throws {
+        do {
+            guard try Int.fetchOne(db, sql: "PRAGMA user_version") == version else {
+                throw OpenError.unrecognizedDatabase
+            }
+            try BackupValidation.checkSchema(db, version: version)
+            guard try String.fetchAll(db, sql: "PRAGMA integrity_check(1)") == ["ok"],
+                try Row.fetchOne(db, sql: "PRAGMA foreign_key_check") == nil
+            else { throw OpenError.unrecognizedDatabase }
+        } catch BackupError.invalid {
+            throw OpenError.unrecognizedDatabase
+        }
     }
 
     private init(file: URL) throws {
@@ -56,7 +96,7 @@ struct LedgerStore: Sendable {
         let queue = try DatabaseQueue(path: file.path, configuration: config)
         let migrator = try Self.migrator()
         let identifiers = Self.migrations
-        try queue.read { db in
+        let version = try queue.read { db in
             let version = try Int.fetchOne(db, sql: "PRAGMA user_version")
             guard let version, (0...identifiers.count).contains(version), try !migrator.hasBeenSuperseded(db) else {
                 throw OpenError.unsupportedVersion
@@ -250,9 +290,14 @@ struct LedgerStore: Sendable {
                         """)
                 guard existing == 0 else { throw OpenError.unrecognizedDatabase }
             }
+            return version
         }
         try FileManager.default.setAttributes(protection, ofItemAtPath: file.path)
-        try migrator.migrate(queue)
+        if version == 0 {
+            try migrator.migrate(queue)
+        } else if version < identifiers.count {
+            try Self.upgrade(queue, from: version)
+        }
         self.queue = queue
     }
 

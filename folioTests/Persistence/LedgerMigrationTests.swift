@@ -1,4 +1,5 @@
 import Foundation
+import GRDB
 import SQLite3
 import Testing
 
@@ -219,6 +220,68 @@ struct LedgerMigrationTests {
         try #require(sqlite3_exec(handle, sql, nil, nil, nil) == SQLITE_OK)
     }
 
+    @Test func upgradingNineteenKeepsPostedCashAndMigrationReceipts() async throws {
+        try await withFile { file in
+            let old = try DatabaseQueue(path: file.path)
+            try LedgerStore.migrator().migrate(old, upTo: "019_expense_refunds")
+            try await old.write { db in
+                try db.execute(
+                    sql: """
+                        INSERT INTO accounts(id,name,kind,known_from,is_spendable) VALUES
+                            ('bank','工资卡','bank','2025-01-01',1),('equity','期初','equity',NULL,0);
+                        INSERT INTO operations(id,actor,action,created_at) VALUES ('bank','user','record',1735689600);
+                        INSERT INTO transactions(id,operation_id,kind,business_day,occurred_at)
+                            VALUES ('bank','bank','opening','2025-01-01',1735689600);
+                        INSERT INTO postings(id,transaction_id,account_id,amount_minor) VALUES
+                            ('a','bank','bank',3800),('b','bank','equity',-3800);
+                        UPDATE transactions SET status='posted' WHERE id='bank';
+                        """)
+            }
+            try old.close()
+            let store = try await LedgerStore.open(at: file)
+            let snapshot = try await store.snapshot()
+            #expect(snapshot.cashFen == 3800 && snapshot.legacyBatches.isEmpty)
+            try await store.close()
+            #expect(try BackupValidation.inspect(file) == LedgerStore.migrations.count)
+        }
+    }
+
+    @Test func interruptedUpgradeRollsBackAllVersionsAndCanRetry() async throws {
+        try await withFile { file in
+            try createVersionOne(at: file)
+            let old = try DatabaseQueue(path: file.path)
+            try await old.write { db in
+                try db.execute(
+                    sql: """
+                        CREATE TEMP TRIGGER stop_upgrade BEFORE INSERT ON grdb_migrations
+                        WHEN NEW.identifier='004_order_revisions' BEGIN SELECT RAISE(ABORT,'test interruption'); END;
+                        """)
+            }
+            let error = #expect(throws: DatabaseError.self) { try LedgerStore.upgrade(old, from: 1) }
+            #expect(error?.message == "test interruption")
+            try old.close()
+            #expect(try run("PRAGMA user_version", in: file) == 1)
+            #expect(try run("SELECT count(*) FROM grdb_migrations", in: file) == 1)
+            #expect(try run("SELECT count(*) FROM sqlite_schema WHERE name='one_monthly_occurrence'", in: file) == 0)
+            #expect(try run("SELECT amount_minor FROM cash_commitments WHERE id='rent'", in: file) == 70000)
+            let next = try await LedgerStore.open(at: file)
+            try await next.close()
+            #expect(try run("PRAGMA user_version", in: file) == LedgerStore.migrations.count)
+            #expect(try run("SELECT amount_minor FROM cash_commitments WHERE id='rent'", in: file) == 70000)
+        }
+    }
+
+    @Test func upgradeRejectsAReplacedGuardEvenWhenItsNameIsUnchanged() async throws {
+        try await withFile { file in
+            try createVersionOne(at: file)
+            _ = try run("DROP TRIGGER reserve_guard", in: file)
+            _ = try run("CREATE TRIGGER reserve_guard BEFORE INSERT ON reserve_events BEGIN SELECT 1; END", in: file)
+            await #expect(throws: LedgerStore.OpenError.self) { try await LedgerStore.open(at: file) }
+            #expect(try run("PRAGMA user_version", in: file) == 1)
+            #expect(try run("SELECT amount_minor FROM reserve_events WHERE id='fund'", in: file) == 30000)
+        }
+    }
+
     @Test func v2EvidenceSurvivesImportMigrationAndRepeatedLaunches() async throws {
         try await withFile { file in
             try createVersionOne(at: file)
@@ -363,8 +426,9 @@ struct LedgerMigrationTests {
 
     @Test func earlyV2UniqueGuardStillOpensButMissingBothGuardsFails() async throws {
         try await withFile { file in
-            let store = try await LedgerStore.open(at: file)
-            try await store.close()
+            let old = try DatabaseQueue(path: file.path)
+            try LedgerStore.migrator().migrate(old, upTo: "002_planning")
+            try old.close()
             for sql in [
                 "DROP TRIGGER bill_link_insert", "DROP TRIGGER bill_link_update", "DROP INDEX bills_by_expense",
                 "CREATE UNIQUE INDEX one_expense_per_bill ON cash_commitments(settled_by) WHERE direction='out' AND settled_by IS NOT NULL",
