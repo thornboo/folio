@@ -164,7 +164,10 @@
 | [PlanTabView.swift](../../folio/Features/Planning/PlanTabView.swift) · [PlanView.swift](../../folio/Features/Planning/PlanView.swift) | UI.4 已接入。三个分段共用「规划」标题和金额遮罩，右上角加号分别添加待付、储蓄目标和心愿。点可支配标题查看计算明细。本期待付按到期日排序，默认显示最近三笔，逾期和今天到期的款项始终显示。分组总额涵盖全部待付。已预留按用途分组。基本生活费包含在可支配中，单独展示留足生活费后还能安排多少 |
 | [SavingsContent.swift](../../folio/Features/Savings/SavingsContent.swift) · [WishlistView.swift](../../folio/Features/Wishlist/WishlistView.swift) | 储蓄和心愿共用 `FolioPlanSummary`、目标进度和差额布局。储蓄的账户行展示当前存放位置，存取记录区分原卡预留和已关联转账。心愿分开显示试算与登记，购买后说明预留去向 |
 | [PurchaseTrial.swift](../../folio/Features/Planning/PurchaseTrial.swift) · [WishImpactView.swift](../../folio/Features/Wishlist/WishImpactView.swift) | 买前试算、心愿购买影响和登记预览共用 `PurchaseComparison`。购买前后并列，空间不足时改为纵排。出现资金缺口时日均显示「—」，真实零额仍为 ¥0.00。试算不会改动账本 |
-| [ContentView.swift](../../folio/Features/Home/ContentView.swift) | 账单和规划页打开账本弹窗时隐藏背后列表的辅助功能元素。沿用原有的明细访问与确认条件。资产和设置仍待后续逐页改版 |
+| [WalletTabView.swift](../../folio/Features/Wallet/WalletTabView.swift) · [LedgerModels.swift](../../folio/Domain/Ledger/LedgerModels.swift) | UI.5 已接入。资产页从 `LedgerSnapshot` 读取净资金和最近一笔还款。可用现金已扣冻结款，储蓄预留仍在现金内。净资金扣除全部信用欠款，不重复扣还款或预留。未出账估算打开信用账户，正式账单打开本期详情。隐藏金额时收起还款提示 |
+| [HistoryView.swift](../../folio/Features/Ledger/HistoryView.swift) · [AccountEditor.swift](../../folio/Features/Ledger/AccountEditor.swift) | 现金账户显示当前余额、冻结款和储蓄去向。每个目标只显示留在这个账户的金额，点按可查看目标。可用余额不足以覆盖预留时显示差额。开账余额或欠款不计入收支 |
+| [CreditAccountView.swift](../../folio/Features/Ledger/CreditAccountView.swift) · [CreditStatementView.swift](../../folio/Features/Ledger/CreditStatementView.swift) · [StatementEditor.swift](../../folio/Features/Ledger/StatementEditor.swift) | 信用账户按未出账、已出账待还拆分总欠款。单期账单突出剩余应还，列出还款记录与消费明细。登记还款只更新账本。视觉调整沿用 `FolioPlanSummary`、`FolioAmountPair` 和 `FolioLedgerLine`，保留金额遮罩、确认和撤销条件 |
+| [ContentView.swift](../../folio/Features/Home/ContentView.swift) | 账单、规划和资产页打开账本弹窗时隐藏背后列表的辅助功能元素。沿用原有的明细访问与确认条件 |
 | [FolioApp.swift](../../folio/App/FolioApp.swift) · [分享扩展](../../ShareExtension/ShareViewController.swift) | 首次欢迎动效和扩展外观仍为设计参考，现阶段没有额外的启动等待 |
 
 ### 交付检查

@@ -285,6 +285,7 @@ struct ContentView: View {
                         present: { route = $0 },
                         push: { walletPath.append($0) }
                     )
+                    .accessibilityHidden(route != nil)
                     .navigationDestination(for: LedgerDestination.self) { destination in
                         destinationView(destination, path: $walletPath)
                             .toolbar(.hidden, for: .tabBar)
@@ -364,6 +365,7 @@ struct ContentView: View {
                         .accessibilityIdentifier("history.imports")
                 }
                 if case .account(let id) = scope, snapshot.accounts.contains(where: { $0.id == id }) {
+                    CreditVisibilityButton(hidden: $hidden)
                     Button("设置") { route = .settings(id) }
                         .accessibilityIdentifier("account.settings")
                 }

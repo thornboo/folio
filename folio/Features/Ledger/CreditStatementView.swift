@@ -2,6 +2,7 @@ import SwiftUI
 
 struct CreditStatementView: View {
     @Environment(LedgerSession.self) private var session
+    @Environment(\.horizontalSizeClass) private var widthClass
     @Environment(\.dismiss) private var dismiss
     let card: CreditAccount
     let bill: CreditStatement
@@ -18,72 +19,15 @@ struct CreditStatementView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                FolioCard(padding: 20) {
-                    VStack(alignment: .leading, spacing: 14) {
-                        CreditSummary(
-                            title: "本期剩余应还", amount: bill.remainingFen, identifier: "statement.remaining",
-                            left: ("账单金额", bill.amountFen), right: ("已还金额", bill.paidFen), hidden: hidden
-                        )
-
-                        HStack {
-                            Label("\(bill.dueOn) 到期", systemImage: "calendar")
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                            Spacer()
-                            StatementStatus(bill: bill)
-                        }
-
-                        if !bill.isPaid {
-                            Button {
-                                if snapshot.accounts.isEmpty {
-                                    present(.account(.bank))
-                                } else {
-                                    present(.repay(card.id, bill.id))
-                                }
-                            } label: {
-                                Text(snapshot.accounts.isEmpty ? "添加还款账户" : "记一笔还款")
-                            }
-                            .buttonStyle(FolioPrimaryActionStyle(fullWidth: true))
-                            .accessibilityIdentifier("statement.repay")
-                        }
-                    }
+            VStack(alignment: .leading, spacing: FolioLayout.sectionGap) {
+                summary
+                CreditGroup(title: "还款记录", items: receipts, unit: "笔") { entry in
+                    EntryRow(entry: entry, hidden: hidden, showTime: true) { present(.detail(entry)) }
                 }
-
-                if !receipts.isEmpty {
-                    VStack(alignment: .leading, spacing: 10) {
-                        FolioSectionHeader("还款记录", subtitle: "\(receipts.count) 笔")
-                        FolioCard(padding: 6) {
-                            VStack(spacing: 0) {
-                                ForEach(Array(receipts.enumerated()), id: \.element.id) { index, entry in
-                                    EntryRow(entry: entry, hidden: hidden, showTime: true) { present(.detail(entry)) }
-                                        .padding(.horizontal, 10)
-                                    if index < receipts.count - 1 {
-                                        FolioDivider(inset: 62)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                VStack(alignment: .leading, spacing: 10) {
-                    FolioSectionHeader("\(bill.closesOn) 出账明细", subtitle: "\(bill.items.count) 笔")
-                    FolioCard(padding: 6) {
-                        VStack(spacing: 0) {
-                            ForEach(Array(bill.items.enumerated()), id: \.element.id) { index, item in
-                                CreditItemRow(
-                                    item: item, hidden: hidden,
-                                    entry: snapshot.entries.first { $0.id == item.id },
-                                    present: present
-                                )
-                                .padding(.horizontal, 10)
-                                if index < bill.items.count - 1 {
-                                    FolioDivider(inset: 62)
-                                }
-                            }
-                        }
-                    }
+                CreditGroup(title: "\(bill.closesOn) 出账明细", items: bill.items, unit: "笔") { item in
+                    CreditItemRow(
+                        item: item, hidden: hidden,
+                        entry: snapshot.entries.first { $0.id == item.id }, present: present)
                 }
 
                 if !bill.hasPaymentHistory && card.statements.first?.id == bill.id {
@@ -92,10 +36,10 @@ struct CreditStatementView: View {
                             confirming = true
                         } label: {
                             Label("重新核对本期出账", systemImage: "arrow.uturn.backward")
-                                .font(.subheadline.weight(.semibold))
+                                .font(FolioFont.headline)
                                 .foregroundStyle(FolioTheme.danger)
-                                .frame(maxWidth: .infinity, minHeight: 46)
-                                .background(FolioTheme.danger.opacity(0.10), in: RoundedRectangle(cornerRadius: FolioRadius.control, style: .continuous))
+                                .frame(maxWidth: .infinity, minHeight: FolioLayout.minActionHeight)
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .disabled(session.saving || hidden)
@@ -107,14 +51,15 @@ struct CreditStatementView: View {
                             Text("消费项目会回到未出账列表，不影响原消费和现金余额。")
                         }
                         Text("仅最新一期且尚未还款的账单可撤回重新核对。")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, 6)
+                            .font(FolioFont.caption)
+                            .foregroundStyle(FolioTheme.secondaryText)
+                            .frame(maxWidth: .infinity)
+                            .multilineTextAlignment(.center)
                     }
                 }
             }
-            .frame(maxWidth: 640)
-            .padding(.horizontal, 16)
+            .frame(maxWidth: FolioLayout.maxContentWidth)
+            .padding(.horizontal, widthClass == .regular ? FolioLayout.widePageInset : FolioLayout.pageInset)
             .padding(.top, 10)
             .padding(.bottom, 32)
             .frame(maxWidth: .infinity)
@@ -127,6 +72,39 @@ struct CreditStatementView: View {
             Button("好", role: .cancel) {}
         } message: {
             Text(issue ?? "")
+        }
+    }
+
+    private var summary: some View {
+        let overdue = bill.isOverdue(on: BusinessDay.local(Date()))
+        return FolioPlanSummary(
+            title: "本期剩余应还", amount: hidden ? "••••••" : Yuan.format(bill.remainingFen),
+            amountID: "statement.remaining", tint: !hidden && overdue ? FolioTheme.warning : FolioTheme.text
+        ) {
+            FolioAmountPair(
+                leftTitle: "账单金额", leftValue: hidden ? "••••••" : Yuan.format(bill.amountFen),
+                leftID: "statement.remaining.left",
+                rightTitle: "已还金额", rightValue: hidden ? "••••••" : Yuan.format(bill.paidFen),
+                rightID: "statement.remaining.right")
+            if !hidden && bill.amountFen > 0 {
+                FolioProgressBar(
+                    fraction: Double(bill.paidFen) / Double(bill.amountFen),
+                    tint: bill.isPaid ? FolioTheme.positive : FolioTheme.accent, height: 6)
+            }
+            HStack(spacing: FolioLayout.rowGap) {
+                Label("还款日 \(bill.dueOn)", systemImage: "calendar")
+                    .font(FolioFont.detail)
+                    .foregroundStyle(overdue ? FolioTheme.warning : FolioTheme.secondaryText)
+                Spacer(minLength: 0)
+                StatementStatus(bill: bill)
+            }
+            if !bill.isPaid {
+                Button(snapshot.accounts.isEmpty ? "添加还款账户" : "记一笔还款") {
+                    present(snapshot.accounts.isEmpty ? .account(.bank) : .repay(card.id, bill.id))
+                }
+                .buttonStyle(FolioPrimaryActionStyle(fullWidth: true))
+                .accessibilityIdentifier("statement.repay")
+            }
         }
     }
 

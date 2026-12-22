@@ -103,38 +103,54 @@ struct HistoryView: View {
     }
 
     private func accountSummaryCard(_ account: LedgerAccount) -> some View {
-        let style = FolioCategoryStyle.forAccount(account.kind)
-        return FolioCard(padding: 18) {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 12) {
-                    FolioIconBadge(symbol: style.symbol, color: style.color, size: 44)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(account.kind.title).font(.caption).foregroundStyle(.secondary)
-                        Text(hidden ? "••••••" : Yuan.format(account.balanceFen))
-                            .font(.system(.title2, design: .rounded, weight: .bold))
-                            .monospacedDigit()
-                            .contentTransition(.numericText())
-                            .privacySensitive()
-                    }
-                    Spacer()
-                    if let onRecord {
-                        Button(action: onRecord) {
-                            Label("记一笔", systemImage: "plus")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(FolioTheme.accent)
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 7)
-                                .background(FolioTheme.accentSoft, in: Capsule())
+        let reserved = snapshot.savings.reservedFen(in: account.id)
+        return FolioPlanSummary(
+            title: "当前余额", amount: hidden ? "••••••" : Yuan.format(account.balanceFen),
+            amountID: "account.currentBalance"
+        ) {
+            Text("\(account.kind.title) · \(account.openingDay) 开账")
+                .font(FolioFont.detail).foregroundStyle(FolioTheme.secondaryText)
+
+            if !hidden && account.heldFen > 0 {
+                FolioAmountPair(
+                    leftTitle: "冻结金额", leftValue: Yuan.format(account.heldFen), leftID: "account.held",
+                    rightTitle: "可用于支付", rightValue: Yuan.format(account.availableToPayFen),
+                    rightID: "account.available")
+            }
+            if !hidden && reserved > 0 {
+                FolioDivider(inset: 0)
+                Text("储蓄预留").font(FolioFont.headline)
+                ForEach(snapshot.savings.goals) { goal in
+                    if let amount = goal.positions[account.id], amount > 0 {
+                        NavigationLink(value: LedgerDestination.savingsGoal(goal.id)) {
+                            FolioLedgerLine(symbol: "target", tint: FolioTheme.accent, disclosure: true) {
+                                Text(goal.draft.name).font(FolioFont.detail)
+                            } value: {
+                                FolioLedgerAmount(Yuan.format(amount)).font(FolioFont.amount)
+                            }
                         }
                         .buttonStyle(.plain)
-                        .accessibilityIdentifier("account.record")
+                        .accessibilityIdentifier("account.savings.\(goal.id)")
                     }
                 }
-                Rectangle().fill(FolioTheme.border).frame(height: 1)
-                LabeledContent("当前余额", value: hidden ? "••••" : Yuan.format(account.balanceFen))
-                    .font(.subheadline)
-                LabeledContent("开账日期", value: account.openingDay)
-                    .font(.subheadline)
+                if reserved > account.availableToPayFen {
+                    Label(
+                        "可用余额还差 \(Yuan.format(reserved - account.availableToPayFen)) 才能覆盖储蓄预留，请核对转账或取出记录。",
+                        systemImage: "exclamationmark.triangle"
+                    )
+                    .font(FolioFont.caption).foregroundStyle(FolioTheme.warning)
+                    .privacySensitive().accessibilityIdentifier("account.savingsShortfall")
+                } else {
+                    Text("预留金额已包含在账户余额中。")
+                        .font(FolioFont.caption).foregroundStyle(FolioTheme.secondaryText)
+                }
+            }
+            if let onRecord {
+                Button(action: onRecord) {
+                    Label("记一笔", systemImage: "plus")
+                }
+                .buttonStyle(FolioPrimaryActionStyle(fullWidth: true))
+                .accessibilityIdentifier("account.record")
             }
         }
     }

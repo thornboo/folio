@@ -41,7 +41,7 @@ struct AccountEditor: View {
                 if editingID == nil {
                     Picker("账户类型", selection: $kind) {
                         ForEach(AccountKind.cashKinds + [.payLater, .creditCard], id: \.self) { option in
-                            Label(option.title, systemImage: option.symbol).tag(option)
+                            Label(option.title, systemImage: FolioCategoryStyle.forAccount(option).symbol).tag(option)
                         }
                     }
                     .accessibilityIdentifier("account.kind")
@@ -55,17 +55,18 @@ struct AccountEditor: View {
                     LabeledContent("账户类型", value: kind.title)
                 }
                 TextField(kind.isCredit ? "名称，例如招行信用卡" : "名称，例如招商银行卡", text: $name)
+                    .accessibilityLabel("账户名称")
                     .accessibilityIdentifier("account.name")
             }
             if editingID == nil {
                 Section {
-                    AmountInput(text: $value, id: "account.balance")
+                    AmountInput(text: $value, id: "account.balance").privacySensitive()
                     DatePicker("开账日期", selection: $openingDay, in: ...Date(), displayedComponents: .date)
                         .accessibilityIdentifier("account.day")
                 } header: {
                     Text(kind.isCredit ? "当前欠款（选填）" : "当前余额")
                 } footer: {
-                    Text(kind.isCredit ? "没有欠款可留空，已有欠款将归入未出账。" : "填写此刻余额（零余额请填 0），不会计入收入。")
+                    Text(kind.isCredit ? "已有欠款归入未出账，不计入本期消费。没有欠款可留空。" : "填写开账时的余额，余额为零请填 0。开账余额不计入收入。")
                 }
             }
             if kind.isCredit { terms }
@@ -99,6 +100,8 @@ struct AccountEditor: View {
                 Spacer()
                 TextField("选填，单位元", text: $limit)
                     .keyboardType(.decimalPad).multilineTextAlignment(.trailing)
+                    .monospacedDigit().privacySensitive()
+                    .accessibilityLabel("信用额度")
                     .accessibilityIdentifier("account.limit")
             }
             if !limit.isEmpty && (Yuan.parse(limit) ?? 0) == 0 {
@@ -112,6 +115,8 @@ struct AccountEditor: View {
             }.accessibilityIdentifier("account.payer")
         } header: {
             Text("账单与还款")
+        } footer: {
+            Text("信用额度不计入可用现金。默认还款账户只用于登记还款，folio 不会自动扣款。")
         }
     }
 

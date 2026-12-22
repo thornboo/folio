@@ -1,197 +1,32 @@
 import SwiftUI
 
 struct CreditAccountView: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.horizontalSizeClass) private var widthClass
     let card: CreditAccount
     let snapshot: LedgerSnapshot
     @Binding var hidden: Bool
     let present: (LedgerSheet) -> Void
     private var today: String { BusinessDay.local(Date()) }
+    private var alreadyClosed: Bool { (card.statements.first?.closesOn ?? "") >= today }
 
     var body: some View {
-        let style = FolioCategoryStyle.forAccount(card.kind)
+        let unpaid = card.statements.filter { !$0.isPaid }.sorted { $0.dueOn < $1.dueOn }
+        let settled = card.statements.filter(\.isPaid)
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                FolioCard(padding: 20) {
-                    VStack(alignment: .leading, spacing: 14) {
-                        CreditSummary(
-                            title: "总欠款", amount: card.outstandingFen, identifier: "credit.total",
-                            left: ("未出账", card.unbilledFen), right: ("已出账待还", card.billedFen), hidden: hidden
-                        )
-
-                        if !hidden, let limit = card.limitFen, limit > 0 {
-                            let ratio = Double(card.outstandingFen) / Double(limit)
-                            VStack(spacing: 6) {
-                                FolioProgressBar(
-                                    fraction: ratio,
-                                    tint: ratio > 0.85 ? FolioTheme.warning : style.color,
-                                    height: 7
-                                )
-                                HStack {
-                                    Text("总额度 \(Yuan.format(limit))")
-                                    Spacer()
-                                    if let available = card.availableFen {
-                                        Text("可用 \(Yuan.format(available))")
-                                    }
-                                }
-                                .font(.caption2)
-                                .monospacedDigit()
-                                .foregroundStyle(.secondary)
-                            }
-                        }
-
-                        HStack(spacing: 10) {
-                            Button {
-                                present(.record(card.id))
-                            } label: {
-                                Label("记消费", systemImage: "plus")
-                                    .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(FolioTheme.accent)
-                                    .frame(maxWidth: .infinity, minHeight: 42)
-                                    .background(FolioTheme.accentSoft, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityIdentifier("credit.purchase")
-
-                            if !card.unbilled.isEmpty {
-                                let disabled = (card.statements.first?.closesOn ?? "") >= today
-                                Button {
-                                    present(.close(card.id))
-                                } label: {
-                                    Text("核对出账")
-                                        .font(.subheadline.weight(.semibold))
-                                        .foregroundStyle(.white)
-                                        .frame(maxWidth: .infinity, minHeight: 42)
-                                        .background(
-                                            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                                .fill(disabled ? FolioTheme.accent.opacity(0.35) : FolioTheme.accent)
-                                        )
-                                }
-                                .buttonStyle(.plain)
-                                .disabled(disabled)
-                                .accessibilityIdentifier("credit.close")
-                            }
-                        }
-
-                        if !hidden && !card.unbilled.isEmpty, let day = card.suggestedClosingDay {
-                            Text(day > today ? "预计 \(day) 出账，以平台实际账单为准。" : "预计出账日 \(day)，可核对平台账单。")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
+            VStack(alignment: .leading, spacing: FolioLayout.sectionGap) {
+                summary
+                CreditGroup(title: "待还账单", items: unpaid, unit: "期") { statement($0) }
+                CreditGroup(title: "未出账明细", items: Array(card.unbilled.reversed()), unit: "笔") { item in
+                    CreditItemRow(
+                        item: item, hidden: hidden,
+                        entry: snapshot.entries.first { $0.id == item.id }, present: present)
                 }
-
-                if !card.statements.isEmpty {
-                    VStack(alignment: .leading, spacing: 10) {
-                        FolioSectionHeader("已出账单", subtitle: "\(card.statements.count) 期")
-                        FolioCard(padding: 6) {
-                            VStack(spacing: 0) {
-                                ForEach(Array(card.statements.enumerated()), id: \.element.id) { index, bill in
-                                    NavigationLink(value: LedgerDestination.statement(card.id, bill.id)) {
-                                        HStack(spacing: 12) {
-                                            FolioIconBadge(
-                                                symbol: bill.isPaid ? "checkmark.circle.fill" : "doc.text.fill",
-                                                color: bill.isPaid ? FolioTheme.positive : style.color,
-                                                size: 38
-                                            )
-                                            VStack(alignment: .leading, spacing: 3) {
-                                                Text("\(bill.closesOn) 账单")
-                                                    .font(.subheadline.weight(.semibold))
-                                                    .foregroundStyle(.primary)
-                                                Text("还款日 \(bill.dueOn)")
-                                                    .font(.caption)
-                                                    .foregroundStyle(.secondary)
-                                            }
-                                            Spacer(minLength: 8)
-                                            VStack(alignment: .trailing, spacing: 3) {
-                                                Text(
-                                                    hidden ? "••••" : Yuan.format(bill.isPaid ? bill.amountFen : bill.remainingFen)
-                                                )
-                                                .font(.subheadline.weight(.bold))
-                                                .monospacedDigit()
-                                                .foregroundStyle(.primary)
-                                                .lineLimit(1)
-                                                .minimumScaleFactor(0.6)
-                                                StatementStatus(bill: bill)
-                                            }
-                                            Image(systemName: "chevron.right")
-                                                .font(.caption2.bold())
-                                                .foregroundStyle(.tertiary)
-                                        }
-                                        .padding(.horizontal, 12)
-                                        .padding(.vertical, 12)
-                                        .contentShape(Rectangle())
-                                    }
-                                    .buttonStyle(.plain)
-                                    .accessibilityIdentifier(bill.isPaid ? "statement.paid" : "statement.open")
-
-                                    if index < card.statements.count - 1 {
-                                        FolioDivider(inset: 62)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                if !card.unbilled.isEmpty {
-                    VStack(alignment: .leading, spacing: 10) {
-                        FolioSectionHeader("未出账明细", subtitle: "\(card.unbilled.count) 笔")
-                        FolioCard(padding: 6) {
-                            VStack(spacing: 0) {
-                                let reversedItems = Array(card.unbilled.reversed())
-                                ForEach(Array(reversedItems.enumerated()), id: \.element.id) { index, item in
-                                    CreditItemRow(
-                                        item: item, hidden: hidden,
-                                        entry: snapshot.entries.first { $0.id == item.id },
-                                        present: present
-                                    )
-                                    .padding(.horizontal, 10)
-                                    if index < reversedItems.count - 1 {
-                                        FolioDivider(inset: 62)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                VStack(alignment: .leading, spacing: 10) {
-                    FolioSectionHeader("账户信息")
-                    FolioCard(padding: 16) {
-                        VStack(spacing: 12) {
-                            if let available = card.availableFen {
-                                LabeledContent("可用额度", value: hidden ? "••••" : Yuan.format(available))
-                                    .font(.subheadline)
-                                if card.overLimitFen > 0 {
-                                    LabeledContent("超出额度", value: hidden ? "••••" : Yuan.format(card.overLimitFen))
-                                        .font(.subheadline)
-                                        .foregroundStyle(FolioTheme.warning)
-                                }
-                                FolioDivider(inset: 0)
-                            }
-                            LabeledContent("账单日", value: "每月 \(card.statementDay) 日").font(.subheadline)
-                            FolioDivider(inset: 0)
-                            LabeledContent("还款日", value: "每月 \(card.paymentDay) 日").font(.subheadline)
-                            FolioDivider(inset: 0)
-                            LabeledContent("默认还款账户", value: snapshot.accounts.first { $0.id == card.payFromID }?.name ?? "每次选择")
-                                .font(.subheadline)
-                            FolioDivider(inset: 0)
-                            NavigationLink(value: LedgerDestination.history(.account(card.id))) {
-                                HStack {
-                                    Text("查看全部流水").font(.subheadline.weight(.semibold)).foregroundStyle(FolioTheme.accent)
-                                    Spacer()
-                                    Image(systemName: "chevron.right").font(.caption2.bold()).foregroundStyle(.tertiary)
-                                }
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityIdentifier("credit.history")
-                        }
-                    }
-                }
+                CreditGroup(title: "已还清账单", items: settled, unit: "期") { statement($0) }
+                accountInfo
             }
-            .frame(maxWidth: 640)
-            .padding(.horizontal, 16)
+            .frame(maxWidth: FolioLayout.maxContentWidth)
+            .padding(.horizontal, widthClass == .regular ? FolioLayout.widePageInset : FolioLayout.pageInset)
             .padding(.top, 10)
             .padding(.bottom, 32)
             .frame(maxWidth: .infinity)
@@ -203,6 +38,132 @@ struct CreditAccountView: View {
             CreditVisibilityButton(hidden: $hidden)
             Button("设置") { present(.settings(card.id)) }
                 .accessibilityIdentifier("credit.settings")
+        }
+    }
+
+    private var summary: some View {
+        FolioPlanSummary(
+            title: "总欠款", amount: hidden ? "••••••" : Yuan.format(card.outstandingFen), amountID: "credit.total"
+        ) {
+            FolioAmountPair(
+                leftTitle: "未出账", leftValue: hidden ? "••••••" : Yuan.format(card.unbilledFen),
+                leftID: "credit.total.left",
+                rightTitle: "已出账待还", rightValue: hidden ? "••••••" : Yuan.format(card.billedFen),
+                rightID: "credit.total.right")
+            if !hidden, let limit = card.limitFen, let available = card.availableFen {
+                creditLimit(limit, available: available)
+            }
+            let layout =
+                typeSize >= .xxLarge
+                ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: FolioLayout.rowGap))
+            layout {
+                Button {
+                    present(.record(card.id))
+                } label: {
+                    Label("记消费", systemImage: "plus")
+                        .font(FolioFont.headline)
+                        .foregroundStyle(FolioTheme.onAccentSoft)
+                        .padding(.vertical, 8)
+                        .frame(maxWidth: .infinity, minHeight: FolioLayout.minActionHeight)
+                        .background(FolioTheme.accentSoft, in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("credit.purchase")
+
+                if !card.unbilled.isEmpty {
+                    Button("核对出账") { present(.close(card.id)) }
+                        .buttonStyle(FolioPrimaryActionStyle(fullWidth: true))
+                        .disabled(alreadyClosed)
+                        .accessibilityIdentifier("credit.close")
+                }
+            }
+            if !card.unbilled.isEmpty {
+                if alreadyClosed {
+                    Text("今天已出账，剩下的消费可在下一期核对。")
+                        .font(FolioFont.caption).foregroundStyle(FolioTheme.secondaryText)
+                } else if !hidden, let day = card.suggestedClosingDay {
+                    Text(day > today ? "预计 \(day) 出账，以平台实际账单为准。" : "预计出账日 \(day)，可核对平台账单。")
+                        .font(FolioFont.caption).foregroundStyle(FolioTheme.secondaryText)
+                }
+            }
+        }
+    }
+
+    private func creditLimit(_ limit: Int64, available: Int64) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if limit > 0 {
+                let ratio = Double(card.outstandingFen) / Double(limit)
+                FolioProgressBar(
+                    fraction: ratio, tint: ratio > 0.85 ? FolioTheme.warning : FolioTheme.accent, height: 6)
+            }
+            let left = Text("可用额度 \(Yuan.format(available))")
+            let right = Text("总额度 \(Yuan.format(limit))")
+            ViewThatFits(in: .horizontal) {
+                HStack {
+                    left.fixedSize()
+                    Spacer(minLength: 8)
+                    right.fixedSize()
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    left
+                    right
+                }
+            }
+            if card.overLimitFen > 0 {
+                Label("超出额度 \(Yuan.format(card.overLimitFen))", systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(FolioTheme.warning)
+            }
+        }
+        .font(FolioFont.caption).monospacedDigit()
+        .foregroundStyle(FolioTheme.secondaryText)
+        .privacySensitive()
+    }
+
+    private func statement(_ bill: CreditStatement) -> some View {
+        let overdue = bill.isOverdue(on: today)
+        let tint = bill.isPaid ? FolioTheme.positive : (overdue ? FolioTheme.warning : FolioTheme.accent)
+        return NavigationLink(value: LedgerDestination.statement(card.id, bill.id)) {
+            FolioLedgerLine(
+                symbol: bill.isPaid ? "checkmark.circle" : "doc.text", tint: tint, disclosure: true
+            ) {
+                Text("\(bill.closesOn) 账单").font(FolioFont.headline)
+                Text("还款日 \(bill.dueOn)")
+                    .font(FolioFont.caption).foregroundStyle(overdue ? FolioTheme.warning : FolioTheme.secondaryText)
+            } value: {
+                FolioLedgerAmount(hidden ? "••••••" : Yuan.format(bill.isPaid ? bill.amountFen : bill.remainingFen))
+                    .font(FolioFont.amount)
+                StatementStatus(bill: bill)
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier(bill.isPaid ? "statement.paid" : "statement.open")
+    }
+
+    private var accountInfo: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            FolioSectionHeader("账户信息").padding(.horizontal, 4)
+            FolioCard {
+                VStack(spacing: FolioLayout.rowGap) {
+                    LabeledContent("账单日", value: "每月 \(card.statementDay) 日")
+                    FolioDivider(inset: 0)
+                    LabeledContent("还款日", value: "每月 \(card.paymentDay) 日")
+                    FolioDivider(inset: 0)
+                    LabeledContent("默认还款账户", value: snapshot.accounts.first { $0.id == card.payFromID }?.name ?? "每次选择")
+                    FolioDivider(inset: 0)
+                    NavigationLink(value: LedgerDestination.history(.account(card.id))) {
+                        HStack {
+                            Text("查看全部流水").fontWeight(.semibold)
+                            Spacer()
+                            Image(systemName: "chevron.right").font(FolioFont.caption.bold()).accessibilityHidden(true)
+                        }
+                        .foregroundStyle(FolioTheme.accent)
+                        .frame(minHeight: FolioLayout.minHit).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("credit.history")
+                }
+                .font(FolioFont.detail)
+            }
         }
     }
 }
@@ -222,57 +183,38 @@ struct CreditVisibilityButton: View {
 
 struct StatementStatus: View {
     let bill: CreditStatement
-    private var overdue: Bool { bill.isOverdue(on: BusinessDay.local(Date())) }
+
     var body: some View {
-        let color: Color = bill.isPaid ? FolioTheme.positive : overdue ? FolioTheme.warning : FolioTheme.accent
+        let overdue = bill.isOverdue(on: BusinessDay.local(Date()))
+        let color = bill.isPaid ? FolioTheme.positive : (overdue ? FolioTheme.warning : FolioTheme.secondaryText)
         Text(bill.isPaid ? "已还清" : overdue ? "已逾期" : bill.paidFen > 0 ? "部分已还" : "待还款")
-            .font(.caption2.weight(.semibold))
+            .font(FolioFont.caption.weight(.medium))
             .foregroundStyle(color)
-            .padding(.horizontal, 7)
-            .padding(.vertical, 2)
-            .background(color.opacity(0.12), in: Capsule())
     }
 }
 
-struct CreditSummary: View {
+struct CreditGroup<Item: Identifiable, Row: View>: View {
     let title: String
-    let amount: Int64
-    let identifier: String
-    let left: (String, Int64)
-    let right: (String, Int64)
-    let hidden: Bool
+    let items: [Item]
+    let unit: String
+    @ViewBuilder let row: (Item) -> Row
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(title)
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(.secondary)
-            Text(hidden ? "••••••" : Yuan.format(amount))
-                .font(.system(size: 36, weight: .bold, design: .rounded))
-                .lineLimit(1)
-                .minimumScaleFactor(0.45)
-                .accessibilityIdentifier(identifier)
-            HStack(spacing: 14) {
-                column(left, identifier: identifier + ".left")
-                Rectangle().fill(FolioTheme.border).frame(width: 1, height: 32)
-                column(right, identifier: identifier + ".right")
+        if !items.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                FolioSectionHeader(title, subtitle: "\(items.count) \(unit)").padding(.horizontal, 4)
+                FolioCard(padding: 0) {
+                    VStack(spacing: 0) {
+                        ForEach(items) { item in
+                            if item.id != items.first?.id { FolioDivider() }
+                            row(item)
+                        }
+                    }
+                    .padding(.horizontal, FolioLayout.cardInset)
+                    .padding(.vertical, 4)
+                }
             }
-            .padding(.top, 6)
         }
-        .monospacedDigit()
-        .privacySensitive()
-    }
-
-    private func column(_ value: (String, Int64), identifier: String) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(value.0).font(.caption).foregroundStyle(.secondary)
-            Text(hidden ? "••••" : Yuan.format(value.1))
-                .font(.headline.weight(.bold))
-                .lineLimit(1)
-                .minimumScaleFactor(0.5)
-                .accessibilityIdentifier(identifier)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -286,21 +228,12 @@ struct CreditItemRow: View {
         if let entry {
             EntryRow(entry: entry, hidden: hidden, showTime: true) { present(.detail(entry)) }
         } else {
-            HStack(spacing: 12) {
-                FolioIconBadge(symbol: "clock.arrow.circlepath", color: .secondary, size: 38)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(item.isOpening ? "期初欠款" : item.memo ?? "消费")
-                        .font(.subheadline.weight(.semibold))
-                    Text(item.businessDay)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
-                Text(hidden ? "••••" : Yuan.format(item.amountFen))
-                    .font(.subheadline.weight(.bold))
-                    .monospacedDigit()
+            FolioLedgerLine(symbol: "clock.arrow.circlepath", tint: FolioTheme.secondaryText) {
+                Text(item.isOpening ? "期初欠款" : item.memo ?? "消费").font(FolioFont.headline)
+                Text(item.businessDay).font(FolioFont.caption).foregroundStyle(FolioTheme.secondaryText)
+            } value: {
+                FolioLedgerAmount(hidden ? "••••••" : Yuan.format(item.amountFen)).font(FolioFont.amount)
             }
-            .padding(.vertical, 10)
         }
     }
 }

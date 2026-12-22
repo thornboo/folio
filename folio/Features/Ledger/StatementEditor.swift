@@ -53,24 +53,37 @@ struct StatementEditor: View {
                 }
             }
             Section {
-                HStack {
-                    Text("本期合计").fontWeight(.medium)
-                    Spacer()
-                    Text(Yuan.format(total)).font(.title2.bold()).monospacedDigit().lineLimit(1).minimumScaleFactor(0.5)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("本期合计").font(FolioFont.detail).foregroundStyle(FolioTheme.secondaryText)
+                    FolioLedgerAmount(Yuan.format(total))
+                        .font(.system(.title2, design: .rounded, weight: .bold))
                         .accessibilityIdentifier("statement.sum")
                 }
+                .padding(.vertical, 4)
                 HStack {
                     Text("平台账单金额")
-                    TextField("选填，用于核对", text: $reported).multilineTextAlignment(.trailing).keyboardType(.decimalPad)
-                        .accessibilityIdentifier("statement.reported")
+                    TextField("选填，用于核对", text: $reported)
+                        .multilineTextAlignment(.trailing).keyboardType(.decimalPad)
+                        .monospacedDigit().privacySensitive()
+                        .accessibilityLabel("平台账单金额").accessibilityIdentifier("statement.reported")
                 }
             } footer: {
                 if !matched {
-                    Text("金额与所选明细不一致，请勾选或取消下方消费。").foregroundStyle(FolioTheme.danger)
+                    if let amount = Yuan.parse(reported) {
+                        let difference = amount > total ? "少" : "多"
+                        Text("已选明细比平台账单\(difference) \(Yuan.format(abs(amount - total)))，请核对下方消费。")
+                            .foregroundStyle(FolioTheme.danger).monospacedDigit().privacySensitive()
+                    } else {
+                        Text("请输入有效金额，最多两位小数。").foregroundStyle(FolioTheme.danger)
+                    }
+                } else if selected.isEmpty && !eligible.isEmpty {
+                    Text("至少选择一笔消费才能出账。").foregroundStyle(FolioTheme.warning)
+                } else {
+                    Text("出账只确认本期应还金额，未选项目留在未出账明细中。")
                 }
             }
             Section("已选 \(selected.count) / \(eligible.count) 笔") {
-                if eligible.isEmpty { Text("该日期前没有未出账的项目。").foregroundStyle(.secondary) }
+                if eligible.isEmpty { Text("截至该日期没有未出账的项目。").foregroundStyle(FolioTheme.secondaryText) }
                 ForEach(eligible) { item in
                     let entry = entries[item.id]
                     let title = item.isOpening ? "期初欠款" : entry?.title ?? item.memo ?? "消费"
@@ -79,20 +92,21 @@ struct StatementEditor: View {
                     Button {
                         if !excluded.insert(item.id).inserted { excluded.remove(item.id) }
                     } label: {
-                        HStack(spacing: 12) {
-                            Image(systemName: excluded.contains(item.id) ? "circle" : "checkmark.circle.fill")
-                                .font(.title3).foregroundStyle(excluded.contains(item.id) ? Color.secondary : FolioTheme.accent)
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(title).lineLimit(1)
-                                Text(note).font(.caption).foregroundStyle(.secondary).monospacedDigit()
-                            }
-                            Spacer()
-                            Text(Yuan.format(item.amountFen)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
-                        }.contentShape(Rectangle())
-                    }.buttonStyle(.plain)
-                        .accessibilityLabel("\(title)，\(note)，\(Yuan.format(item.amountFen))")
-                        .accessibilityValue(excluded.contains(item.id) ? "未选" : "已选")
-                        .accessibilityIdentifier("statement.item")
+                        let skipped = excluded.contains(item.id)
+                        FolioLedgerLine(
+                            symbol: skipped ? "circle" : "checkmark.circle.fill",
+                            tint: skipped ? FolioTheme.secondaryText : FolioTheme.accent
+                        ) {
+                            Text(title).font(FolioFont.headline)
+                            Text(note).font(FolioFont.caption).foregroundStyle(FolioTheme.secondaryText)
+                        } value: {
+                            FolioLedgerAmount(Yuan.format(item.amountFen)).font(FolioFont.amount)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("\(title)，\(note)，\(Yuan.format(item.amountFen))")
+                    .accessibilityValue(excluded.contains(item.id) ? "未选" : "已选")
+                    .accessibilityIdentifier("statement.item")
                 }
             }
         } save: { store in
@@ -134,17 +148,22 @@ struct RepaymentEditor: View {
             Section {
                 LabeledContent("信用账户", value: card.name)
                 LabeledContent("出账日期", value: bill.closesOn)
-                LabeledContent("剩余应还", value: Yuan.format(bill.remainingFen))
-                AmountInput(text: $value, id: "payment.amount")
+                LabeledContent("还款日", value: bill.dueOn)
+                PlanValueLine("剩余应还", amount: Yuan.format(bill.remainingFen), emphasis: true)
+                AmountInput(text: $value, id: "payment.amount").privacySensitive()
                 Button("填入全部应还") { value = Yuan.input(bill.remainingFen) }
-                    .fontWeight(.medium)
+                    .font(FolioFont.headline).foregroundStyle(FolioTheme.accent)
                     .accessibilityIdentifier("payment.full")
             } footer: {
                 if amount > bill.remainingFen {
                     Text("金额超过本期剩余应还。").foregroundStyle(FolioTheme.danger)
                 } else if valid {
                     Text("登记后本期剩余应还 \(Yuan.format(bill.remainingFen - amount))")
+                        .font(FolioFont.detail).monospacedDigit().privacySensitive()
+                        .foregroundStyle(FolioTheme.text)
                         .accessibilityIdentifier("payment.preview")
+                } else if !value.isEmpty && Yuan.parse(value) == 0 {
+                    Text("还款金额需大于零。").foregroundStyle(FolioTheme.danger)
                 }
             }
             Section {
@@ -153,9 +172,9 @@ struct RepaymentEditor: View {
                     ForEach(accounts) { Text($0.name).tag($0.id) }
                 }.accessibilityIdentifier("payment.payer")
                 if let payer {
-                    LabeledContent("账户余额", value: Yuan.format(payer.balanceFen))
+                    PlanValueLine("账户余额", amount: Yuan.format(payer.balanceFen))
                     if payer.heldFen > 0 {
-                        LabeledContent("扣除冻结款后可还", value: Yuan.format(payer.availableToPayFen))
+                        PlanValueLine("扣除冻结款后可还", amount: Yuan.format(payer.availableToPayFen))
                     }
                     if amount > payer.availableToPayFen {
                         Text("还款账户余额不足。").font(.footnote).foregroundStyle(FolioTheme.danger)
@@ -165,6 +184,8 @@ struct RepaymentEditor: View {
             } footer: {
                 if BusinessDay.local(date) < max(bill.closesOn, payer?.openingDay ?? "") {
                     Text("还款时间不能早于出账日或账户开账日。").foregroundStyle(FolioTheme.danger)
+                } else {
+                    Text("实际还款后再登记。还款会减少现金和欠款，不会重复计入支出。")
                 }
             }
         } save: { store in

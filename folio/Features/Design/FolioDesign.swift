@@ -126,12 +126,12 @@ struct FolioCategoryStyle {
 
     static func forAccount(_ kind: AccountKind) -> Self {
         switch kind {
-        case .bank: Self(symbol: "creditcard.fill", color: Color(red: 0.15, green: 0.43, blue: 0.96))
-        case .wallet: Self(symbol: "wallet.bifold.fill", color: Color(red: 0.06, green: 0.62, blue: 0.88))
-        case .cash: Self(symbol: "banknote.fill", color: FolioTheme.positive)
-        case .cashFund: Self(symbol: "building.columns.fill", color: Color(red: 0.88, green: 0.58, blue: 0.12))
-        case .payLater: Self(symbol: "bag.fill", color: Color(red: 0.09, green: 0.52, blue: 0.98))
-        case .creditCard: Self(symbol: "creditcard.and.123", color: Color(red: 0.40, green: 0.34, blue: 0.92))
+        case .bank: Self(symbol: "building.columns", color: FolioTheme.accent)
+        case .wallet: Self(symbol: "wallet.bifold", color: FolioTheme.accent)
+        case .cash: Self(symbol: "banknote", color: FolioTheme.accent)
+        case .cashFund: Self(symbol: "banknote.fill", color: FolioTheme.transfer)
+        case .payLater: Self(symbol: "creditcard", color: FolioTheme.accent)
+        case .creditCard: Self(symbol: "creditcard.and.123", color: FolioTheme.accent)
         default: Self(symbol: kind.symbol, color: FolioTheme.accent)
         }
     }
@@ -178,7 +178,7 @@ struct FolioCard<Content: View>: View {
     }
 }
 
-/// A neutral balance card for planning, savings goals and wishes. The caller
+/// A neutral balance card for plans, accounts and statements. The caller
 /// supplies the visible string so the hidden amount never enters the view tree.
 struct FolioPlanSummary<Content: View>: View {
     let title: String
@@ -213,7 +213,7 @@ struct FolioPlanSummary<Content: View>: View {
                             .buttonStyle(.plain)
                             .padding(.vertical, -10)
                             .accessibilityHint("查看计算明细")
-                            .accessibilityIdentifier("plan.breakdown")
+                            .accessibilityIdentifier(titleID ?? "plan.breakdown")
                         } else {
                             Text(title).accessibilityAddTraits(.isHeader)
                                 .accessibilityIdentifier(titleID ?? amountID + ".title")
@@ -236,6 +236,43 @@ struct FolioPlanSummary<Content: View>: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .foregroundStyle(FolioTheme.text)
+        }
+    }
+}
+
+/// Use two columns only when both complete figures fit at the user's text size.
+struct FolioAmountPair: View {
+    let leftTitle: String
+    let leftValue: String
+    let leftID: String
+    let rightTitle: String
+    let rightValue: String
+    let rightID: String
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .top, spacing: FolioLayout.cardInset) {
+                metric(leftTitle, value: leftValue, id: leftID)
+                    .fixedSize().frame(maxWidth: .infinity, alignment: .leading)
+                metric(rightTitle, value: rightValue, id: rightID)
+                    .fixedSize().frame(maxWidth: .infinity, alignment: .leading)
+            }
+            VStack(alignment: .leading, spacing: FolioLayout.rowGap) {
+                metric(leftTitle, value: leftValue, id: leftID)
+                metric(rightTitle, value: rightValue, id: rightID)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func metric(_ title: String, value: String, id: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(FolioFont.detail).foregroundStyle(FolioTheme.secondaryText)
+            FolioLedgerAmount(value)
+                .font(FolioFont.amount)
+                .foregroundStyle(FolioTheme.text)
+                .accessibilityIdentifier(id)
+                .accessibilityValue(value.first == "•" ? "金额已隐藏" : "")
         }
     }
 }
