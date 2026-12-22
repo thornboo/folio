@@ -4,13 +4,13 @@
 
 核心原则是**相同的钱只算一次**。一笔花呗消费可以有多条支付提醒、一个账单归属和多次还款。用户看到一笔消费，账本保留完整过程，计划只计算还没有结清的部分。
 
-本文描述现有 v12 账本。[Agent 存储设计](agent-storage.md)介绍操作回执、分类规则、设备任务库及后续草案。设备库有独立的迁移版本。
+本文描述现有 v13 账本。[Agent 存储设计](agent-storage.md)介绍操作回执、分类规则、设备任务库及后续草案。设备库有独立的迁移版本。
 
 ## 六类资产与负债
 
 | 首版范围 | 持久化方式 | 总览与资金计划 |
 | --- | --- | --- |
-| 亲友借入、借出 | `personal_payable` 和 `receivable` 分方向建账。计划关联个人，允许分次收还、无固定日期和提前提醒 | 借入本金不计收入，借出本金不计消费。未收回的款项不算现金。未定日期的应付单列提示 |
+| 亲友借入、借出 | `personal_payable` 和 `receivable` 分方向建账，关联个人。单期借款可以不约定日期 | 本金往来不计收支。未收回款项不算现金，未定日期的应付全额预留 |
 | 消费贷款 | `consumer_loan` 账户、放款交易、还款计划、分项结算 | 放款增加现金与负债。按剩余本金核对，利息与费用单列 |
 | 分期与提前结清 | 一份 `debt_plans` 关联多个 `installments`。减免和追加费用写入 `installment_adjustments` | 每份合同可选预留策略。提前结清按实际剩余本金与已确认费用计算 |
 | 信用卡、花呗 | `credit_card`、`pay_later` 账户和信用设置。账单日、还款日、额度、默认扣款账户独立存储 | 额度不算现金。已出账与未出账靠期次是否关联账单区分。应还只计一次 |
@@ -52,7 +52,7 @@ erDiagram
 | 分组 | 表 | 唯一负责的事实 |
 | --- | --- | --- |
 | 账本核心 · 5 | `accounts`、`transactions`、`postings`、`parties`、`party_aliases` | 谁通过什么渠道，从哪个账户向谁付了多少钱 |
-| 借贷与分期 · 5 | `debt_plans`、`installments`、`installment_adjustments`、`credit_profiles`、`credit_statements` | 合同、文书变更、应还计划和账单核对 |
+| 借贷与分期 · 10 | `debt_plans`、`installments`、`installment_adjustments`、`credit_profiles`、`credit_statements`、`financing_contracts`、`financing_sources`、`financing_payments`、`financing_returns`、`financing_waivers` | 还款计划、转分期来源、收付款、退款抵扣和息费减免 |
 | 来源与核对 · 9 | `source_events`、`source_links`、`import_batches`、`batch_events`、`balance_checks`、`balance_adjustments`、`holds`、`fund_items`、`fund_events` | 原始证据、匹配历史、批次结果、余额校准、资金占用和结算进度 |
 | 分类与预算 · 6 | `posting_details`、`categories`、`projects`、`posting_tags`、`tags`、`budgets` | 两级同向分类、场景归集、标签和限额。预算本身不占现金 |
 | 资金规划 · 7 | `goals`、`goal_purchases`、`reserve_events`、`savings_goals`、`savings_events`、`cash_commitments`、`planning_preferences` | 心愿、购买关联、专项预留、储蓄目标及存取和转存、非借贷收支和发薪日或生活费偏好 |
@@ -87,6 +87,11 @@ erDiagram
     credit_profiles ||--o{ credit_statements : "逐月核对"
     accounts ||--o{ debt_plans : "一张卡可有多份合同"
     debt_plans ||--o{ installments : "逐期应还"
+    debt_plans ||--o| financing_contracts : "借贷或信用分期"
+    financing_contracts ||--o{ financing_sources : "转入的每笔未还本金"
+    financing_contracts ||--o{ financing_payments : "实际收付"
+    financing_contracts ||--o{ financing_waivers : "零元减免"
+    installments ||--o{ financing_returns : "原路退款抵扣"
     credit_statements |o--o{ installments : "出账时关联"
     installments ||--o{ installment_adjustments : "减免或追加费用"
     installments |o--o{ postings : "实付本金、利息、费用"
@@ -106,7 +111,7 @@ erDiagram
 - **仅本期**覆盖所有逾期和发薪日前待付金额。没有固定收入日时，取含今天的未来 30 个自然日。发薪日当天在窗口外。
 - **接下来 N 期**从首个未结清期次开始数，本期已含的期次也计入 N。即使本期有超过 N 笔到期，全部到期付款也必须纳入。
 - **全部剩余本金**另留未来本金，尚未到期的未来利息与费用不主动占用现金。已明确留给某一期费用的钱继续保留。
-- 默认提前留出普通花呗和信用卡消费的全部本金。在「规划 → 资金计划 → 设置」关闭「刷卡消费当天就预留还款」后，只计算本期应还和已明确预留的金额。未出账的日期是估算，确认出账后以实际日期为准。分期合同可按期次设置策略和 N，分期录入界面尚未开放。应收计划不进入付款预测。
+- 默认提前留出普通花呗和信用卡消费的全部本金。在「规划 → 资金计划 → 设置」关闭「刷卡消费当天就预留还款」后，只计算本期应还和已明确预留的金额。未出账的日期是估算，确认出账后以实际日期为准。转分期后使用合同自己的预留策略，原消费已经留好的心愿款一并转入。应收款到账后才增加现金。
 
 **例一**　今天现金 ¥10,000，发薪前房租 ¥3,000、信用卡 ¥2,000。发薪后还的花呗 ¥3,000 已按全本金预留。「总览」中「扣完待付还剩」为 **¥5,000**，主数字「发薪前还能花」为 **¥2,000**。当花呗进入当前窗口，辅助数字降到 ¥2,000，主数字仍是 ¥2,000。实际还清后也不再扣一次。
 
@@ -138,7 +143,7 @@ erDiagram
 
 [登记付款或关联支出](../../folio/Infrastructure/Persistence/BillCommands.swift)在同一个写事务内复核状态。记录实际付款会写入一笔消费，信用付款还会生成未出账本金。已有同额、未撤销且尚未关联的支出可以直接核销，无需重记。解除关联保留消费，撤销支出则同时恢复待付和账户余额。早期账本中一笔付款对应多项费用的历史关系继续保留。新操作限定一笔支出只结清一项待付。
 
-[计算快照](../../folio/Infrastructure/Persistence/PlanningQueries.swift)与现金和流水在同一次读取中完成。实际扣款前，按预计扣款账户和信用账户的当前默认还款卡归集本期待付。账户的有符号余额扣除冻结款后，与按日期累计的待付比较。显示最早不足的日期和本期总缺口。没有指定账户的款项只影响全局金额。无还款日期或覆盖不一致时暂停相关计算。
+[计算快照](../../folio/Infrastructure/Persistence/PlanningQueries.swift)与现金和流水在同一次读取中完成。实际扣款前，按预计扣款账户和信用账户的当前默认还款卡归集本期待付。账户的有符号余额扣除冻结款后，与按日期累计的待付比较。显示最早不足的日期和本期总缺口。没有指定账户的款项只影响全局金额。没有约定日期的个人借入会预留全部剩余本息费，不生成虚构的到期日。其他缺少应付日期或本金覆盖不一致的情况会暂停相关计算。
 
 基本生活费可按天填写或按实际月份天数平摊，不能同时设置。按月分摊的余分排在每月前几天。今日已记的餐饮和交通最多抵扣当天的生活费，撤销和关联待付的交易不抵扣。未设置时不提供「还可额外安排」金额。日均按可支配金额除以剩余天数取整到分，出现缺口时保留负数并提示。
 
@@ -153,7 +158,10 @@ erDiagram
 | `v_credit_returns` | 按原消费、实际信用账户和发生时间列出尚未撤销的退款 |
 | `v_credit_offsets` | 对账时确认的信用欠款调减，只抵扣同一账户的剩余本金 |
 | `v_balance_audit` | 校验手工核对、调整和撤销的操作归属、账户、时间和分录金额 |
-| `v_payable_installments` | 在实际还款之外扣除原路退款及同卡溢缴抵扣，为信用账单、预留和资金规划提供实际应还额 |
+| `v_financed_sources` | 每笔原消费转入有效合同的本金，撤销合同后恢复原还款计划 |
+| `v_financing_movements` | 按真实交易汇总一次现金往来，分列本金、利息和手续费 |
+| `v_financing_returns` | 退款优先冲减对应分期的未还本金，超出部分按原信用账户的抵扣规则处理 |
+| `v_payable_installments` | 剔除原计划已转出的本金和已撤销的合同，再扣除原路退款及同卡溢缴抵扣，为信用账单、预留和资金规划提供实际应还额 |
 | `v_debt_coverage` | 比对账面本金和期次剩余本金。非零或未知差额需要核对，不据此自动补交易 |
 | `v_reserves` | 按应急、心愿或还款计划汇总显式预留余额 |
 | `v_savings_positions` | 按目标和账户汇总储蓄。转入账户增加本次关联金额，转出账户仅减少已有预留转存部分 |
@@ -259,5 +267,7 @@ erDiagram
 [余额核对迁移](../../folio/Infrastructure/Persistence/Migrations/011_balance_checks.sql)从 10 升到 11，保留原始核对数据，增加备注、调整关联和审计校验。历史观察不会自动产生调账分录。
 
 [资金跟踪迁移](../../folio/Infrastructure/Persistence/Migrations/012_fund_items.sql)从 11 升到 12。已有未解冻记录沿用原金额和账户，在跟踪页显示为「原有冻结」。恢复备份会核对冻结与跟踪状态、已付押金的双向分录、关联待付、退款原交易和有效结算金额。
+
+[分期与借贷迁移](../../folio/Infrastructure/Persistence/Migrations/013_financing.sql)从 12 升到 13，保留原有消费、账单和还款记录。转分期只替换未还本金的归属，独立借款才记录本金转入或转出。恢复备份时核对合同期次、借贷账户、转入来源、退款分配、收付方向和分项金额。
 
 升级前核对已执行脚本和关键账本保护规则。迁移进度由 `grdb_migrations` 记录，`user_version` 作为文件格式兼容检查。遇到更高版本、无法识别或损坏的库，保留原文件并停止打开。首个发布版本以后，结构变化通过新迁移升级，已发布脚本冻结。若失败则整笔回滚，保留原库和可诊断的错误。发布前用旧库副本复核金额、来源关系、外键和余额，避免自动覆盖用户数据。

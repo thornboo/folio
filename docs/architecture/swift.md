@@ -349,7 +349,7 @@ folio/
 | 在详情点「编辑」，只把分类改成购物，点「更新」 | ¥9,983.20 | ¥16.80 | 原账单保留，分类已变更 |
 | 点「撤销这笔账单 → 确认撤销」再重启 | ¥10,000.00 | ¥0.00 | 在「账单」点「已撤销」可查看原单，无法二次撤销 |
 
-**编辑限制**　未撤销的支出、收入、转账可以完整编辑，但有退款、已出账或关联待付、储蓄、心愿、导入来源的流水受限。受限的有效收支仍可在详情点「改分类 → 保存」。还款、退款和已撤销记录不提供编辑。具体写入规则见[本地文件与手记](database.md#本地文件与手记)。
+**编辑限制**　未撤销的支出、收入、转账可以完整编辑，但有退款、已出账、已转分期或关联待付、储蓄、心愿、导入来源的流水受限。受限的有效收支仍可在详情点「改分类 → 保存」。借贷本金、收还款、退款和已撤销记录不提供编辑。具体写入规则见[本地文件与手记](database.md#本地文件与手记)。
 
 **隐藏金额**　打开隐藏后仍可记新账。在「总览」和「账单」长按已有流水，确认菜单只提供「查看详情」，详情不显示金额且不能编辑。点「买前试算」后取消，金额应保持隐藏。主动显示金额后，再长按可编辑的流水，点「编辑账单」核对原金额。
 
@@ -381,7 +381,7 @@ folio/
 2. 在花呗详情点「记消费」，输入便利店 ¥68.40。也可从「总览 → 记一笔」选择花呗账户。此时现金仍是 ¥10,000，今日支出 ¥68.40，未出账为 ¥68.40。
 3. 拿到实际账单后，点「核对出账」。按实际日期和明细核对，可填写实际金额比对。留空时使用所选项目的合计。点「确认出账」后，本期应还 ¥68.40，现金和消费保持原值。
 4. 在「已出账单」打开这期账单，点「记一笔还款」。测试中先登记 ¥20，重启后现金 ¥9,980，剩余应还 ¥48.40。再选择「填入全部应还」，保存后现金 ¥9,931.60，信用欠款为零。今日支出仍是 ¥68.40。
-5. 记错还款时，在还款记录点开详情并撤销。出账选错时，在从未记录过还款的最新账单里点「重新核对本期出账 → 确认撤回」，重新选择明细。利息、费用和分期暂未开放录入。现金类退款可从导入的待确认记录关联原消费。
+5. 记错还款时，在还款记录点开详情并撤销。出账选错时，在从未记录过还款的最新账单里点「重新核对本期出账 → 确认撤回」，重新选择明细。需要转分期时，先看[分期与借贷](#分期与借贷)。现金类退款可从导入的待确认记录关联原消费。
 6. 花呗或信用卡原路退款到账后，打开原支出点「登记原路退款」，填入部分或全部可退金额和退款时间。也可以从导入的待确认流水选原消费。若已登记过，选择关联已有退款。点开退款详情可单独撤销，导入凭证会重新待核对。所有操作只更新本机记录。
 
 [设置修改](../../folio/Infrastructure/Persistence/AccountSettings.swift)只改变名称、额度、账期和默认付款账户。已有账单沿用确认的日期。收支、还款和冲销的具体记账约定见[信用账户过账](database.md#花呗和信用卡的本地过账)。
@@ -435,25 +435,40 @@ folio/
 
 [按四份虚构账单逐步复核导入、退款和撤销](imports.md#用四份虚构账单试一次)
 
-## 后续如何接入分期和外部通知
+## 分期与借贷
 
-普通消费本金的手动还款与心愿还款预留已经接入。后续加入外部通知和分期时，按下面的顺序扩展。
+在「资产 → 分期与借贷 → 新增分期或借贷」选择类型。花呗和信用卡也可以从账户里的「本卡分期」进入。所有收付款都需要用户确认，folio 不会代替用户转账或向金融机构发出还款指令。
 
-1. **录入**　用户手动确认，或解析器提交一条可追溯的扣款事件。来源记录只提供证据。
-2. **应用用例**　在本地确认权限与操作 ID，找出已有交易，核对真正扣款账户和待核销期次。只有扣款通知、缺原账单时转入待核对。
-3. **领域规则**　将本金、利息和费用分别分配到未结清期次。计算本次应消耗的显式预留，避免重复占用。
-4. **持久化**　在同一事务写操作、交易草稿和分录，过账后附来源及预留变更。出错整体回滚。所有来自用户和外部来源的值使用绑定参数。
-5. **总览读取**　在同一快照读取可用现金、非债务待付、剩余期次和预留。检查本金覆盖、来源缺口、扣款账户和无日期应付，再调用 `SpendingPlan.project()`。界面展示结果和可追溯明细。
-6. **撤销**　对关联期次做精确冲销，恢复已使用的预留和可恢复的关联。不能删除原始凭证。
+| 操作 | 登记方式 | 现金与收支 |
+| --- | --- | --- |
+| 消费分期 | 选择一笔未出账消费，转入全部未还本金 | 原支出保留，信用额度继续占用，不再按原还款日重复预留 |
+| 账单分期 | 在已出账单点「剩余应还转分期」，转入扣除已还款和退款后的余额 | 保留账单原金额、真实还款和转入金额，转分期当日没有现金变化 |
+| 消费贷款、个人借入 | 填写实际放款日期、到账账户和合同本金 | 现金与负债同步增加，本金不计收入。购买商品时另记一次消费 |
+| 个人借出 | 选择实际转出账户，登记本金和约定收款日期 | 现金减少、应收增加，本金不计消费。收回本金时也不计收入 |
 
-外部通知将复用来源匹配、异常确认、过账和撤销规则。当前[本机自动分类](agent-rules.md)只随用户确认的文件导入执行。模型提议、来源关联、退款和撤销仍需用户核对。
+[合同排期](../../folio/Domain/Ledger/Financing.swift)按月均分本金、总利息和总费用，尾差留到末期。首期是 1 月 31 日时，后两期取 2 月最后一天和 3 月 31 日。信用分期支持 2 至 360 期，其他合同支持 1 至 360 期。请按真实合同填写金额。当前不根据年化利率推算银行的等额本息、浮动利率或不规则还款表。
+
+[可支配金额](database.md#分期和首页双金额)默认保护本期和所有逾期未还本息费。登记合同时也可以选最近 N 期或全部剩余本金。没有约定日期的单期个人借入会全额预留。借出款不会提前计入可用现金。
+
+打开合同可执行以下操作。
+
+- **按期还款或收款**　按时间顺序逐期分配，每期先抵利息、费用，再抵本金。允许分次和跨期。支付 1,020 元，其中本金 1,000 元、利息 20 元，现金减少 1,020 元，负债减少 1,000 元，支出只增加 20 元。
+- **提前还本金**　只冲减本金，保留原定息费。若要连同剩余费用一次结清，改选「结清」。
+- **结清**　按实际报价填写剩余利息和费用，支持减免和追加费用。信用分期收到原路退款后，已冲清本金且剩余息费全免时，填两个 0 可登记减免，不产生付款流水。
+- **撤销**　从最近一笔开始，按原分录和费用调整恢复。撤销所有有效收付款和减免后才能撤销合同。信用分期恢复原消费或账单的还款安排，独立借贷同时冲回放款或转出本金。
+
+[分期与借贷写入](../../folio/Infrastructure/Persistence/FinancingContracts.swift)和[结算](../../folio/Infrastructure/Persistence/FinancingPayments.swift)在同一账本事务内核对来源、余额和未还金额。导入明确标注借贷的账单时先核对，可以关联已有同账户、同日、同向、同额的资金流水。仅凭通知或账单不会自动创建合同。
 
 ## 在工程根目录验证
 
-只检查空库时运行下面的命令，预期依次为版本 `8`、完整性 `ok`，外键检查没有返回行。
+执行以下命令检查空库。预期版本为 `13`，完整性检查为 `ok`，外键检查不返回行。
 
 ```sh
-sqlite3 -bail :memory: "PRAGMA foreign_keys=ON; PRAGMA recursive_triggers=ON; BEGIN IMMEDIATE;" ".read folio/Infrastructure/Persistence/Migrations/001_initial.sql" ".read folio/Infrastructure/Persistence/Migrations/002_planning.sql" ".read folio/Infrastructure/Persistence/Migrations/003_imports.sql" ".read folio/Infrastructure/Persistence/Migrations/004_order_revisions.sql" ".read folio/Infrastructure/Persistence/Migrations/005_wishlist.sql" ".read folio/Infrastructure/Persistence/Migrations/006_savings.sql" ".read folio/Infrastructure/Persistence/Migrations/007_agent_receipts.sql" ".read folio/Infrastructure/Persistence/Migrations/008_agent_rules.sql" "COMMIT; PRAGMA user_version; PRAGMA integrity_check; PRAGMA foreign_key_check;"
+(
+    printf 'PRAGMA foreign_keys=ON; PRAGMA recursive_triggers=ON; BEGIN IMMEDIATE;\n'
+    cat folio/Infrastructure/Persistence/Migrations/*.sql
+    printf '\nCOMMIT; PRAGMA user_version; PRAGMA integrity_check; PRAGMA foreign_key_check;\n'
+) | sqlite3 -bail :memory:
 ```
 
 调整文件目录或 `project.yml` 后重新生成工程。只改已有 Swift 内容可直接使用 Xcode 构建。
@@ -496,6 +511,7 @@ xcodebuild -project folio.xcodeproj -scheme folio -destination 'platform=iOS Sim
 | 跨开账日、暂挂清分、退款和二级分类 | [CorrectionsTests.swift](../../folioTests/Persistence/CorrectionsTests.swift) |
 | 跨期还款、提前结清、费用减免与预留恢复 | [DebtTests.swift](../../folioTests/Persistence/DebtTests.swift) |
 | 亲友借入借出、消费贷款、部分收还 | [LoanTests.swift](../../folioTests/Persistence/LoanTests.swift) |
+| 信用分期、借贷、本息费、收还款、退款与撤销 | [FinancingTests.swift](../../folioTests/Persistence/FinancingTests.swift) |
 | 多来源去重、授权、撤销和预留上限 | [ImportAndReserveTests.swift](../../folioTests/Persistence/ImportAndReserveTests.swift) |
 
 测试不访问真实支付账户。Debug 构建的 UI 测试用 `FOLIO_TEST_LEDGER` 传入随机 UUID 选择独立临时库，同一用例重启时复用该文件。在此前提下，`FOLIO_TEST_STATEMENT` 可传入合成文件，经临时文件走正式解析与记账流程，方便重复运行。Release 构建没有这两个入口。首次构建需要 Xcode 解析已锁定的 GRDB 依赖。模拟器使用合成账本验证升级。真机锁屏、实际历史账本和不同来源的真实脱敏文件兼容性还需单独验证。
