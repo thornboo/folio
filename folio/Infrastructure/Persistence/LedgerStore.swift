@@ -24,6 +24,7 @@ struct LedgerStore: Sendable {
         "007_agent_receipts", "008_agent_rules", "009_opening_time", "010_credit_refunds", "011_balance_checks",
         "012_fund_items", "013_financing", "014_income_plans",
         "015_budgets", "016_subscriptions", "017_expense_shares", "018_batch_corrections",
+        "019_expense_refunds",
     ]
 
     static func migrator() throws -> DatabaseMigrator {
@@ -77,6 +78,12 @@ struct LedgerStore: Sendable {
                     "event_active_link", "link_source", "unlink_source", "protect_source", "retain_source_link",
                     "retain_evidence",
                 ]
+                if version >= 19 {
+                    required.formUnion([
+                        "expense_refund_parts", "refund_part_guard", "retain_refund_part", "immutable_refund_part",
+                        "v_initial_expense_refunds", "v_expense_recovery_candidates",
+                    ])
+                }
                 if version >= 18 {
                     required.formUnion([
                         "batch_corrections", "batch_correction_items", "v_batch_merchants", "batch_correction_guard",

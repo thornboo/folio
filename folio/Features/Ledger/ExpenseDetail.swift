@@ -66,7 +66,7 @@ struct ExpenseDetail: View {
                         Text("当前消费")
                     } footer: {
                         if entry.refundedFen > 0 {
-                            Text("退款按顺序先抵个人份额，再抵尚未收回的部分。已收回的金额不再退款。")
+                            Text("新退款先抵个人份额和已转自担的余额，再抵其他待收。已收回的部分会保留。")
                         }
                     }
                     if entry.splitID != nil { portions(entry, today: snapshot.plan.window.today) }

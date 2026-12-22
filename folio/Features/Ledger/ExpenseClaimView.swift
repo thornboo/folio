@@ -137,7 +137,7 @@ private struct ClaimChange: Identifiable {
                 if expense.refundedFen == 0 {
                     PlanValueLine("操作后待收", amount: Yuan.format(claim.remainingFen + receipt.amountFen))
                 } else {
-                    Text("原消费已有退款。操作后将按分摊顺序重新分配退款，更新各人的待收金额。")
+                    Text("原消费已有退款。已分配的退款将保留在原份额中。")
                         .font(.footnote).foregroundStyle(FolioTheme.warning)
                 }
             } footer: {
@@ -251,7 +251,7 @@ private struct ClaimReceiptEditor: View {
             } else {
                 try await store.receiveExpense(
                     change.expense, claim: claim, amountFen: value, accountID: accountID, date: date,
-                    requestID: change.id)
+                    reviewedDepositIDs: Set(possible.map(\.id)), requestID: change.id)
             }
         }
         .onChange(of: possible.map(\.id)) { checked = false }
@@ -281,7 +281,7 @@ private struct ClaimReceiptEditor: View {
                 .accessibilityIdentifier("claim.candidate")
             }
         } footer: {
-            Text("按整笔到账金额关联。账户余额保持不变，关联金额不再计入收入。")
+            Text("按整笔到账金额关联。账户余额保持不变，关联金额不再计入收入。开账前已到账的款项也可直接关联。")
         }
     }
 }

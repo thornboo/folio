@@ -49,6 +49,13 @@ extension LedgerStore {
                         scope.category?.id, scope.project?.id, part.dueOn,
                     ])
             }
+            if current.refundedFen > 0 {
+                try db.execute(
+                    sql: """
+                        INSERT INTO expense_refund_parts(refund_id,part_id,amount_minor)
+                        SELECT refund_id,part_id,amount_minor FROM v_initial_expense_refunds WHERE split_id=?
+                        """, arguments: [command.id])
+            }
             try command.log(
                 db, entity: "expense_splits", key: expense.id, field: "active", old: expense.splitID, new: command.id)
         }

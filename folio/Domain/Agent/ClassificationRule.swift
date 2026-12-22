@@ -26,7 +26,7 @@ struct RuleSource: Sendable, Equatable, Identifiable {
     }
 
     static func observed(_ entry: LedgerEntry, in inbox: ImportInbox) -> RuleSource? {
-        guard entry.kind == .expense, !entry.isReversed, !entry.historical,
+        guard entry.kind == .expense, entry.splitID == nil, !entry.isReversed, !entry.historical,
             let events = inbox.linked[entry.id],
             let event = events.first(where: \.createdEntry), event.hasActiveEntry, !event.undone,
             event.state == "accepted", event.accountID == entry.draft.accountID, event.conflictsWith == nil,

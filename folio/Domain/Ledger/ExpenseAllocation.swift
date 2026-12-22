@@ -66,26 +66,55 @@ struct ExpensePart: Identifiable, Sendable, Equatable {
             receivedFen: receivedFen, closedBy: closedBy, recoveries: recoveries)
     }
 
-    /// Refunds reduce personal lines first, then still-unpaid shares in display order.
-    /// The same derivation is used when the refund or a recovery is reversed.
-    static func allocate(_ parts: [ExpensePart], original: LedgerEntry) throws -> [ExpensePart] {
+    /// Decide once, at refund time. A later closure or recovery cannot
+    /// change how much of a previous refund belonged to each person.
+    static func refund(_ amount: Int64, across parts: [ExpensePart]) throws -> [String: Int64] {
+        var remaining = amount
+        var applied = [String: Int64]()
+        for priority in 0...2 {
+            for part in parts where part.refundPriority == priority {
+                let room = part.netFen - part.receivedFen
+                guard room >= 0 else { throw ExpenseError.excess }
+                if room > 0 && remaining > 0 {
+                    let offset = min(remaining, room)
+                    applied[part.id] = offset
+                    remaining -= offset
+                }
+            }
+        }
+        guard remaining == 0 else { throw ExpenseError.excess }
+        return applied
+    }
+
+    private var refundPriority: Int {
+        if kind == .personal { return 0 }
+        return closedBy == nil ? 2 : 1
+    }
+
+    static func allocate(_ parts: [ExpensePart], original: LedgerEntry, recorded: [String: Int64]? = nil) throws
+        -> [ExpensePart]
+    {
         guard original.kind == .expense, !original.isReversed, (1...100).contains(parts.count),
             try parts.reduce(Int64(0), { try sumFen($0, $1.amountFen) }) == original.amountFen
         else { throw ExpenseError.invalidTotal }
         var resolved = parts
-        var refund = original.refundedFen
-        for personal in [true, false] {
-            for index in parts.indices where (parts[index].kind == .personal) == personal {
-                let part = parts[index]
-                let paid = try part.recoveries.reduce(Int64(0)) { try sumFen($0, $1.amountFen) }
-                guard paid <= part.amountFen, refund >= 0 else { throw ExpenseError.excess }
-                let offset = min(refund, part.amountFen - paid)
-                resolved[index].refundedFen = offset
-                resolved[index].receivedFen = paid
-                refund -= offset
-            }
+        for index in parts.indices {
+            let paid = try parts[index].recoveries.reduce(Int64(0)) { try sumFen($0, $1.amountFen) }
+            guard paid <= parts[index].amountFen else { throw ExpenseError.excess }
+            resolved[index].receivedFen = paid
+            resolved[index].refundedFen = 0
         }
-        guard refund == 0 else { throw ExpenseError.excess }
+        let offsets = try recorded ?? refund(original.refundedFen, across: resolved)
+        var total: Int64 = 0
+        for index in parts.indices {
+            let offset = offsets[parts[index].id] ?? 0
+            guard offset >= 0, offset <= parts[index].amountFen - resolved[index].receivedFen else {
+                throw ExpenseError.excess
+            }
+            resolved[index].refundedFen = offset
+            total = try sumFen(total, offset)
+        }
+        guard total == original.refundedFen else { throw ExpenseError.excess }
         return resolved
     }
 }
@@ -153,7 +182,9 @@ extension LedgerEntry {
     }
 
     var merchantName: String? { canonicalMerchant ?? cleaned(memo) }
-    var canReceiveShare: Bool { canLinkIncome && !fundLinked }
+    var canReceiveShare: Bool {
+        kind == .income && !isReversed && linkedIncome == nil && !isExpenseRecovery && !fundLinked
+    }
 }
 
 extension LedgerSnapshot {
@@ -168,12 +199,14 @@ extension LedgerSnapshot {
 
 enum ExpenseError: LocalizedError, Equatable {
     case invalidTotal, invalidPart, stale, excess, linked, invalidReceipt, hasReceipts, invalidGroup
+    case recheckDeposits
 
     var errorDescription: String? {
         switch self {
         case .invalidTotal: "每项金额必须大于零，所有份额相加须等于原付款金额。"
         case .invalidPart: "请检查分类、项目、代付人或报销单位，到期日不能早于消费日。"
         case .stale: "账单或收款进度已改变，请刷新后再核对。"
+        case .recheckDeposits: "同一账户的同额到账流水有变化。请返回后重新核对，已有记录可直接关联。"
         case .excess: "金额超过当前待收或可退款金额，请先核对回款。"
         case .linked: "请先在「拆分与回款」中解除相关安排，再修改或撤销原账单。"
         case .invalidReceipt: "请选消费当日或之后的有效入账流水，金额需与本次回款相同，且尚未关联其他计划。"

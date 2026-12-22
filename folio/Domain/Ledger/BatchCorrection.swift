@@ -151,7 +151,7 @@ struct BatchCorrectionIndex {
     }
 
     func checkMove(_ entry: LedgerEntry, to target: LedgerAccount, in snapshot: LedgerSnapshot) throws {
-        guard !entry.historical, (links[entry.id] ?? []).isEmpty,
+        guard !entry.historical, !entry.hasSourceHistory, (links[entry.id] ?? []).isEmpty,
             entry.businessDay == BusinessDay.local(entry.occurredAt),
             let original = snapshot.accounts.first(where: { $0.id == entry.draft.accountID }),
             !target.includesInOpening(entry.occurredAt),

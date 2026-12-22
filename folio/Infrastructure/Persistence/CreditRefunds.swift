@@ -58,6 +58,13 @@ extension LedgerStore {
             memo: evidence?.line.merchant ?? original.memo, related: original.id)
         try command.insertLine(db, account: account, amount: amountFen)
         try command.insertLine(db, account: counterpart(db, kind: .expense), amount: -amountFen)
+        if original.splitID != nil {
+            for (id, amount) in try ExpensePart.refund(amountFen, across: original.expenseParts) {
+                try db.execute(
+                    sql: "INSERT INTO expense_refund_parts(refund_id,part_id,amount_minor) VALUES (?,?,?)",
+                    arguments: [command.id, id, amount])
+            }
+        }
         if let plan = original.financedPlanID {
             try command.creditFinancing(db, planID: plan, purchase: original.id, amount: amountFen)
         }

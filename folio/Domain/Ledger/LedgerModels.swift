@@ -119,6 +119,8 @@ struct LedgerEntry: Identifiable, Sendable {
     var recoveryID: String?
     var recoveryKind: ExpensePartKind?
     var canonicalMerchant: String?
+    var createdFromStatement = false
+    var hasSourceHistory = false
     var canLinkIncome: Bool {
         kind == .income && !isReversed && !historical && linkedIncome == nil && !isExpenseRecovery
     }

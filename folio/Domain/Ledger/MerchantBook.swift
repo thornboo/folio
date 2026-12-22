@@ -18,7 +18,9 @@ struct MerchantAlias: Hashable, Identifiable, Sendable {
         var result = Set(links.compactMap(Self.evidence))
         // A statement-created memo may just be an item description. It must
         // never become a second, less restrictive path to the same evidence.
-        if !links.contains(where: \.createdEntry), let memo = cleaned(entry.memo), memo != entry.channel {
+        if !entry.createdFromStatement, !links.contains(where: \.createdEntry),
+            let memo = cleaned(entry.memo), memo != entry.channel
+        {
             result.insert(Self(source: nil, original: memo))
         }
         return result

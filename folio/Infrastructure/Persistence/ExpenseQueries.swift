@@ -24,6 +24,28 @@ enum ExpenseQueries {
                     id: row["id"], entryID: row["transaction_id"], amountFen: row["amount_minor"],
                     day: row["business_day"], accountName: row["account_name"], created: row["created_entry"]))
         }
+        // Older backups have no per-refund rows until their next migration.
+        var offsets: [String: Int64]?
+        if entries.contains(where: { $0.splitID != nil && $0.refundedFen > 0 }),
+            try db.tableExists("expense_refund_parts")
+        {
+            offsets = [:]
+            for row in try Row.fetchAll(
+                db,
+                sql: """
+                    SELECT a.part_id,sum(a.amount_minor) AS total FROM expense_refund_parts a
+                    JOIN expense_parts p ON p.id=a.part_id JOIN expense_splits s ON s.id=p.split_id
+                    JOIN transactions e ON e.id=s.expense_id JOIN transactions r ON r.id=a.refund_id
+                    WHERE s.retired_by IS NULL AND r.status='posted'
+                      AND (? IS NULL OR e.id=?) AND (? IS NULL OR e.business_day=?)
+                      AND NOT EXISTS (SELECT 1 FROM transactions u WHERE u.related_id=r.id
+                          AND u.kind='reversal' AND u.status='posted')
+                    GROUP BY a.part_id
+                    """, arguments: arguments)
+            {
+                offsets?[row["part_id"]] = row["total"]
+            }
+        }
         let rows = try Row.fetchAll(
             db,
             sql: """
@@ -52,7 +74,8 @@ enum ExpenseQueries {
         for index in entries.indices {
             if let key = entries[index].splitID {
                 let entry = entries[index]
-                entries[index].expenseParts = try ExpensePart.allocate(parts[key] ?? [], original: entry)
+                entries[index].expenseParts = try ExpensePart.allocate(
+                    parts[key] ?? [], original: entry, recorded: offsets)
             }
         }
     }
@@ -95,8 +118,22 @@ enum ExpenseQueries {
                     OR NOT EXISTS (SELECT 1 FROM postings WHERE transaction_id=t.id AND amount_minor=r.amount_minor)
                     OR NOT EXISTS (SELECT 1 FROM change_log WHERE operation_id=o.id AND entity='expense_recoveries'
                         AND entity_id=p.id AND field='transaction_id' AND new_value=t.id)
+                    OR NOT EXISTS (SELECT 1 FROM change_log WHERE operation_id=o.id AND entity='planning'
+                        AND entity_id=o.id AND field=CASE r.created_entry WHEN 1 THEN 'receiveExpense' ELSE 'linkRecovery' END)
+                    OR (r.released_by IS NOT NULL AND NOT EXISTS (
+                        SELECT 1 FROM operations u JOIN change_log l ON l.operation_id=u.id
+                        WHERE u.id=r.released_by AND u.actor='user' AND u.action='undo'
+                          AND (u.undo_of=r.id OR (u.undo_of=t.id AND EXISTS (
+                              SELECT 1 FROM transactions v WHERE v.id=u.id AND v.related_id=t.id AND v.kind='reversal'
+                                  AND v.status='posted')))
+                          AND (r.created_entry=0 OR u.undo_of=t.id)
+                          AND l.entity='expense_recoveries' AND l.entity_id=r.id AND l.field='released_by'
+                          AND l.new_value=u.id))
                     OR (r.released_by IS NULL AND (
-                        s.retired_by IS NOT NULL OR NOT EXISTS (SELECT 1 FROM v_linkable_income WHERE id=t.id)
+                        s.retired_by IS NOT NULL OR EXISTS (SELECT 1 FROM transactions u WHERE u.related_id=t.id
+                            AND u.kind='reversal' AND u.status='posted')
+                        OR NOT EXISTS (SELECT 1 FROM postings l JOIN accounts a ON a.id=l.account_id
+                            WHERE l.transaction_id=t.id AND l.amount_minor>0 AND a.is_spendable=1)
                         OR EXISTS (SELECT 1 FROM income_occurrences WHERE transaction_id=t.id AND reopened_by IS NULL)
                         OR EXISTS (SELECT 1 FROM fund_events WHERE transaction_id=t.id)))
                 UNION ALL
@@ -112,6 +149,22 @@ enum ExpenseQueries {
                 LIMIT 1
                 """)
         guard bad == nil else { throw BackupError.invalid }
+        if try db.tableExists("expense_refund_parts") {
+            let invalid = try Row.fetchOne(
+                db,
+                sql: """
+                    SELECT 1 FROM expense_refund_parts a
+                    JOIN expense_parts p ON p.id=a.part_id JOIN expense_splits s ON s.id=p.split_id
+                    JOIN transactions r ON r.id=a.refund_id
+                    WHERE r.related_id IS NOT s.expense_id OR r.kind<>'refund' OR r.status<>'posted'
+                    UNION ALL
+                    SELECT 1 FROM expense_refund_parts a JOIN expense_parts p ON p.id=a.part_id
+                    GROUP BY a.refund_id,p.split_id HAVING sum(a.amount_minor) IS NOT
+                        (SELECT amount_minor FROM postings WHERE transaction_id=a.refund_id AND amount_minor>0)
+                    LIMIT 1
+                    """)
+            guard invalid == nil else { throw BackupError.invalid }
+        }
         // Validate the refund waterfall and per-person caps against the actual
         // journal, including recoveries backed by imported receipts.
         if try Bool.fetchOne(db, sql: "SELECT EXISTS(SELECT 1 FROM expense_splits WHERE retired_by IS NULL)") == true {

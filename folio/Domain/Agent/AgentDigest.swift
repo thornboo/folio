@@ -52,6 +52,15 @@ enum AgentDigest {
                 .string(request.uuidString), .string(item.kind.rawValue),
                 .bytes(item.sourceSnapshot), .string(entry.accountName), .string(entry.category),
                 .integer(entry.refundedFen), .string(entry.linkedBill?.id), .string(entry.linkedWish?.id),
+                .string(entry.splitID), .string(entry.mergeID), .string(entry.recoveryID),
+                .integer(entry.expenseFen), .integer(entry.recoverableRefundFen),
+                .list(
+                    entry.expenseParts.map { part in
+                        .list([
+                            .string(part.id), .string(part.closedBy), .integer(part.receivedFen),
+                            .integer(part.refundedFen),
+                        ])
+                    }),
                 .string(entry.statementID), .string(detail?.postingID), .string(detail?.categoryID),
                 .string(detail?.operationID), .string(detail?.projectID), .flag(detail?.locked == true),
                 .flag(detail?.exists == true), .string(item.category?.id), .string(item.category?.path),

@@ -33,7 +33,8 @@ struct AgentActionBook: Sendable {
 
     private static func canClassify(_ entry: LedgerEntry) -> Bool {
         guard let detail = entry.classification else { return false }
-        return entry.kind == .expense && !entry.isReversed && !entry.historical && !detail.locked && !detail.archived
+        return entry.kind == .expense && entry.splitID == nil && !entry.isReversed && !entry.historical
+            && !detail.locked && !detail.archived
     }
 
     func original(for receipt: AgentReceipt) -> LedgerEntry? { entries[receipt.transactionID] }
@@ -41,7 +42,7 @@ struct AgentActionBook: Sendable {
     /// Suggestions only target a unique, existing category. Unknown merchants
     /// stay unselected. The user can always pick a different existing category.
     func suggestion(for entry: LedgerEntry) -> LedgerCategory? {
-        let text = entry.memo ?? ""
+        let text = entry.merchantName ?? ""
         let paths: [String]
         if text.contains("面馆") || text.contains("餐厅") {
             paths = ["餐饮 / 正餐", "餐饮"]
@@ -98,7 +99,8 @@ struct AgentActionBook: Sendable {
         var event: ImportEvidence?
         switch receipt.kind {
         case .classify:
-            guard let detail = entry.classification, detail.locked == (receipt.rule == nil), !detail.archived,
+            guard entry.splitID == nil, let detail = entry.classification, detail.locked == (receipt.rule == nil),
+                !detail.archived,
                 detail.postingID == receipt.postingID, detail.categoryID == receipt.categoryID,
                 detail.operationID == receipt.id,
                 receipt.oldCategoryID.map({ categories[$0] != nil }) ?? true

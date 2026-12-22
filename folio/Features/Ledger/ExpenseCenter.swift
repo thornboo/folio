@@ -39,7 +39,7 @@ struct ExpenseCenter: View {
                         Button("合并多笔消费", systemImage: "rectangle.stack") { merging = true }
                             .disabled(purchases.lazy.filter { $0.mergeID == nil }.prefix(2).count < 2)
                             .accessibilityIdentifier("expenses.merge")
-                        if purchases.isEmpty { Text("记一笔支出后，就能拆分、代付或申请报销。").foregroundStyle(.secondary) }
+                        if purchases.isEmpty { Text("记一笔支出后，就能拆分、代付或跟踪报销。").foregroundStyle(.secondary) }
                     }
                     if !pending.isEmpty {
                         Section("待收回") {

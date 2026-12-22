@@ -99,6 +99,9 @@ enum ManualJournal {
     static func entries(_ db: Database, id: String? = nil, on day: String? = nil) throws -> [LedgerEntry] {
         var sql = """
             SELECT t.id, t.kind, t.business_day, t.occurred_at, t.memo, t.channel,
+                   EXISTS(SELECT 1 FROM source_links l WHERE l.transaction_id=t.id AND l.created_entry=1)
+                       AS created_from_statement,
+                   EXISTS(SELECT 1 FROM source_links l WHERE l.transaction_id=t.id) AS has_sources,
                    EXISTS(SELECT 1 FROM fund_events e WHERE e.transaction_id=t.id) AS settles_fund,
                    t.id IN (SELECT expense_id FROM v_fund_progress WHERE kind='refund' AND is_open=1)
                         AS pending_refund,
@@ -211,7 +214,8 @@ enum ManualJournal {
                     .init(id: $0, name: row["income_name"], dueOn: row["income_due"])
                 }, splitID: row["split_id"], mergeID: row["merge_id"], mergeName: row["merge_name"],
                 recoveryID: row["recovery_id"],
-                recoveryKind: (row["recovery_kind"] as String?).flatMap(ExpensePartKind.init(rawValue:)))
+                recoveryKind: (row["recovery_kind"] as String?).flatMap(ExpensePartKind.init(rawValue:)),
+                createdFromStatement: row["created_from_statement"], hasSourceHistory: row["has_sources"])
         }
         try ExpenseQueries.hydrate(db, entries: &result, id: id, day: day)
         return result

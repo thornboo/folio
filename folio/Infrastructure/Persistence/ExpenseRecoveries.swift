@@ -7,7 +7,7 @@ extension LedgerStore {
     @discardableResult
     func receiveExpense(
         _ expense: LedgerEntry, claim: ExpenseClaim, amountFen: Int64, accountID: String,
-        date: Date, requestID: UUID = UUID()
+        date: Date, reviewedDepositIDs: Set<String> = [], requestID: UUID = UUID()
     ) async throws -> String {
         let command = try LedgerCommand(requestID, date: Date())
         let deposit = try LedgerCommand(UUID(), date: date)
@@ -22,6 +22,15 @@ extension LedgerStore {
                 return id
             }
             try Self.checkClaim(db, expense: expense, claim: claim, amountFen: amountFen, day: deposit.day)
+            // An import may have completed while the confirmation sheet was open.
+            // A previously saved request has already returned above.
+            let existing = try String.fetchAll(
+                db,
+                sql: """
+                    SELECT id FROM v_expense_recovery_candidates
+                    WHERE account_id=? AND amount_minor=? AND business_day>=?
+                    """, arguments: [accountID, amountFen, expense.businessDay])
+            guard Set(existing) == reviewedDepositIDs else { throw ExpenseError.recheckDeposits }
             let draft = EntryDraft(
                 kind: .income, amountFen: amountFen, accountID: accountID, memo: "\(claim.kind.title)收回 · \(claim.name)"
             )

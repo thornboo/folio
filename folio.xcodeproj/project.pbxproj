@@ -243,6 +243,7 @@
 		7B77F1BAE8E433031565AC87 /* FinancingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 762AD951C346AB709AAE286F /* FinancingTests.swift */; };
 		7BC82C69ECA3466AB8C715F8 /* SavingsGoalDetail.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2C682C6892922CE0DAEB7467 /* SavingsGoalDetail.swift */; };
 		7C146A79168996C197943A0B /* ExpenseQueries.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE8FA158043AE6068C431938 /* ExpenseQueries.swift */; };
+		7DE7B42E254AAA6CE0422BF5 /* 019_expense_refunds.sql in Resources */ = {isa = PBXBuildFile; fileRef = 9FB7CF1FA84FB4ED35F25827 /* 019_expense_refunds.sql */; };
 		7E1D60B3A8AA861D2483A627 /* ShareInbox.swift in Sources */ = {isa = PBXBuildFile; fileRef = 66DCE3359383AFD0B6A99E1A /* ShareInbox.swift */; };
 		8155A93E5B27C69EC5626997 /* BatchCorrectionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 142D00D12D03D655B1DBCADE /* BatchCorrectionView.swift */; };
 		8179E9F6FFFD8D06B4686575 /* 016_subscriptions.sql in Resources */ = {isa = PBXBuildFile; fileRef = 32964BCB0144F406A74EFCE6 /* 016_subscriptions.sql */; };
@@ -830,6 +831,7 @@
 		9E2C256681529D53A39C57D7 /* AgentSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentSession.swift; sourceTree = "<group>"; };
 		9E45503BF519D0CEE8A0DBBB /* ModelSessionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelSessionTests.swift; sourceTree = "<group>"; };
 		9F67F24E1EA34108F9533DBE /* StandingImport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StandingImport.swift; sourceTree = "<group>"; };
+		9FB7CF1FA84FB4ED35F25827 /* 019_expense_refunds.sql */ = {isa = PBXFileReference; path = 019_expense_refunds.sql; sourceTree = "<group>"; };
 		A0C4EFE8ACA0A1C7F9C5C9F8 /* swift.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = swift.md; sourceTree = "<group>"; };
 		A117DF2BD7E8424F4A1F6450 /* 018_batch_corrections.sql */ = {isa = PBXFileReference; path = 018_batch_corrections.sql; sourceTree = "<group>"; };
 		A1E15EC5F5C65C7B020320C2 /* CreditCycleTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CreditCycleTests.swift; sourceTree = "<group>"; };
@@ -1833,6 +1835,7 @@
 				32964BCB0144F406A74EFCE6 /* 016_subscriptions.sql */,
 				55ADDFF86893661B4DAA54B9 /* 017_expense_shares.sql */,
 				A117DF2BD7E8424F4A1F6450 /* 018_batch_corrections.sql */,
+				9FB7CF1FA84FB4ED35F25827 /* 019_expense_refunds.sql */,
 			);
 			path = Migrations;
 			sourceTree = "<group>";
@@ -2058,6 +2061,7 @@
 				8179E9F6FFFD8D06B4686575 /* 016_subscriptions.sql in Resources */,
 				1977814F40FFD345F442B2EF /* 017_expense_shares.sql in Resources */,
 				AC4BF315D310C6BD037A6B8B /* 018_batch_corrections.sql in Resources */,
+				7DE7B42E254AAA6CE0422BF5 /* 019_expense_refunds.sql in Resources */,
 				12D3AA26B6EDB3BC51849F2E /* 02-bank.csv in Resources */,
 				63B5176804734CD5181A98D7 /* 03-wechat.xlsx in Resources */,
 				0D4CB4EBD6DA4CA064D9A3B5 /* 04-unionpay.csv in Resources */,

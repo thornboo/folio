@@ -67,6 +67,9 @@ struct ExpenseTests {
             let expense = try #require(paid.entries.first { $0.id == id })
             let claim = try #require(expense.claims.first)
             let income = try #require(paid.entries.first { $0.incomeFen == 7000 })
+            await #expect(throws: ExpenseError.recheckDeposits) {
+                try await store.receiveExpense(expense, claim: claim, amountFen: 7000, accountID: bank, date: today)
+            }
             try await store.linkExpenseRecovery(expense, claim: claim, receipt: income)
             let linked = try await store.snapshot(on: today)
             #expect(linked.entries.count == 2 && linked.cashFen == 497_000 && linked.cashFen == paid.cashFen)
@@ -149,6 +152,68 @@ struct ExpenseTests {
             #expect(restored.entries.allSatisfy { $0.mergeID == nil })
             #expect(restored.todayExpenseFen == 15_000 && restored.outstandingClaimsFen == 9000)
             #expect(restored.netFundsFen == before.netFundsFen)
+        }
+    }
+
+    @Test func eachRefundKeepsItsShareWhenClaimsAreReopened() async throws {
+        try await AgentTestLedger.withLedger { store, url in
+            let today = try #require(CreditCycle.date("2025-04-10"))
+            let bank = try #require(try await store.snapshot(on: today).accounts.first?.id)
+            let card = try await store.addCreditAccount(
+                name: "花呗", kind: .payLater, statementDay: 1, paymentDay: 10,
+                payFromID: bank, date: today.addingTimeInterval(-86400))
+            let id = try await store.record(.init(kind: .expense, amountFen: 10_000, accountID: card), date: today)
+            func current() async throws -> LedgerEntry {
+                let entries = try await store.snapshot(on: today).entries
+                return try #require(entries.first { $0.id == id })
+            }
+            let first = try await store.refund(expenseID: id, amountFen: 1000, date: today)
+            try await store.splitExpense(
+                try await current(),
+                parts: [
+                    .init(kind: .advance, name: "甲", amountFen: 5000),
+                    .init(kind: .reimbursement, name: "乙", amountFen: 5000),
+                ])
+            let split = try await current()
+            #expect(split.claims.map(\.remainingFen) == [4000, 5000])
+            try await store.setClaimAbsorbed(split, claim: split.claims[1], absorbed: true)
+            let second = try await store.refund(expenseID: id, amountFen: 3000, date: today)
+            let paid = try await current()
+            #expect(paid.expenseFen == 2000 && paid.claims[0].remainingFen == 4000)
+            try await store.setClaimAbsorbed(paid, claim: paid.claims[1], absorbed: false)
+            #expect(try await current().claims.map(\.remainingFen) == [4000, 2000])
+            try await store.reverse(transactionID: first, date: today)
+            #expect(try await current().claims.map(\.remainingFen) == [5000, 2000])
+            try await store.reverse(transactionID: second, date: today)
+            #expect(try await current().claims.map(\.remainingFen) == [5000, 5000])
+            #expect(try BackupValidation.inspect(url) == LedgerStore.migrations.count)
+        }
+    }
+
+    @Test func historicalReimbursementsAndRetainedImportsKeepTheirProvenance() async throws {
+        try await AgentTestLedger.withLedger { store, url in
+            let csv = """
+                交易时间,商户,收支,金额,支付方式,交易状态,流水号
+                2024-12-12 12:00:00,云朵面馆,支出,28.50,工资卡,成功,H01
+                2024-12-14 10:00:00,公司,收入,28.50,工资卡,成功,H02
+                """
+            let file = try StatementReader.decode(Data(csv.utf8), format: "csv", preferredSource: .wechat, alias: "")
+            let batch = try await store.commitImport(store.previewImport(file, options: .init(includeHistory: true)))
+            let initial = try await store.snapshot()
+            let purchase = try #require(initial.entries.first { $0.historical && $0.kind == .expense })
+            let receipt = try #require(initial.entries.first { $0.historical && $0.kind == .income })
+            try await store.splitExpense(purchase, parts: [.init(kind: .reimbursement, name: "公司", amountFen: 2850)])
+            let split = try #require(try await store.snapshot().entries.first { $0.id == purchase.id })
+            let claim = try #require(split.claims.first)
+            try await store.linkExpenseRecovery(split, claim: claim, receipt: receipt)
+            try await store.undoImport(batch, expectedRetained: [purchase.id, receipt.id])
+            let after = try await store.snapshot()
+            #expect(after.cashFen == 500_000 && after.outstandingClaimsFen == 0)
+            #expect(after.entries.count == 2 && after.entries.allSatisfy { $0.expenseFen == 0 && $0.incomeFen == 0 })
+            let retained = try #require(after.entries.first { $0.id == purchase.id })
+            #expect(retained.createdFromStatement && retained.hasSourceHistory)
+            #expect(MerchantAlias.observed(retained, in: after.imports).isEmpty)
+            #expect(try BackupValidation.inspect(url) == LedgerStore.migrations.count)
         }
     }
 }
