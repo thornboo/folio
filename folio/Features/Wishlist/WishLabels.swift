@@ -20,15 +20,19 @@ extension Wish {
         case .cancelled: "已放弃"
         }
     }
-}
 
-struct WishAmount: View {
-    let amount: Int64
-    let hidden: Bool
-    var body: some View {
-        Text(hidden ? "••••••" : Yuan.format(amount))
-            .font(.system(.largeTitle, design: .rounded, weight: .bold)).monospacedDigit()
-            .lineLimit(1).minimumScaleFactor(0.45).privacySensitive()
+    var progressFraction: Double {
+        guard draft.targetFen > 0 else { return 0 }
+        return Double(reservedFen) / Double(draft.targetFen)
+    }
+
+    var progressTint: Color {
+        if status == .paused { return FolioTheme.secondaryText }
+        return funded ? FolioTheme.positive : FolioTheme.accent
+    }
+
+    var gapLabel: String {
+        funded ? "已攒够" : "还差 \(Yuan.format(remainingFen))"
     }
 }
 

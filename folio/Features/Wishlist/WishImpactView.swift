@@ -14,10 +14,12 @@ struct WishImpactView: View {
                 $0.id == wishID && $0.status.isOpen && $0.purchaseID == nil
             }) {
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 16) {
+                    VStack(alignment: .leading, spacing: FolioLayout.sectionGap) {
                         WishComparison(wish: wish, snapshot: snapshot)
                     }
-                    .frame(maxWidth: 640).padding(16).frame(maxWidth: .infinity)
+                    .frame(maxWidth: FolioLayout.maxContentWidth)
+                    .padding(FolioLayout.pageInset)
+                    .frame(maxWidth: .infinity)
                 }
                 .scrollDismissesKeyboard(.interactively)
             } else {
@@ -41,13 +43,14 @@ struct WishImpactPanel: View {
         if let current {
             if wishes.count > 1 {
                 HStack {
-                    Text("选择心愿").font(.subheadline.weight(.medium))
+                    Text("选择心愿").font(FolioFont.headline)
                     Spacer()
                     Picker("选择心愿", selection: Binding(get: { current.id }, set: { selectedID = $0 })) {
                         ForEach(wishes) { wish in
                             Text(wish.draft.name).tag(wish.id)
                         }
                     }
+                    .frame(minHeight: FolioLayout.minHit)
                     .labelsHidden().accessibilityLabel("选择心愿").accessibilityIdentifier("impact.wish")
                 }
                 .padding(.horizontal, 4)
@@ -89,44 +92,46 @@ private struct WishComparison: View {
         } else {
             Text("请输入大于零的购买价格，最多两位小数。").foregroundStyle(FolioTheme.danger)
         }
-        Text("按今天购买试算。一次只看一个心愿，不会记账、释放预留或结束冷静期。")
-            .font(.footnote).foregroundStyle(.secondary)
+        Text("按今天购买这一个心愿试算，不会记账、释放预留或结束冷静期。")
+            .font(FolioFont.caption).foregroundStyle(FolioTheme.secondaryText)
     }
 
     private var inputs: some View {
         FolioCard {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: FolioLayout.rowGap) {
+                HStack(spacing: FolioLayout.rowGap) {
                     FolioIconBadge(symbol: "heart.fill", color: FolioTheme.accent, size: 40)
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(wish.draft.name).font(.headline)
-                        Text("目标 \(Yuan.format(wish.draft.targetFen)) · 已攒 \(Yuan.format(wish.reservedFen))")
-                            .font(.footnote).foregroundStyle(.secondary).monospacedDigit()
+                        Text(wish.draft.name).font(FolioFont.headline)
+                        Text("目标 \(Yuan.format(wish.draft.targetFen)) · 已存 \(Yuan.format(wish.reservedFen))")
+                            .font(FolioFont.caption).foregroundStyle(FolioTheme.secondaryText).monospacedDigit()
                     }
                 }
                 if wish.cooling(at: Date()) {
-                    Label("还在冷静期，可以先试算", systemImage: "hourglass").font(.footnote)
-                        .foregroundStyle(.secondary).accessibilityIdentifier("impact.cooling")
+                    Label("还在冷静期，可以先试算", systemImage: "hourglass").font(FolioFont.detail)
+                        .foregroundStyle(FolioTheme.warning).accessibilityIdentifier("impact.cooling")
                 }
                 FolioDivider(inset: 0)
                 HStack(spacing: 6) {
-                    Text("购买价格（元）")
+                    Text("试算价（元）")
                     Spacer()
                     TextField(
                         "目标价", text: $price, prompt: Text(Yuan.input(wish.draft.targetFen)).foregroundColor(.secondary)
                     )
-                    .keyboardType(.decimalPad).monospacedDigit().focused($editing)
-                    .fontWeight(.medium).padding(.horizontal, 10).frame(minHeight: 36)
-                    .background(FolioTheme.cardSecondary, in: RoundedRectangle(cornerRadius: 10))
-                    .multilineTextAlignment(.trailing).frame(maxWidth: 135)
+                    .keyboardType(.decimalPad).focused($editing)
+                    .font(FolioFont.amount).padding(.horizontal, FolioLayout.rowGap)
+                    .frame(minHeight: FolioLayout.minHit)
+                    .background(FolioTheme.cardSecondary, in: RoundedRectangle(cornerRadius: FolioRadius.control))
+                    .multilineTextAlignment(.trailing).frame(maxWidth: 180)
                     .accessibilityLabel("试算价格").accessibilityIdentifier("impact.price")
                     if !price.isEmpty {
                         Button {
                             price = ""
                         } label: {
                             Image(systemName: "xmark.circle.fill")
+                                .frame(minWidth: FolioLayout.minHit, minHeight: FolioLayout.minHit)
                         }
-                        .foregroundStyle(.secondary).accessibilityLabel("恢复目标价")
+                        .foregroundStyle(FolioTheme.secondaryText).accessibilityLabel("恢复目标价")
                         .accessibilityIdentifier("impact.reset")
                     }
                 }
@@ -148,13 +153,14 @@ private struct WishComparison: View {
                             Text(card.name).tag(AgentScenario.Payment.credit(card.id))
                         }
                     }
+                    .frame(minHeight: FolioLayout.minHit)
                     .labelsHidden().accessibilityLabel("付款方式").accessibilityIdentifier("impact.payment")
                 }
                 if snapshot.plan.livingCostFen != nil {
                     Toggle("计入今天的餐饮或交通", isOn: $living).accessibilityIdentifier("impact.living")
                 }
             }
-            .font(.subheadline)
+            .foregroundStyle(FolioTheme.text)
         }
     }
 
@@ -167,15 +173,12 @@ private struct WishComparison: View {
         let amount =
             cashRisk ? impact.additionalCashGapFen : (budgetRisk ? impact.additionalGapFen : after.discretionaryFen)
         let title = cashRisk ? "新增现金缺口" : (budgetRisk ? "新增预算缺口" : "买后可支配")
-        return FolioCard {
-            VStack(alignment: .leading, spacing: 10) {
-                Text(title).font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
-                    .accessibilityIdentifier("impact.outcome")
-                Text(Yuan.format(amount))
-                    .font(.system(.largeTitle, design: .rounded, weight: .bold))
-                    .monospacedDigit().lineLimit(1).minimumScaleFactor(0.5)
-                    .foregroundStyle(risk || amount < 0 ? FolioTheme.danger : FolioTheme.accent)
-                    .accessibilityIdentifier("impact.amount")
+        return FolioPlanSummary(
+            title: title, amount: Yuan.format(amount), amountID: "impact.amount",
+            tint: risk || amount < 0 ? FolioTheme.danger : FolioTheme.text,
+            titleID: "impact.outcome"
+        ) {
+            Group {
                 if trial.insufficientCash { warning("当前付款余额不足，以下按完成购买试算。") }
                 if trial.exceedsLimit { warning("超过该信用账户的可用额度，以下按完成购买试算。") }
                 if let day = after.firstCashGapDay {
@@ -195,69 +198,62 @@ private struct WishComparison: View {
                     if impact.futureUnreservedFen > 0 {
                         warning("还款日在本期之后，仍需另外准备 \(Yuan.format(impact.futureUnreservedFen))。")
                     } else if !after.window.includes(due) {
-                        Text("还款日在本期之后，本次价款已全额计入还款预留。").foregroundStyle(.secondary)
+                        Text("还款日在本期之后。若今天购买，本期会留足这笔还款。").foregroundStyle(FolioTheme.secondaryText)
                     }
                 }
                 if impact.appliedFen > 0 {
-                    LabeledContent("使用已有预留", value: Yuan.format(impact.appliedFen))
+                    LabeledContent("预计动用预留", value: Yuan.format(impact.appliedFen))
                 }
                 if impact.releasedFen > 0 {
-                    LabeledContent("低于预留，释放差额", value: Yuan.format(impact.releasedFen))
+                    LabeledContent("预计释放剩余预留", value: Yuan.format(impact.releasedFen))
                 }
                 if payment == .cash {
-                    Text("按全部可用现金试算，选具体账户可核对扣款余额。").font(.footnote).foregroundStyle(.secondary)
+                    Text("按全部可用现金试算，选具体账户可核对扣款余额。").font(FolioFont.caption).foregroundStyle(FolioTheme.secondaryText)
                 }
             }
-            .font(.subheadline)
+            .font(FolioFont.detail).monospacedDigit()
         }
     }
 
     private func comparison(_ impact: WishImpact) -> some View {
         let before = impact.before
         let after = impact.after
-        return FolioCard {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack {
-                    Text(before.window.usesPayday ? "发薪前的变化" : "未来 30 天的变化").font(.headline)
-                    Spacer()
-                    Text("共 \(before.window.days) 天").font(.caption).foregroundStyle(.secondary)
-                }
-                Grid(alignment: .trailing, horizontalSpacing: 12, verticalSpacing: 12) {
-                    GridRow {
-                        Text("本期").gridColumnAlignment(.leading)
-                        Text("买前")
-                        Text("买后")
+        return VStack(alignment: .leading, spacing: FolioLayout.rowGap) {
+            FolioSectionHeader(
+                before.window.usesPayday ? "发薪前的变化" : "未来 30 天的变化",
+                subtitle: "共 \(before.window.days) 天"
+            )
+            FolioCard {
+                VStack(alignment: .leading, spacing: FolioLayout.rowGap) {
+                    PurchaseComparison(rows: comparisonRows(impact))
+                    if before.livingCostFen == nil {
+                        Text("尚未设置基本生活费，日均金额包含日常开销。")
+                            .font(FolioFont.caption).foregroundStyle(FolioTheme.secondaryText)
                     }
-                    .foregroundStyle(.secondary)
-                    pair("扣完待付", before.finalCashFen, after.finalCashFen, "cash")
-                    pair("可支配", before.discretionaryFen, after.discretionaryFen, "available")
-                    pair("日均", before.dailyFen, after.dailyFen, "daily")
-                    if before.livingCostFen != nil {
-                        pair("留足生活费后", before.remainingFen, after.remainingFen, "surplus")
+                    if impact.changesFirstShortDay, let previous = before.firstBudgetGapDay,
+                        let next = after.firstBudgetGapDay
+                    {
+                        Text("预算不足的日期从 \(previous) 提前到 \(next)。")
+                            .font(FolioFont.detail).foregroundStyle(FolioTheme.warning)
                     }
-                }
-                .font(.subheadline).monospacedDigit().frame(maxWidth: .infinity)
-                if before.livingCostFen == nil {
-                    Text("未设置生活费，日均金额尚未扣除日常开销。").font(.footnote).foregroundStyle(.secondary)
-                }
-                if impact.changesFirstShortDay, let previous = before.firstBudgetGapDay,
-                    let next = after.firstBudgetGapDay
-                {
-                    Text("预算不足的日期从 \(previous) 提前到 \(next)。").font(.footnote).foregroundStyle(FolioTheme.warning)
                 }
             }
         }
     }
 
-    private func pair(_ label: String, _ before: Int64, _ after: Int64, _ id: String) -> some View {
-        GridRow {
-            Text(label).frame(maxWidth: .infinity, alignment: .leading)
-            Text(Yuan.format(before)).foregroundStyle(.secondary).accessibilityIdentifier("impact.before.\(id)")
-            Text(Yuan.format(after)).fontWeight(.semibold).foregroundStyle(
-                after < 0 ? FolioTheme.danger : Color.primary
-            )
-            .accessibilityIdentifier("impact.after.\(id)")
+    private func comparisonRows(_ impact: WishImpact) -> [PurchaseComparison.Row] {
+        let before = impact.before
+        let after = impact.after
+        var rows: [PurchaseComparison.Row] = [
+            .init("可支配", before.discretionaryFen, after.discretionaryFen, "impact.before.available", "impact.after.available"),
+            .init("日均可用", before.discretionaryFen < 0 ? nil : before.dailyFen,
+                  after.discretionaryFen < 0 ? nil : after.dailyFen, "impact.before.daily", "impact.after.daily"),
+            .init("扣完待付", before.finalCashFen, after.finalCashFen, "impact.before.cash", "impact.after.cash")
+        ]
+        if before.livingCostFen != nil {
+            rows.append(.init("留足生活费后", before.remainingFen, after.remainingFen, "impact.before.surplus", "impact.after.surplus"))
         }
+        return rows
     }
 
     private func warning(_ text: String) -> some View {

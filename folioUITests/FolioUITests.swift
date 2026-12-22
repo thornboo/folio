@@ -597,7 +597,12 @@ final class FolioUITests: LedgerAppTests {
         save(app)
         addRent(app, monthly: true)
         expectText("¥2,000.00", for: app.staticTexts["plan.discretionary"])
+        XCTAssertTrue(app.staticTexts["plan.projected"].label.contains("¥5,000.00"))
         capture(app, "24-PlanBreakdown")
+        tap(app.buttons["plan.breakdown"])
+        XCTAssertTrue(app.navigationBars["可支配金额明细"].waitForExistence(timeout: 5))
+        capture(app, "24a-Calculation")
+        tap(app.buttons["plan.calculation.done"])
         openTab("tab.home", in: app)
         let free = app.staticTexts["home.discretionary"]
         expectText("¥2,000.00", for: free)
@@ -608,6 +613,8 @@ final class FolioUITests: LedgerAppTests {
         tap(app.buttons["home.trial"])
         input("500", in: app.textFields["trial.amount"])
         expectText("¥1,500.00", for: app.staticTexts["trial.left"])
+        expectText("¥2,000.00", for: app.staticTexts["trial.before"])
+        expectText("¥80.00", for: app.staticTexts["trial.beforeDaily"])
         XCTAssertTrue(app.staticTexts["trial.daily"].label.contains("¥60.00"))
         let keyboard = app.buttons["trial.keyboard"]
         if keyboard.exists && keyboard.isHittable { tap(keyboard) }
@@ -632,6 +639,8 @@ final class FolioUITests: LedgerAppTests {
         openTab("tab.plan", in: app)
         expectText("••••••", for: app.staticTexts["plan.discretionary"])
         XCTAssertTrue(app.buttons["plan.settings"].isEnabled)
+        XCTAssertFalse(app.staticTexts["plan.projected"].label.contains("5,000"))
+        XCTAssertFalse(app.buttons["plan.personal"].exists)
         capture(app, "27-PlanMasked")
         tap(app.buttons["plan.settings"])
         XCTAssertTrue(app.buttons["privacy.cancel"].waitForExistence(timeout: 5))

@@ -14,8 +14,8 @@ struct WishlistView: View {
                 creating: $creating,
                 onOpenSettings: { settings = true }
             )
-            .frame(maxWidth: 640)
-            .padding(.horizontal, 16)
+            .frame(maxWidth: FolioLayout.maxContentWidth)
+            .padding(.horizontal, FolioLayout.pageInset)
             .padding(.top, 10)
             .padding(.bottom, 32)
             .frame(maxWidth: .infinity)
@@ -48,81 +48,50 @@ struct WishlistContent: View {
     let onOpenSettings: () -> Void
     @State private var review: Review?
 
-    private let wishAccent = Color(red: 0.92, green: 0.30, blue: 0.50)
+    private var reserved: String {
+        guard !hidden else { return "••••••" }
+        guard let total = try? snapshot.wishes.reduce(0, { try sumFen($0, $1.reservedFen) }) else {
+            return "金额待核对"
+        }
+        return Yuan.format(total)
+    }
 
     var body: some View {
         let active = snapshot.wishes.filter { $0.status.isOpen }
-        let closed = snapshot.wishes.filter { !$0.status.isOpen }
-        let saving = active.filter { $0.status != .watching }
+        let saving = active.filter { $0.status == .saving }
+        let paused = active.filter { $0.status == .paused }
         let watching = active.filter { $0.status == .watching }
+        let achieved = snapshot.wishes.filter { $0.status == .achieved }
         let proposal = snapshot.wishAllocation()
 
-        VStack(alignment: .leading, spacing: 18) {
-            LedgerBanner {
-                Label("心愿预留", systemImage: "heart.fill")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(wishAccent)
-                if let total = try? snapshot.wishes.reduce(0, { try sumFen($0, $1.reservedFen) }) {
-                    WishAmount(amount: total, hidden: hidden).accessibilityIdentifier("wishes.saved")
-                } else {
-                    Text("金额待核对").font(.title2.bold())
-                }
+        VStack(alignment: .leading, spacing: FolioLayout.sectionGap) {
+            FolioPlanSummary(title: "心愿预留", amount: reserved, amountID: "wishes.saved") {
                 if snapshot.wishes.isEmpty {
-                    Text("先收藏，再决定什么时候买")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                    Text("先收藏，再决定什么时候买。")
+                        .font(FolioFont.detail)
+                        .foregroundStyle(FolioTheme.secondaryText)
                 } else {
-                    Text("\(active.count) 个进行中 · \(closed.count { $0.status == .achieved }) 个已实现")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                }
-            }
-
-            if !hidden, let proposal {
-                Button {
-                    review = Review(snapshot: snapshot, proposal: proposal)
-                } label: {
-                    let tint = proposal.releasing ? FolioTheme.warning : FolioTheme.accent
-                    HStack(spacing: 12) {
-                        FolioIconBadge(
-                            symbol: proposal.releasing ? "arrow.uturn.backward.circle.fill" : "sparkles",
-                            color: tint,
-                            size: 42
-                        )
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(
-                                proposal.releasing
-                                    ? "建议释放 \(Yuan.format(proposal.totalFen))"
-                                    : "可以再攒 \(Yuan.format(proposal.totalFen))"
-                            )
-                            .font(.subheadline.weight(.bold))
-                            .foregroundStyle(.primary)
-                            Text(proposal.releasing ? "补齐本期缺口，查看调整明细" : "按优先级为 \(proposal.lines.count) 个心愿分配")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(tint)
-                    }
-                    .padding(16)
-                    .background(tint.opacity(0.09), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 20, style: .continuous)
-                            .strokeBorder(tint.opacity(0.22), lineWidth: 1)
+                    let states = [(saving.count, "攒钱中"), (paused.count, "已暂停"),
+                                  (watching.count, "已收藏"), (achieved.count, "已实现")]
+                    let summary = states.filter { $0.0 > 0 }.map { "\($0.0) 个\($0.1)" }.joined(separator: " · ")
+                    Text(summary.isEmpty ? "暂无进行中的心愿" : summary)
+                        .font(FolioFont.detail)
+                        .foregroundStyle(FolioTheme.secondaryText)
+                    if !hidden, let proposal {
+                        FolioDivider(inset: 0)
+                        allocation(proposal)
                     }
                 }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("wishes.allocation")
             }
 
             if snapshot.wishes.isEmpty {
-                FolioCard(padding: 24) {
-                    VStack(spacing: 12) {
-                        FolioIconBadge(symbol: "heart.fill", color: wishAccent, size: 52)
-                        Text("还没有心愿").font(.headline)
-                        Text("收藏一件想买的东西或一次旅行，慢慢留出预算，不冲动消费。")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                FolioCard(padding: FolioLayout.widePageInset) {
+                    VStack(spacing: FolioLayout.rowGap) {
+                        FolioIconBadge(symbol: "heart", color: FolioTheme.accent, size: 52)
+                        Text("还没有心愿").font(FolioFont.section)
+                        Text("收藏想买的东西或一次旅行，慢慢留出预算。")
+                            .font(FolioFont.detail)
+                            .foregroundStyle(FolioTheme.secondaryText)
                             .multilineTextAlignment(.center)
                         Button {
                             creating = true
@@ -137,12 +106,13 @@ struct WishlistContent: View {
                 }
             } else {
                 group("攒钱中", saving)
-                group("收藏清单", watching)
                 if !hidden && !saving.isEmpty && proposal == nil {
                     guidance
                 }
-                group("已实现", closed.filter { $0.status == .achieved })
-                group("已放弃", closed.filter { $0.status == .cancelled })
+                group("已暂停", paused)
+                group("收藏清单", watching)
+                group("已实现", achieved)
+                group("已放弃", snapshot.wishes.filter { $0.status == .cancelled })
             }
         }
         .sheet(item: $review) { review in
@@ -150,30 +120,50 @@ struct WishlistContent: View {
         }
     }
 
+    private func allocation(_ proposal: WishAllocation) -> some View {
+        let tint = proposal.releasing ? FolioTheme.warning : FolioTheme.accent
+        return Button {
+            review = Review(snapshot: snapshot, proposal: proposal)
+        } label: {
+            FolioLedgerLine(
+                symbol: proposal.releasing ? "arrow.uturn.backward.circle" : "sparkles",
+                tint: tint, disclosure: true
+            ) {
+                Text(proposal.releasing ? "建议释放预留" : "可以再攒")
+                    .font(FolioFont.headline)
+                Text(proposal.releasing ? "缓解本期缺口" : "按优先级分配给 \(proposal.lines.count) 个心愿")
+                    .font(FolioFont.detail)
+                    .foregroundStyle(FolioTheme.secondaryText)
+            } value: {
+                FolioLedgerAmount(Yuan.format(proposal.totalFen))
+                    .font(FolioFont.amount)
+                    .foregroundStyle(tint)
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("wishes.allocation")
+    }
+
     @ViewBuilder
     private var guidance: some View {
         if snapshot.plan.projection == nil {
             Text(snapshot.plan.issue?.errorDescription ?? "添加现金账户后可以开始预留。")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 6)
+                .font(FolioFont.detail)
+                .foregroundStyle(FolioTheme.secondaryText)
         } else if !snapshot.imports.pending.isEmpty || !snapshot.plan.gaps.isEmpty {
-            Text("当前有待确认账单或账户余额不足，暂不建议增加预留。")
-                .font(.footnote)
+            Label("有待确认账单或账户余额不足，暂不建议增加预留。", systemImage: "exclamationmark.circle")
+                .font(FolioFont.detail)
                 .foregroundStyle(FolioTheme.warning)
-                .padding(.horizontal, 6)
         } else if snapshot.plan.livingCostFen == nil {
             Button(action: onOpenSettings) {
-                FolioCard(padding: 15, cornerRadius: 20) {
-                    HStack(spacing: 12) {
-                        FolioIconBadge(symbol: "slider.horizontal.3", color: FolioTheme.accent, size: 36)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("设置基本生活费").font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
-                            Text("先留出日常开销，再自动建议余钱怎么攒给心愿").font(.caption).foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Image(systemName: "chevron.right").font(.caption2.bold()).foregroundStyle(.tertiary)
-                    }
+                FolioCard(padding: 0) {
+                    FolioLedgerLine(symbol: "slider.horizontal.3", tint: FolioTheme.accent, disclosure: true) {
+                        Text("设置基本生活费").font(FolioFont.headline)
+                        Text("留足日常开销后，再为心愿分配余钱。")
+                            .font(FolioFont.detail)
+                            .foregroundStyle(FolioTheme.secondaryText)
+                    } value: { EmptyView() }
+                    .padding(.horizontal, FolioLayout.cardInset)
                 }
             }
             .buttonStyle(.plain)
@@ -184,16 +174,21 @@ struct WishlistContent: View {
     @ViewBuilder
     private func group(_ title: String, _ wishes: [Wish]) -> some View {
         if !wishes.isEmpty {
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 8) {
                 FolioSectionHeader(title, subtitle: "\(wishes.count) 项")
-                VStack(spacing: 10) {
-                    ForEach(wishes) { wish in
-                        NavigationLink(value: LedgerDestination.wish(wish.id)) {
-                            WishRow(wish: wish, hidden: hidden)
+                    .padding(.horizontal, 4)
+                FolioCard(padding: 0) {
+                    VStack(spacing: 0) {
+                        ForEach(wishes) { wish in
+                            if wish.id != wishes.first?.id { FolioDivider() }
+                            NavigationLink(value: LedgerDestination.wish(wish.id)) {
+                                WishRow(wish: wish, hidden: hidden)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("wish.row.\(wish.draft.name)")
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("wish.row.\(wish.draft.name)")
                     }
+                    .padding(.horizontal, FolioLayout.cardInset)
                 }
             }
         }
@@ -203,86 +198,79 @@ struct WishlistContent: View {
 private struct WishRow: View {
     let wish: Wish
     let hidden: Bool
+
     private var saving: Bool { wish.status == .saving || wish.status == .paused }
-    private var ratio: Double {
-        guard wish.draft.targetFen > 0 else { return 0 }
-        return Double(wish.reservedFen) / Double(wish.draft.targetFen)
+
+    private var symbol: String {
+        switch wish.status {
+        case .watching: "heart"
+        case .saving: "heart.fill"
+        case .paused: "pause.circle"
+        case .achieved: "checkmark.circle.fill"
+        case .cancelled: "xmark.circle"
+        }
     }
 
-    @ViewBuilder
-    private var statusText: some View {
-        if wish.status == .watching {
-            Text("优先级 · \(wish.draft.priority.title)")
-        } else if saving && !hidden && wish.status != .paused && !wish.funded {
-            Text("已攒 \(Yuan.format(wish.reservedFen)) (\(Int(min(ratio, 1) * 100))%)")
-        } else {
-            Text(wish.label(hidden: hidden))
+    private var tint: Color {
+        switch wish.status {
+        case .achieved: FolioTheme.positive
+        case .cancelled, .paused: FolioTheme.secondaryText
+        case .watching, .saving: FolioTheme.accent
         }
     }
 
     var body: some View {
-        FolioCard(padding: 16, cornerRadius: 20) {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text(wish.draft.name)
-                        .font(.headline.weight(.bold))
-                        .foregroundStyle(.primary)
-                        .lineLimit(2)
-                    Spacer(minLength: 8)
-                    if wish.status == .achieved {
-                        Image(systemName: "checkmark.circle.fill")
-                            .foregroundStyle(FolioTheme.positive)
-                    } else if wish.status.isOpen {
-                        Text(hidden ? "••••" : Yuan.format(wish.draft.targetFen))
-                            .font(.subheadline.weight(.bold))
-                            .monospacedDigit()
-                            .foregroundStyle(.primary)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.65)
-                            .privacySensitive()
-                    }
-                    Image(systemName: "chevron.right")
-                        .font(.caption2.bold())
-                        .foregroundStyle(.tertiary)
-                }
-
+        VStack(alignment: .leading, spacing: 0) {
+            FolioLedgerLine(symbol: symbol, tint: tint, disclosure: true) {
+                Text(wish.draft.name).font(FolioFont.headline).lineLimit(2)
                 if saving && !hidden {
-                    FolioProgressBar(
-                        fraction: ratio,
-                        tint: wish.status == .paused ? .secondary : (wish.funded ? FolioTheme.positive : FolioTheme.accent),
-                        height: 8
-                    )
+                    Text("目标 \(Yuan.format(wish.draft.targetFen))")
+                        .font(FolioFont.caption).monospacedDigit()
+                        .foregroundStyle(FolioTheme.secondaryText).privacySensitive()
                 }
-
-                HStack(spacing: 6) {
-                    if wish.status.isOpen, let end = wish.draft.coolingUntil {
-                        TimelineView(.explicit([Date(), end].sorted())) { context in
-                            if wish.cooling(at: context.date) {
-                                Label("冷静期", systemImage: "hourglass")
-                                    .foregroundStyle(FolioTheme.warning)
-                            } else {
-                                statusText
-                            }
-                        }
-                    } else {
-                        statusText
+                if wish.status.isOpen { metadata }
+            } value: {
+                if saving {
+                    FolioLedgerAmount(hidden ? "••••" : Yuan.format(wish.reservedFen))
+                        .font(FolioFont.amount)
+                        .foregroundStyle(hidden ? FolioTheme.secondaryText : FolioTheme.text)
+                        .accessibilityLabel(hidden ? "金额已隐藏" : "已存 \(Yuan.format(wish.reservedFen))")
+                    if !hidden {
+                        FolioLedgerAmount(wish.gapLabel)
+                            .font(FolioFont.caption).foregroundStyle(FolioTheme.secondaryText)
                     }
-                    if let day = wish.draft.targetDay, wish.status.isOpen {
-                        Text("· \(day)")
-                    }
-                    Spacer()
-                    if wish.draft.priority == .high && wish.status.isOpen {
-                        Label("优先", systemImage: "flag.fill")
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(FolioTheme.warning)
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 2)
-                            .background(FolioTheme.warning.opacity(0.12), in: Capsule())
-                    }
+                } else if wish.status.isOpen {
+                    FolioLedgerAmount(hidden ? "••••" : Yuan.format(wish.draft.targetFen))
+                        .font(FolioFont.amount)
+                        .accessibilityLabel(hidden ? "目标金额已隐藏" : "目标 \(Yuan.format(wish.draft.targetFen))")
+                } else {
+                    Text(wish.label(hidden: hidden)).font(FolioFont.detail).foregroundStyle(tint)
                 }
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            }
+            if saving && !hidden {
+                FolioProgressBar(fraction: wish.progressFraction, tint: wish.progressTint, height: 6)
+                    .padding(.leading, 50)
+                    .padding(.bottom, FolioLayout.rowGap)
             }
         }
+        .contentShape(Rectangle())
+    }
+
+    private var metadata: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            let priority = wish.draft.priority == .high ? "优先" : "\(wish.draft.priority.title)优先级"
+            let status = wish.status == .paused ? "已暂停 · " : ""
+            Text(status + priority + (wish.draft.targetDay.map { " · \($0)" } ?? ""))
+            if let end = wish.draft.coolingUntil {
+                TimelineView(.explicit([Date(), end].sorted())) { context in
+                    if wish.cooling(at: context.date) {
+                        Label("冷静期", systemImage: "hourglass")
+                            .foregroundStyle(FolioTheme.warning)
+                    }
+                }
+            }
+        }
+        .font(FolioFont.caption)
+        .foregroundStyle(FolioTheme.secondaryText)
     }
 }

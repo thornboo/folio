@@ -54,18 +54,21 @@ struct WishEditor: View {
             canSave: !name.isEmpty && !amount.isEmpty && issue == nil, saveTitle: wish == nil ? "收藏" : "保存"
         ) {
             Section {
-                TextField("心愿名称，例如降噪耳机、周末旅行", text: $name).accessibilityIdentifier("wish.name")
+                TextField("心愿名称，例如降噪耳机", text: $name)
+                    .accessibilityLabel("心愿名称").accessibilityIdentifier("wish.name")
                 AmountInput(text: $amount, id: "wish.amount")
             } header: {
-                Text("想要什么")
+                Text("心愿与目标金额")
             } footer: {
                 if let issue {
                     Text(issue).foregroundStyle(FolioTheme.warning)
                 } else if let wish, wish.reservedFen > 0 {
-                    Text("已攒 \(Yuan.format(wish.reservedFen))，调整目标价不影响已攒金额。")
+                    Text("已存 \(Yuan.format(wish.reservedFen))，调整目标价不会改变预留。")
+                } else if wish == nil {
+                    Text("收藏后可随时开始攒钱，暂不占用可支配金额。")
                 }
             }
-            Section {
+            Section("攒钱计划") {
                 Picker("优先级", selection: $priority) {
                     ForEach(WishPriority.allCases, id: \.self) { Text($0.title).tag($0) }
                 }.accessibilityIdentifier("wish.priority")
@@ -85,7 +88,9 @@ struct WishEditor: View {
                     }.accessibilityIdentifier("wish.duration")
                 }
             } footer: {
-                Text("冷静期内可继续攒钱，到期后才能登记购买，防止冲动下单。")
+                if cooling {
+                    Text("冷静期内可以攒钱和试算，到期后才能登记购买。")
+                }
             }
             Section("备注与链接（选填）") {
                 TextField("商品链接", text: $link).keyboardType(.URL)

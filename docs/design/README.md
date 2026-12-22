@@ -161,7 +161,10 @@
 | [ActivityTabView.swift](../../folio/Features/Ledger/ActivityTabView.swift) · [HistoryView.swift](../../folio/Features/Ledger/HistoryView.swift) | UI.3 已接入。按日分组，月汇总与分类明细反映所选整月，类型筛选作用于下方流水。输入关键词后改为跨月搜索，清空后回到原月。退款抵扣原消费，转账与还款不计收支 |
 | [QuickEntrySheet.swift](../../folio/Features/Ledger/QuickEntrySheet.swift) | 总览和账单页共用记账表单。先显示金额和资金账户，再选渠道、填备注、选分类。转账可互换转出与转入账户。受限记录仍只能改分类 |
 | [ImportCenter.swift](../../folio/Features/Import/ImportCenter.swift) · [ShareInboxView.swift](../../folio/Features/Import/ShareInboxView.swift) | 收件箱先显示重复或冲突，再显示其他待核对流水和各来源任务。重复副本单独清理。隐藏金额后收起来源、商户和核对动作 |
-| [ContentView.swift](../../folio/Features/Home/ContentView.swift) | 账单页打开弹窗时隐藏背后列表的辅助功能元素。原有的明细访问与确认条件保持不变。规划、资产和设置仍待后续逐页改版 |
+| [PlanTabView.swift](../../folio/Features/Planning/PlanTabView.swift) · [PlanView.swift](../../folio/Features/Planning/PlanView.swift) | UI.4 已接入。三个分段共用「规划」标题和金额遮罩，右上角加号分别添加待付、储蓄目标和心愿。点可支配标题查看计算明细。本期待付按到期日排序，默认显示最近三笔，逾期和今天到期的款项始终显示。分组总额涵盖全部待付。已预留按用途分组。基本生活费包含在可支配中，单独展示留足生活费后还能安排多少 |
+| [SavingsContent.swift](../../folio/Features/Savings/SavingsContent.swift) · [WishlistView.swift](../../folio/Features/Wishlist/WishlistView.swift) | 储蓄和心愿共用 `FolioPlanSummary`、目标进度和差额布局。储蓄的账户行展示当前存放位置，存取记录区分原卡预留和已关联转账。心愿分开显示试算与登记，购买后说明预留去向 |
+| [PurchaseTrial.swift](../../folio/Features/Planning/PurchaseTrial.swift) · [WishImpactView.swift](../../folio/Features/Wishlist/WishImpactView.swift) | 买前试算、心愿购买影响和登记预览共用 `PurchaseComparison`。购买前后并列，空间不足时改为纵排。出现资金缺口时日均显示「—」，真实零额仍为 ¥0.00。试算不会改动账本 |
+| [ContentView.swift](../../folio/Features/Home/ContentView.swift) | 账单和规划页打开账本弹窗时隐藏背后列表的辅助功能元素。沿用原有的明细访问与确认条件。资产和设置仍待后续逐页改版 |
 | [FolioApp.swift](../../folio/App/FolioApp.swift) · [分享扩展](../../ShareExtension/ShareViewController.swift) | 首次欢迎动效和扩展外观仍为设计参考，现阶段没有额外的启动等待 |
 
 ### 交付检查

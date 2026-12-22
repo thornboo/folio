@@ -31,9 +31,11 @@ struct WishMoneyEditor: View {
             Section {
                 AmountInput(text: $amount, id: "wish.money")
                 HStack {
-                    Text("最多可\(action) \(Yuan.format(maximum))").foregroundStyle(.secondary)
+                    Text("最多可\(action) \(Yuan.format(maximum))")
+                        .font(FolioFont.detail).monospacedDigit().foregroundStyle(FolioTheme.secondaryText)
                     Spacer()
                     Button("全部") { amount = Yuan.input(maximum) }
+                        .frame(minWidth: FolioLayout.minHit, minHeight: FolioLayout.minHit)
                         .accessibilityIdentifier("wish.maximum").disabled(maximum == 0)
                 }
             } header: {
@@ -44,14 +46,22 @@ struct WishMoneyEditor: View {
                 } else if maximum == 0 {
                     Text("暂时没有可以预留的钱，先核对资金计划吧。")
                 } else if let value = Yuan.parse(amount), value > maximum {
-                    Text("请将金额调到可\(action)范围内。").foregroundStyle(Color.planWarning)
+                    Text("请将金额调到可\(action)范围内。").foregroundStyle(FolioTheme.warning)
                 } else {
                     Text("只调整账本里的心愿预留，不改变账户余额。")
                 }
             }
-            Section {
+            Section("心愿进度") {
                 LabeledContent("目标金额", value: Yuan.format(wish.draft.targetFen))
-                LabeledContent("已攒", value: Yuan.format(wish.reservedFen))
+                LabeledContent("已存", value: Yuan.format(wish.reservedFen))
+                if valid, let value = Yuan.parse(amount) {
+                    let change = releasing ? -value : value
+                    LabeledContent("\(action)后已存", value: Yuan.format(wish.reservedFen + change))
+                        .fontWeight(.semibold)
+                }
+            }
+            .monospacedDigit()
+            Section {
                 if let current = plan.projection {
                     LabeledContent("当前可支配", value: Yuan.format(current.discretionaryFen))
                 }
@@ -60,20 +70,22 @@ struct WishMoneyEditor: View {
                 }
                 if valid, let value = Yuan.parse(amount) {
                     let change = releasing ? -value : value
-                    LabeledContent("\(action)后已攒", value: Yuan.format(wish.reservedFen + change))
                     if let current = plan.projection {
                         LabeledContent("\(action)后可支配", value: Yuan.format(current.discretionaryFen - change))
                             .fontWeight(.semibold).accessibilityIdentifier("wish.moneyAfter")
                     }
                 }
+            } header: {
+                Text("对本期的影响")
             } footer: {
                 if !releasing && plan.livingCostFen == nil {
                     Text("还没有设置基本生活费，请为接下来的日常开销留足余量。")
                 }
             }
+            .monospacedDigit()
             if !releasing && (!plan.gaps.isEmpty || !snapshot.imports.pending.isEmpty) {
                 Label("有待确认的账单或扣款账户余额不足，请先核对。", systemImage: "exclamationmark.triangle")
-                    .font(.subheadline).foregroundStyle(Color.planWarning)
+                    .font(FolioFont.detail).foregroundStyle(FolioTheme.warning)
             }
         } save: { store in
             guard let value = Yuan.parse(amount), valid else { throw WishError.invalidAmount }
@@ -117,7 +129,7 @@ struct WishAllocationEditor: View {
                 Text(release ? "本次释放" : "本次预留")
             } footer: {
                 if selection == nil {
-                    Text("请输入大于零且不超过 \(Yuan.format(original.totalFen)) 的金额。").foregroundStyle(Color.planWarning)
+                    Text("请输入大于零且不超过 \(Yuan.format(original.totalFen)) 的金额。").foregroundStyle(FolioTheme.warning)
                 } else {
                     Text(
                         release
@@ -130,9 +142,9 @@ struct WishAllocationEditor: View {
                     ForEach(proposal.lines) { line in
                         VStack(alignment: .leading, spacing: 6) {
                             LabeledContent(line.name, value: (release ? "" : "+") + Yuan.format(line.changeFen))
-                                .font(.body.weight(.medium))
-                            Text("\(Yuan.format(line.beforeFen)) → \(Yuan.format(line.afterFen))")
-                                .font(.footnote).monospacedDigit().foregroundStyle(.secondary)
+                                .font(FolioFont.headline).monospacedDigit()
+                            Text("已存 \(Yuan.format(line.beforeFen)) → \(Yuan.format(line.afterFen))")
+                                .font(FolioFont.detail).monospacedDigit().foregroundStyle(FolioTheme.secondaryText)
                         }.padding(.vertical, 3)
                     }
                 }
@@ -140,7 +152,7 @@ struct WishAllocationEditor: View {
                     LabeledContent("调整后可支配", value: Yuan.format(proposal.afterFen)).fontWeight(.semibold)
                     if proposal.remainingFen > 0 {
                         LabeledContent(release ? "仍有缺口" : "仍可安排", value: Yuan.format(proposal.remainingFen))
-                            .foregroundStyle(release ? Color.planWarning : Color.secondary)
+                            .foregroundStyle(release ? FolioTheme.warning : FolioTheme.secondaryText)
                     }
                 } footer: {
                     Text("确认后一次调整以上心愿的预留，不会转账或改变任何账户的余额。")

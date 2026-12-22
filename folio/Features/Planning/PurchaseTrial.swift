@@ -18,6 +18,10 @@ struct PurchaseTrial: View {
                 Group {
                     Section {
                         AmountInput(text: $amount, id: "trial.amount").focused($focused)
+                        if Yuan.parse(amount) == 0 {
+                            Text("请输入大于零的金额。")
+                                .font(FolioFont.caption).foregroundStyle(FolioTheme.danger)
+                        }
                         if !snapshot.creditAccounts.isEmpty {
                             Picker("付款方式", selection: $accountID) {
                                 Text("现金或储蓄卡").tag("")
@@ -25,47 +29,39 @@ struct PurchaseTrial: View {
                             }
                             .accessibilityIdentifier("trial.method")
                             .onChange(of: accountID) { focused = false }
+                        } else {
+                            LabeledContent("付款方式", value: "现金或储蓄卡")
+                                .foregroundStyle(FolioTheme.secondaryText)
                         }
                     } header: {
                         Text("打算花多少钱")
                     } footer: {
-                        Text("只做买前测算，关闭后不会记账。")
+                        Text("按今天购买试算，关闭后不会记账。")
                     }
                     if let fen = Yuan.parse(amount), fen > 0 {
                         if let trial = try? plan.simulate(amountFen: fen, credit: credit) {
                             PurchaseImpact(plan: plan, trial: trial)
                         } else {
-                            Text("暂时无法试算，请核对金额和资金计划。").foregroundStyle(.secondary)
+                            Text("暂时无法试算，请核对金额和资金计划。").foregroundStyle(FolioTheme.warning)
                         }
-                        Section {
-                            if let savedName {
-                                Label("「\(savedName)」已加入心愿单", systemImage: "checkmark.circle.fill")
-                                    .foregroundStyle(FolioTheme.positive)
-                                    .accessibilityIdentifier("trial.saved")
-                            } else {
-                                Button {
-                                    focused = false
-                                    creating = true
-                                } label: {
-                                    Label("先放进心愿单，冷静一下", systemImage: "heart.fill")
-                                        .foregroundStyle(Color(red: 0.92, green: 0.30, blue: 0.50))
-                                        .fontWeight(.semibold)
-                                }
-                                .accessibilityIdentifier("trial.wish")
-                            }
-                        }
+                        wishAction
                     } else if let current = plan.projection {
                         Section("当前余量") {
-                            LabeledContent("可自由支配", value: Yuan.format(current.discretionaryFen))
-                            if let daily = plan.dailyFen { LabeledContent("日均可用", value: Yuan.format(daily)) }
+                            PlanValueLine("可支配", amount: Yuan.format(current.discretionaryFen), emphasis: true)
+                            if current.discretionaryFen >= 0, let daily = plan.dailyFen {
+                                PlanValueLine("日均可用", amount: Yuan.format(daily))
+                            } else {
+                                Text("待付和预留已超出余额。").foregroundStyle(FolioTheme.warning)
+                            }
                         }
                     }
                 }
                 .listRowBackground(FolioTheme.card)
             }
             .scrollContentBackground(.hidden)
-            .background(FolioTheme.canvas.ignoresSafeArea())
+            .folioCanvasBackground()
             .scrollDismissesKeyboard(.interactively)
+            .privacySensitive()
             .navigationTitle("买前试算")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -86,6 +82,27 @@ struct PurchaseTrial: View {
             WishEditor(initialFen: Yuan.parse(amount)) { savedName = $0 }
         }
     }
+
+    private var wishAction: some View {
+        Section {
+            if let savedName {
+                Label("「\(savedName)」已加入心愿单", systemImage: "checkmark.circle.fill")
+                    .foregroundStyle(FolioTheme.positive)
+                    .accessibilityIdentifier("trial.saved")
+            } else {
+                Button {
+                    focused = false
+                    creating = true
+                } label: {
+                    Label("先加入心愿单", systemImage: "heart")
+                        .frame(maxWidth: .infinity, minHeight: FolioLayout.minHit)
+                        .font(FolioFont.headline)
+                        .foregroundStyle(FolioTheme.accent)
+                }
+                .accessibilityIdentifier("trial.wish")
+            }
+        }
+    }
 }
 
 struct PurchaseImpact: View {
@@ -95,28 +112,18 @@ struct PurchaseImpact: View {
 
     var body: some View {
         let after = trial.projection
-        let deficit = after.discretionaryFen < 0
         return Section {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(deficit ? "买后会有资金缺口" : "买后还能花")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                Text(Yuan.format(after.discretionaryFen))
-                    .font(.system(.largeTitle, design: .rounded, weight: .bold))
-                    .monospacedDigit()
-                    .foregroundStyle(deficit ? FolioTheme.warning : FolioTheme.accent)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.45)
-                    .accessibilityIdentifier("trial.left")
-                if !deficit {
-                    Text("剩余 \(plan.window.days) 天 · 日均 \(Yuan.format(trial.dailyFen))")
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(.secondary)
-                        .accessibilityIdentifier("trial.daily")
-                }
+            if let current = plan.projection {
+                PurchaseComparison(rows: [
+                    .init("可支配", current.discretionaryFen, after.discretionaryFen, "trial.before", "trial.left"),
+                    .init("日均可用", current.discretionaryFen < 0 ? nil : plan.dailyFen,
+                          after.discretionaryFen < 0 ? nil : trial.dailyFen, "trial.beforeDaily", "trial.daily")
+                ])
+                .padding(.vertical, 6)
             }
-            .padding(.vertical, 5)
-
+            if after.discretionaryFen < 0 {
+                warning("购买后本期资金有缺口，无法安排日均开销。")
+            }
             if let impact {
                 if impact.appliedFen > 0 {
                     LabeledContent("动用心愿预留", value: Yuan.format(impact.appliedFen))
@@ -141,31 +148,107 @@ struct PurchaseImpact: View {
             if let due = trial.dueOn {
                 LabeledContent("预计还款日", value: due)
                 if !plan.window.includes(due) {
-                    if let impact {
-                        if impact.futureUnreservedFen > 0 {
-                            warning("还款日在本期之后，仍需另外准备 \(Yuan.format(impact.futureUnreservedFen))。")
-                        } else {
-                            Text("还款日在本期之后，本次价款已全额计入还款预留。")
-                                .font(.footnote).foregroundStyle(.secondary)
-                        }
-                    } else if !plan.settings.reserveFutureCredit {
-                        warning("还款日在本期之后，当前未开启提前预留，下期记得留足还款金。")
+                    if let impact, impact.futureUnreservedFen > 0 {
+                        warning("还款日在本期之后，仍需另外准备 \(Yuan.format(impact.futureUnreservedFen))。")
+                    } else if impact == nil && !plan.settings.reserveFutureCredit {
+                        warning("还款日在本期之后。本次试算未提前预留，届时需另备还款金。")
+                    } else {
+                        Text("还款日在本期之后。若今天购买，本期会留足这笔还款。")
+                            .font(FolioFont.caption).foregroundStyle(FolioTheme.secondaryText)
                     }
                 }
             }
-            if let previous = plan.projection {
-                LabeledContent("买前还能花", value: Yuan.format(previous.discretionaryFen))
-            }
-            LabeledContent("买后扣完待付还剩", value: Yuan.format(after.projectedCashFen))
+            PlanValueLine("买后扣完待付还剩", amount: Yuan.format(after.projectedCashFen))
             if let available = after.availableToAllocateFen {
-                LabeledContent("还可额外安排", value: Yuan.format(available))
+                PlanValueLine("还可额外安排", amount: Yuan.format(available))
             }
+        } header: {
+            Text(plan.window.usesPayday ? "发薪前 · 剩余 \(plan.window.days) 天" : "未来 30 天")
         }
     }
 
     private func warning(_ text: String) -> some View {
-        Label(text, systemImage: "exclamationmark.triangle.fill")
-            .font(.subheadline)
+        Label(text, systemImage: "exclamationmark.triangle")
+            .font(FolioFont.detail)
             .foregroundStyle(FolioTheme.warning)
+    }
+}
+
+/// The quick trial, wish checkout and extended forecast compare different metrics
+/// but use the same reading order. Missing daily allowances are not zeroes.
+struct PurchaseComparison: View {
+    struct Row: Identifiable {
+        let label: String
+        let before: Int64?
+        let after: Int64?
+        let beforeID: String
+        let id: String
+
+        init(_ label: String, _ before: Int64?, _ after: Int64?, _ beforeID: String, _ afterID: String) {
+            self.label = label
+            self.before = before
+            self.after = after
+            self.beforeID = beforeID
+            self.id = afterID
+        }
+    }
+
+    let rows: [Row]
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            Grid(alignment: .trailing, horizontalSpacing: FolioLayout.rowGap, verticalSpacing: FolioLayout.rowGap) {
+                GridRow {
+                    Text("本期").gridColumnAlignment(.leading)
+                    Text("购买前")
+                    Text("购买后")
+                }
+                .font(FolioFont.caption).foregroundStyle(FolioTheme.secondaryText)
+                ForEach(rows) { row in
+                    GridRow {
+                        Text(row.label).fixedSize().frame(maxWidth: .infinity, alignment: .leading)
+                        cell(row, after: false).fixedSize()
+                        cell(row, after: true).fixedSize()
+                    }
+                }
+            }
+            VStack(alignment: .leading, spacing: FolioLayout.rowGap) {
+                ForEach(rows) { row in
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(row.label).font(FolioFont.headline)
+                        stacked(row, after: false)
+                        stacked(row, after: true)
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .font(FolioFont.detail)
+        .monospacedDigit()
+        .privacySensitive()
+    }
+
+    private func cell(_ row: Row, after: Bool) -> some View {
+        let amount = after ? row.after : row.before
+        return Text(amount.map(Yuan.format) ?? "—")
+            .font(after ? FolioFont.amount : FolioFont.detail)
+            .foregroundStyle((amount ?? 0) < 0 ? FolioTheme.warning : (after ? FolioTheme.text : FolioTheme.secondaryText))
+            .accessibilityIdentifier(after ? row.id : row.beforeID)
+            .accessibilityHint("\(after ? "购买后" : "购买前")\(row.label)")
+    }
+
+    private func stacked(_ row: Row, after: Bool) -> some View {
+        let label = Text(after ? "购买后" : "购买前").foregroundStyle(FolioTheme.secondaryText)
+        return ViewThatFits(in: .horizontal) {
+            HStack {
+                label.fixedSize()
+                Spacer(minLength: 8)
+                cell(row, after: after).fixedSize()
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                label
+                ScrollView(.horizontal) { cell(row, after: after).fixedSize() }
+            }
+        }
     }
 }
